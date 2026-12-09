@@ -198,3 +198,38 @@ Caveats:
 - Samples with a missing value in the variable, a covariate or the random effect are dropped. The log and the plot subtitle give the count, for example `n = 57 (3 dropped: missing age)`.
 - Features present in no more than `min_prevalence` of the samples are not tested.
 - A name that is not a column of the mapping file stops the run with a message naming the column and the config key.
+
+## SIAMCAT machine learning
+
+Target `siamcat`: trains a cross-validated classifier with [SIAMCAT](https://bioconductor.org/packages/SIAMCAT/) that tells case samples from control samples using the feature table, and reports how well it does. Off while `siamcat: label_column` is `""`.
+
+Configuration (`siamcat` in `falaphyl.yaml`):
+
+- `label_column`: the mapping-file column with the classes (e.g. `condition`); `""` turns the module off.
+- `case`: the level treated as case. `control`: one or more levels, comma-separated (or a YAML list); `""` means every other level. Samples of any other level are left out. Put levels such as `"yes"` and `"no"` in quotes; unquoted, YAML reads them as true and false.
+- `method`: `lasso`, `enet` (elastic net), `ridge` or `randomForest`.
+- `folds` and `resample`: the number of cross-validation folds and how many times the split is repeated.
+- `block_column`: a column such as `subject_ID`. All samples that share a value stay in the same fold, so a model is never tested on a subject it was trained on. Use it whenever there are several samples per subject. Samples with no value in it are dropped.
+
+A label, block, case or control that is not in the mapping file stops the run with a message naming the config key. So does a cross-validation design that the samples cannot support (see the minimum design under Caveats).
+
+How it works: counts become relative abundances, features whose maximum relative abundance is below 0.001 are dropped (SIAMCAT's abundance filter), and the rest are normalised with `log.std`. Neither step uses the labels. There is no separate feature selection; lasso and elastic net select features only while fitting each training fold. One model is fitted per fold and repeat, and each sample is predicted only by models that did not see it.
+
+Outputs, where `{label}` is `label_column` and `{method}` is `method`:
+
+- `data/siamcat/{sample}/{label}–{method}_performance.tsv`: AUROC with its 95% confidence interval and AUPRC, for the mean cross-validated prediction. The header gives the case and control levels, the number of samples in each, the samples left out, the number of features kept and the cross-validation design.
+- `data/siamcat/{sample}/{label}–{method}_features.tsv`: SIAMCAT's weights for each feature that passed the filter (mean, median and SD over the fold models, the same relative to each model's total, and the share of models using the feature), largest first. For `lasso`, `enet` and `ridge`, the sign of a weight depends on the class order inside the fitted model (with the current packages, a negative weight points to the case), so the `direction` column names the group the feature points to, read from the model. `randomForest` weights are importances, with no direction.
+- `data/plots/siamcat_{sample}/{label}–{method}_eval.svg`: SIAMCAT's ROC and precision-recall curves.
+- `data/plots/siamcat_{sample}/{label}–{method}_interpretation.svg`: SIAMCAT's interpretation plot: the features used by more than half of the models (for `randomForest`, those with a median relative importance of at least 0.01), their weights, their abundance per sample, and the metadata. If fewer than two features qualify, SIAMCAT cannot draw it; the file then says why and the log has a warning.
+
+Caveats:
+
+- The 95% CI (DeLong) treats samples as independent. With several samples per subject it is too narrow, even when `block_column` keeps the folds honest.
+- The `log.std` means and SDs are computed on all samples before the split, as in SIAMCAT's standard workflow. This uses no label information.
+- Minimum design. SIAMCAT needs more than 5 samples in each class, and every training set must keep at least 4 samples of each class (glmnet's internal cross-validation stops when a subset has fewer than 2 of a class).
+  - Without `block_column` the folds are stratified. `folds` can be at most the size of the smaller class, and with 3 or more folds every training set keeps 4.
+  - With `block_column`, whole blocks go to a fold at random, without stratification. `folds` can be at most the number of blocks, and each class needs at least 4 samples outside its largest block, so the block column cannot be the label column. A small class can still lose most of its samples to one fold by chance. More folds hold out fewer samples per fold, up to one block per fold.
+  - A design that does not fit stops the run with a message naming the config key to change. Small data sets give unstable models; read the AUROC with its interval.
+- With `lasso` and `enet` the script calls `train.model(min.nonzero = 0)`. SIAMCAT 2.14 mis-indexes its lambda choice for any other value and often returns models without features.
+
+Example: `snakemake siamcat --cores all --use-conda`

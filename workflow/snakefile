@@ -15,6 +15,7 @@ include: "rules/alpha_lmm.smk"
 include: "rules/batch.smk"
 include: "rules/qc.smk"
 include: "rules/clinical.smk"
+include: "rules/siamcat.smk"
 
 rule all:
    input:

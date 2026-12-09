@@ -1,0 +1,9 @@
+SIAMCAT {{ snakemake.wildcards.method }} classifier of "{{ snakemake.wildcards.label }}" in {{ snakemake.wildcards.sample }}: how well the microbial features tell the case samples from the control samples. The case and control levels, the number of samples in each, the samples left out, the number of features kept, the cross-validation design and the block column are written at the top of the performance file.
+
+Counts are turned into relative abundances; features whose maximum relative abundance is below 0.001 are dropped and the rest are log.std-normalised. Neither step uses the labels. There is no separate feature selection: lasso and elastic net select features only while fitting each training fold. Each model is tested only on the samples held out of its fold, and with a block column (for example subject_ID) all samples of a block are in the same fold, so the model is never tested on a subject it was trained on.
+
+The performance file gives the area under the ROC curve (AUROC) of the mean cross-validated prediction with its 95% confidence interval (DeLong), and the area under the precision-recall curve (AUPRC). An AUROC of 0.5 is chance. The DeLong interval treats the samples as independent; with several samples per subject it is too narrow.
+
+The features file lists SIAMCAT's weights for every feature that passed the filter (mean, median and standard deviation over the cross-validation models, the same relative to the model's total weight, and the share of models that use the feature). For lasso, elastic net and ridge, the sign of a weight depends on the class order inside the fitted model, so read "direction", which names the group the feature points to; for random forest the weights are importances and have no direction.
+
+The plots are SIAMCAT's own: the ROC and precision-recall curves, and the interpretation plot (the most used features, their weights and their abundance across the samples, with the metadata below).

@@ -358,3 +358,20 @@ clinical_association:
      covariates: []
      random_effect: ""
      min_prevalence: 0.1
+
+# === SIAMCAT machine learning ===
+# Cross-validated classifier of case vs control samples (SIAMCAT). Run with the target "siamcat". Off while label_column is "".
+#   Counts become relative abundances; features whose maximum relative abundance is below 0.001 are dropped and the rest are
+#   log.std-normalised (neither step uses the labels). There is no separate feature selection: lasso/enet select features
+#   only while fitting each training fold.
+#   control: one or more levels, comma-separated; "" = every other level of label_column. Samples of other levels are left out.
+#   block_column: samples sharing a value (e.g. the visits of one subject) stay in the same fold, so a model is never tested on
+#   a subject it was trained on. Samples with no value in it are dropped (stated in the output).
+siamcat:
+     label_column: ""         # empty = off
+     case: ""                 # level treated as case
+     control: ""              # level(s), comma-separated
+     method: lasso            # lasso | enet | ridge | randomForest
+     folds: 5
+     resample: 3
+     block_column: ""         # e.g. subject_ID: all samples of a subject stay in the same fold

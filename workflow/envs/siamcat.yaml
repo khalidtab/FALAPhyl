@@ -1,0 +1,9 @@
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - bioconductor-siamcat
+    - r-optparse
+    - r-tidyverse
+    # method randomForest: mlr3learners' ranger learner (ranger is not a SIAMCAT dependency)
+    - r-ranger

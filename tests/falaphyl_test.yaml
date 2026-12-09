@@ -323,3 +323,14 @@ clinical_association:
           - smoking
      random_effect: subject_ID
      min_prevalence: 0.1
+
+# === SIAMCAT machine learning ===
+# SIAMCAT: see data/falaphyl.yaml for the options.
+siamcat:
+     label_column: condition
+     case: B
+     control: A
+     method: lasso
+     folds: 5
+     resample: 3
+     block_column: subject_ID

@@ -149,6 +149,17 @@ rule maaslin3:
    shell:
       "touch {output}"
 
+rule siamcat:
+   conda:
+      "./workflow/envs/siamcat.yaml"
+   message: "Creating SIAMCAT"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}siamcat"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
@@ -158,6 +169,7 @@ rule results:
       rules.mmuphin.output,
       rules.decontam.output,
       rules.maaslin3.output,
+      rules.siamcat.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,
