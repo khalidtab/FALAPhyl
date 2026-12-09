@@ -16,6 +16,7 @@
 
 .tweedie_codes <- c("CPLM", "ZICP", "ZSCP", "ZACP")
 .removed_codes <- c(abc = "abc was replaced by abc2 (ANCOM-BC2)")
+.kru_label <- "Kruskal-Wallis (kru)"  # DAtest's Method label for kru, which runs alongside custom methods
 
 # Stop on DA codes that FALAPhyl no longer supports.
 check_da_method <- function(code) {
@@ -195,18 +196,17 @@ check_da_method <- function(code) {
                error = function(e) err <<- conditionMessage(e))
       if (!is.null(err) && !nzchar(trimws(err))) err <- "no error message (see Tweedieverse log above)"
       fail <- function(reason) list(table = NULL, error = reason)
+      # A problem with all_results.tsv; an error Tweedieverse also raised is added to the reason.
+      fail_results <- function(reason) fail(if (is.null(err)) reason else paste0(reason, "; it also raised: ", err))
       results_file <- file.path(output_dir, "all_results.tsv")
       if (!file.exists(results_file)) return(fail(if (is.null(err)) "no all_results.tsv was written" else err))
       tab <- tryCatch(utils::read.delim(results_file, check.names = FALSE, stringsAsFactors = FALSE),
                       error = function(e) e)
-      if (inherits(tab, "error")) return(fail(paste("could not read all_results.tsv:", conditionMessage(tab))))
+      if (inherits(tab, "error")) return(fail_results(paste("could not read all_results.tsv:", conditionMessage(tab))))
       if (!all(c("feature", "pval") %in% colnames(tab))) {
-        return(fail("all_results.tsv has an unexpected structure (no feature and pval columns)"))
+        return(fail_results("all_results.tsv has an unexpected structure (no feature and pval columns)"))
       }
-      if (nrow(tab) == 0) {
-        reason <- "Tweedieverse returned no results (every feature failed)"
-        return(fail(if (is.null(err)) reason else paste0(reason, "; it also raised: ", err)))
-      }
+      if (nrow(tab) == 0) return(fail_results("Tweedieverse returned no results (every feature failed)"))
       list(table = tab, error = err)
     }
     label <- base_model
@@ -279,15 +279,22 @@ run_custom_DA <- function(df, vec, code, paired = NULL) {
 
 # Spike-in evaluation of one custom method with DAtest::testDA (the effect-size output table).
 # The table is DAtest's own testDA()$table (Method, AUC, FPR, FDR, Power, Run), computed exactly as
-# for the built-in methods: pROC AUC on raw p-values, FPR at raw p <= 0.05, FDR and Power at
-# pval.adj <= 0.1, where pval.adj is the BH adjustment DA.zzz applies to every zzz method.
+# for the built-in methods: pROC AUC on raw p-values, FPR as the share of non-spiked features with
+# raw p <= 0.05, FDR and Power at pval.adj <= 0.1, where pval.adj is the BH adjustment DA.zzz applies
+# to every zzz method.
 #
 # kru runs alongside the custom method, as it does for the built-in codes. DAtest turns an error in
 # one run of one test into a NULL result and drops it, but a run with no surviving test at all makes
 # testDA itself abort ("task N failed - non-numeric argument to binary operator"). With kru present,
 # a run where the custom method failed simply has no row for it. The kru rows are then removed, so the
 # output holds only the custom method. Each failure is reported on stderr with the method's own
-# error, since DAtest discards it. cores = 1 keeps every call in this R process (needed for that).
+# error, since DAtest discards it.
+#
+# cores = 1 is required, so never pass a `cores` argument through. It keeps every call of the method
+# in this R process, where the wrapper's `<<-` updates land: the failure reports, and `labels`, the
+# method's own Method labels, which decide the rows that are kept. Under a parallel backend those
+# updates would happen in the workers: failures would go unreported, `labels` would stay empty, and
+# every row would be dropped (the job would then stop with "failed in all 0 spike-in runs").
 run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
@@ -316,6 +323,11 @@ run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL) {
   res <- DAtest::testDA(data = .custom_input(df, code), predictor = vec, paired = paired,
                         tests = c("kru", "zzz"), args = list(zzz = list(FUN = logged)),
                         relative = !(code %in% .tweedie_codes), cores = 1, effectSize = effectSize)
+  # The method's rows are told apart from kru's by their Method label alone
+  if (.kru_label %in% labels) {
+    stop(code, " labels its results '", .kru_label, "', which is DAtest's own label for kru (run alongside it), ",
+         "so its rows can't be told apart from kru's. Give the method another Method label.", call. = FALSE)
+  }
   tab <- as.data.frame(res$table)
   tab <- tab[tab$Method %in% labels, , drop = FALSE]
   if (nrow(tab) == 0) {

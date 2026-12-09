@@ -4,7 +4,6 @@ library("optparse")
 suppressMessages(library("dplyr"))
 suppressMessages(library("tidyverse"))
 suppressMessages(library("ggplot2"))
-suppressMessages(library("ggpubr"))
 library("grid")
 
 option_list = list(
@@ -26,43 +25,81 @@ if (is.null(opt$input)){
 
 print(opt$input)
 
-# List and flatten file paths
-myFiles = list.dirs(path = opt$input) %>%
-  grep("effectSize", x = ., value = TRUE) %>%
-  sapply(function(x) list.files(x, full.names = TRUE)) %>%
-  unlist()
+# Each input file is DAtest's testDA()$table for one method, effect size and comparison:
+#   <input>/effectSize–<N>–<code>/<levelA>!<levelB>.tsv
+# The effect size and the method code are read only from the name of the file's own folder, and a
+# file belongs to a test only when its code is identical to the test's code. (Matching codes anywhere
+# in the path made "lin" take every file whose path contains "baseline", "adx" take the "adxs" files,
+# and so on.)
+# N is a DA_effectSize value as Snakemake writes it, i.e. as Python prints the YAML number: 2, 1.5,
+# 2.0 (for a YAML 2.0), 1e-05 (for 0.00001). DAtest takes any non-negative effect size, and
+# DA_effectsize.R / DApair_effectsize.R run it with as.numeric() of this same text, as done below.
+layout_pattern = "^effectSize–([0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)–(.+)$"
+
+if (!dir.exists(opt$input)) stop("Input folder not found: ", opt$input, call. = FALSE)
+effectDirs = list.dirs(path = opt$input, recursive = FALSE)
+dirNames = basename(effectDirs)
+dirParts = regmatches(dirNames, regexec(layout_pattern, dirNames, perl = TRUE))
+isEffectDir = lengths(dirParts) == 3
+# A folder named like a result folder whose name does not parse would silently lose its rows from the
+# table, the plots and the Dunn test, so it stops the run. Other folders are only reported.
+badDirs = dirNames[!isEffectDir & startsWith(dirNames, "effectSize–")]
+if (length(badDirs) > 0) {
+  stop("Folder(s) in ", opt$input, " not named effectSize–<N>–<code> with a number N such as 2 or 1.5: ",
+       paste(badDirs, collapse = ", "), call. = FALSE)
+}
+if (any(!isEffectDir)) {
+  message("WARNING: ignoring folder(s) in ", opt$input, " not named effectSize–<N>–<code>: ",
+          paste(dirNames[!isEffectDir], collapse = ", "))
+}
+
+# One row per result folder: the effect size and method code from its name
+effectFolders = tibble(dir = effectDirs[isEffectDir],
+                       effect_size = as.numeric(vapply(dirParts[isEffectDir], `[`, character(1), 2)),
+                       test_type = vapply(dirParts[isEffectDir], `[`, character(1), 3))
+# Two names for one effect size and code (effectSize–2–lin and effectSize–2.0–lin, e.g. one left from
+# an earlier spelling of DA_effectSize) would give rows that can't be told apart
+sameKey = duplicated(effectFolders[c("effect_size", "test_type")]) |
+  duplicated(effectFolders[c("effect_size", "test_type")], fromLast = TRUE)
+if (any(sameKey)) {
+  stop("Folders in ", opt$input, " give the same effect size and method code, so their rows can't be told apart: ",
+       paste(basename(effectFolders$dir[sameKey]), collapse = ", "),
+       ". Keep only one of them, and only one spelling of that value in DA_effectSize.", call. = FALSE)
+}
+
+# One row per result file: its path, and the effect size and method code of its folder
+resultFiles = bind_rows(lapply(seq_len(nrow(effectFolders)), function(i) {
+  files = list.files(effectFolders$dir[i], full.names = TRUE)
+  files = files[endsWith(files, ".tsv") & !dir.exists(files)]
+  tibble(file = files, effect_size = effectFolders$effect_size[i], test_type = effectFolders$test_type[i])
+}))
+if (nrow(resultFiles) == 0) {
+  stop("No DAtest result files in ", opt$input,
+       ": expected <input>/effectSize–<N>–<code>/<levelA>!<levelB>.tsv", call. = FALSE)
+}
+myFiles = resultFiles$file
 
 # Extract comparisons (e.g., "Subgingival_plaque!Supragingival_plaque")
 comparisons = basename(myFiles) %>%
   gsub(pattern = "\\.tsv$", replacement = "", .) %>%
   unique()
 
-# Extract types of test (e.g., "abc", "wil")
-typesOfTests = gsub(pattern = ".*–[0-9]*", replacement = "", x = myFiles) %>%
-  gsub(pattern = "/.*", replacement = "", .) %>%
-  gsub(pattern = "[0-9]–", replacement = "", .) %>%
-  unique()
-
-# Extract effect sizes from path
-get_effect_size <- function(path) {
-  stringr::str_extract(path, "effectSize–\\d+") %>%
-    gsub("effectSize–", "", .) %>%
-    as.numeric()
-}
+# Types of test (e.g., "abc2", "wil"), in folder order
+typesOfTests = unique(resultFiles$test_type)
 
 # Extract comparisons from file names
 get_comparison <- function(path) {
   tools::file_path_sans_ext(basename(path))
 }
 
-# Function to read all tables for a specific test
+# Function to read all tables for a specific test (only the files whose code is exactly theTest)
 theTestTables = function(theTest){
-  files = grep(theTest, myFiles, value = TRUE)
-  bind_rows(lapply(files, function(x) {
-    read_tsv(x, show_col_types = FALSE) %>%
+  files = resultFiles[resultFiles$test_type == theTest, ]
+  bind_rows(lapply(seq_len(nrow(files)), function(i) {
+    read_tsv(files$file[i], show_col_types = FALSE) %>%
       mutate(
-        comparison = get_comparison(x),
-        effect_size = get_effect_size(x),
+        comparison = get_comparison(files$file[i]),
+        effect_size = files$effect_size[i],
         test_type = theTest
       )
   }))

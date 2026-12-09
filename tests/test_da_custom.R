@@ -142,19 +142,23 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   expect(all(r$Method == "CPLM"), "CPLM Method label changed")
 }
 
+# capture_run() returns the value (or the error text) and the messages (stderr) of `expr`.
+capture_run <- function(expr) {
+  msgs <- character()
+  value <- tryCatch(withCallingHandlers(expr, message = function(m) {
+    msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") }),
+    error = function(e) structure(list(conditionMessage(e)), class = "captured_error"))
+  err <- if (inherits(value, "captured_error")) value[[1]] else NULL
+  list(value = if (is.null(err)) value else NULL, error = err, messages = msgs)
+}
+
 # 8-9. Tweedieverse failure handling, with Tweedieverse::Tweedieverse swapped for a fake.
-# with_fake_tweedie() returns the value (or the error text) and the messages (stderr) of `expr`.
 with_fake_tweedie <- function(fake, expr) {
   ns <- asNamespace("Tweedieverse")
   orig <- get("Tweedieverse", envir = ns)
   unlockBinding("Tweedieverse", ns); assign("Tweedieverse", fake, envir = ns)
   on.exit({ assign("Tweedieverse", orig, envir = ns); lockBinding("Tweedieverse", ns) }, add = TRUE)
-  msgs <- character()
-  value <- tryCatch(withCallingHandlers(expr, message = function(m) {
-    msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") }),
-    error = function(e) structure(list(conditionMessage(e)), class = "fake_error"))
-  err <- if (inherits(value, "fake_error")) value[[1]] else NULL
-  list(value = if (is.null(err)) value else NULL, error = err, messages = msgs)
+  capture_run(expr)
 }
 write_results <- function(output, features) {
   write.table(data.frame(feature = features, pval = rep(0.5, length(features)), coef = rep(0, length(features))),
@@ -211,6 +215,36 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   }, CPLM(ct, pred, paired = subj))
   expect(any(grepl("failed (no error message (see Tweedieverse log above))", r$messages, fixed = TRUE)),
          "empty paired error: WARNING should say where to look")
+
+  # 9e. (M4, M5) an unreadable all_results.tsv, one without feature/pval columns and one with no rows
+  #     are failures that give the reason; an error Tweedieverse also raised is added to each of them.
+  writers <- list(
+    unreadable = function(output) file.create(file.path(output, "all_results.tsv")),  # empty: read.delim fails
+    bad_columns = function(output) write.table(data.frame(taxon = "F1", p = 0.5), file.path(output, "all_results.tsv"),
+                                               sep = "\t", quote = FALSE, row.names = FALSE),
+    no_rows = function(output) write_results(output, character()))
+  reasons <- c(unreadable = "could not read all_results.tsv: ",
+               bad_columns = "all_results.tsv has an unexpected structure (no feature and pval columns)",
+               no_rows = "Tweedieverse returned no results (every feature failed)")
+  also <- "; it also raised: simulated late error"
+  for (w in names(writers)) {
+    r <- with_fake_tweedie(function(input_features, input_metadata, output, ...) writers[[w]](output), CPLM(ct, pred))
+    expect(isTRUE(startsWith(r$error, paste0("Tweedieverse CPLM failed: ", reasons[[w]]))) && !grepl("also raised", r$error),
+           paste0(w, ": got ", r$error))
+    r <- with_fake_tweedie(function(input_features, input_metadata, output, ...) {
+      writers[[w]](output); stop("simulated late error") }, CPLM(ct, pred))
+    expect(isTRUE(startsWith(r$error, paste0("Tweedieverse CPLM failed: ", reasons[[w]]))) && endsWith(r$error, also),
+           paste0(w, " with an error raised as well: got ", r$error))
+  }
+  # ... and a paired fit failing this way falls back, with the whole reason in the WARNING
+  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...) {
+    if (is.null(random_effects)) return(write_results(output, rownames(input_features)))
+    writers$unreadable(output); stop("simulated late error")
+  }, CPLM(ct, pred, paired = subj))
+  expect(is.null(r$error) && all(r$value$Method == "CPLM (unpaired fallback)"),
+         paste("unreadable paired fit should fall back, got:", r$error))
+  expect(any(grepl("failed \\(could not read all_results\\.tsv: .*; it also raised: simulated late error\\); refitting", r$messages)),
+         paste("unreadable paired fit: the WARNING should carry the reason and the error, got:", paste(r$messages, collapse = " ")))
 }
 
 # 10. A custom method that fails in some spike-in runs does not abort the effect-size job: kru runs
@@ -254,5 +288,86 @@ expect(any(grepl("fake failed in all 20 spike-in runs", r$stderr, fixed = TRUE))
        any(grepl("fake method exploded on call 1", r$stderr, fixed = TRUE)),
        paste("broken: stop() must name the method and its error, got:", paste(tail(r$stderr, 3), collapse = " ")))
 expect(!file.exists(file.path(tmp, "fake_broken.tsv")), "broken: no output table")
+
+# 11. run_custom_testDA in this process, on a private copy of da_custom_methods.R with fake methods added
+custom_module <- function(...) {
+  env <- new.env(parent = globalenv())
+  sys.source(file.path(scripts, "da_custom_methods.R"), envir = env)
+  fakes <- list(...)
+  for (code in names(fakes)) env$falaphyl_custom_methods[[code]] <- fakes[[code]]
+  env
+}
+wilcox_p <- function(count_table, predictor)
+  apply(count_table, 1, function(v) suppressWarnings(wilcox.test(v ~ predictor, exact = FALSE)$p.value))
+fake_result <- function(count_table, p, method)
+  data.frame(Feature = rownames(count_table), pval = p, pval.adj = p.adjust(p, "BH"), Method = method, logFC = NA)
+df_ct <- as.data.frame(ct)
+spikein_cols <- c("Method", "AUC", "FPR", "FDR", "Power", "Run")
+
+# 11a. (M5) output without a pval column: every run is reported with the reason, then the job stops
+m <- custom_module(nocols = function(count_table, predictor, paired = NULL, covars = NULL)
+  data.frame(Feature = rownames(count_table), p = 0.5, Method = "No pval (nocols)"))
+r <- capture_run(m$run_custom_testDA(df_ct, pred, "nocols", effectSize = 4))
+expect(identical(r$error, "nocols failed in all 20 spike-in runs; first error: output lacks the pval, Feature and Method columns"),
+       paste("missing columns, got:", r$error))
+expect(sum(grepl("WARNING: nocols failed in spike-in run [0-9]+ \\(output lacks the pval, Feature and Method columns\\)",
+                 r$messages)) == 20, "missing columns: every failed run needs a WARNING with the reason")
+
+# 11b. (M5) a method that stops with an empty message still gets a reason
+m <- custom_module(silent = function(count_table, predictor, paired = NULL, covars = NULL) stop())
+r <- capture_run(m$run_custom_testDA(df_ct, pred, "silent", effectSize = 4))
+expect(identical(r$error, "silent failed in all 20 spike-in runs; first error: no error message (see the log above)"),
+       paste("empty error message, got:", r$error))
+expect(any(grepl("WARNING: silent failed in spike-in run 1 (no error message (see the log above))", r$messages, fixed = TRUE)),
+       "empty error message: the WARNING should say where to look")
+
+# 11c. (M3) a method labelled like kru would let kru's rows through the row filter, so it must stop
+m <- custom_module(krulike = function(count_table, predictor, paired = NULL, covars = NULL)
+  fake_result(count_table, wilcox_p(count_table, predictor), "Kruskal-Wallis (kru)"))
+r <- capture_run(m$run_custom_testDA(df_ct, pred, "krulike", effectSize = 4))
+expect(!is.null(r$error) && grepl("krulike", r$error, fixed = TRUE) && grepl("Kruskal-Wallis (kru)", r$error, fixed = TRUE),
+       paste("a method labelled 'Kruskal-Wallis (kru)' must stop the job, got:",
+             if (is.null(r$error)) paste(nrow(r$value), "rows") else r$error))
+
+# 11d. (M5) paired: the subject factor reaches the method in every run, and the table is testDA()$table
+seen <- new.env()
+pfake <- function(count_table, predictor, paired = NULL, covars = NULL) {
+  seen$paired <- c(seen$paired, list(paired))
+  fake_result(count_table, wilcox_p(count_table, predictor), "Paired fake (pfake)")
+}
+m <- custom_module(pfake = pfake)
+seen$paired <- list()
+set.seed(5); r <- capture_run(m$run_custom_testDA(df_ct, pred, "pfake", effectSize = 4, paired = subj))
+expect(is.null(r$error), paste("paired run_custom_testDA failed:", r$error))
+expect(identical(colnames(r$value), spikein_cols) && nrow(r$value) == 20 && all(r$value$Method == "Paired fake (pfake)"),
+       "paired run_custom_testDA: 20 runs, only the method's own rows")
+expect(length(seen$paired) == 20 &&
+       all(vapply(seen$paired, function(p) identical(as.character(p), as.character(subj)), logical(1))),
+       "paired run_custom_testDA: the subject factor must reach the method in every spike-in run")
+set.seed(5); ref <- testDA(df_ct, predictor = pred, paired = subj, tests = "zzz", args = list(zzz = list(FUN = pfake)),
+                           cores = 1, effectSize = 4, verbose = FALSE)$table
+expect(isTRUE(all.equal(as.data.frame(ref), r$value, check.attributes = FALSE)), "paired run_custom_testDA is not testDA()$table")
+
+# 11e. (M5) a method that draws random numbers: under the same seed, run_custom_testDA equals
+#      testDA(tests = "zzz")$table row for row, so running kru alongside does not shift the stream
+rnd <- function(count_table, predictor, paired = NULL, covars = NULL) {
+  p <- runif(nrow(count_table))
+  p[sample(nrow(count_table), 10)] <- 1e-4
+  fake_result(count_table, p, "Random fake (rnd)")
+}
+zzz_table <- function(seed, FUN) {
+  set.seed(seed)
+  as.data.frame(testDA(df_ct, predictor = pred, tests = "zzz", args = list(zzz = list(FUN = FUN)),
+                       cores = 1, effectSize = 4, verbose = FALSE)$table)
+}
+ref <- zzz_table(11, rnd)
+m <- custom_module(rnd = rnd)
+set.seed(11); r <- capture_run(m$run_custom_testDA(df_ct, pred, "rnd", effectSize = 4))
+expect(is.null(r$error) && identical(colnames(r$value), spikein_cols) &&
+       isTRUE(all.equal(ref, r$value, check.attributes = FALSE)),
+       "with a method that draws random numbers, run_custom_testDA must equal testDA(tests = \"zzz\")$table")
+# the comparison does see a shift: one extra draw per call changes the table
+expect(!isTRUE(all.equal(ref, zzz_table(11, function(...) { runif(1); rnd(...) }), check.attributes = FALSE)),
+       "the random fake should be sensitive to a shifted random-number stream")
 
 unlink(tmp, recursive = TRUE)

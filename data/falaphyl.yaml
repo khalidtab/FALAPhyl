@@ -169,9 +169,11 @@ betapart_permutations: # How many permutations to create?
 # In the Method column, "(unpaired fallback)" after a Tweedieverse code (e.g.
 # "CPLM (unpaired fallback)") means the paired random-effect fit failed and that
 # test ran unpaired; the job log has a WARNING line with the reason.
-# DAtest scores every method, built-in or added, on the same basis: AUC on raw
-# p-values, FDR and Power at BH-adjusted p <= 0.1. abc2's sensitivity filter
-# (passed_ss) and the other methods' own q-value adjustments apply in the
+# DAtest scores every method from its spike-in runs: AUC on raw p-values, FPR
+# as the share of non-spiked features with raw p <= 0.05, and FDR and Power at
+# adjusted p <= 0.1. Built-in methods use their own adjustment (BH for most of
+# them); DAtest re-adjusts the added methods' raw p-values with BH, so abc2's
+# sensitivity filter (passed_ss) and the methods' own q-values apply in the
 # per-comparison diff tables, not in this spike-in evaluation.
 # If an added method fails in a spike-in run, that run is dropped (WARNING in the
 # log); if it fails in every run, the job stops with the method's own error.
