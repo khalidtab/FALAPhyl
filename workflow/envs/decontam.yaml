@@ -1,0 +1,7 @@
+name: decontam
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - bioconductor-decontam
+    - r-optparse

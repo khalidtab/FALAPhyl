@@ -136,3 +136,28 @@ Caveats:
 - Samples with no batch or group value are left out of the corrected table and its mapping file, with a warning in the log.
 - MMUPHin adjusts log relative abundances, then writes counts back at each sample's original depth (rounded), so zeros stay zero and the corrected table is still a count table.
 - The adonis2 permutations are free (999). For repeated measures, use `beta_models` with `blocks`.
+
+## QC report and decontam
+
+**QC report** (target `qc`). It runs only when you ask for it, so there is no switch: `snakemake qc --cores all --use-conda`. For each sample in `mysample` it writes:
+
+- `data/qc/{sample}/depth_summary.tsv`: per sample, the reads, the observed features and Good's coverage (1 − singletons / reads; it is 1 everywhere when the table has no singletons, e.g. DADA2 output).
+- `data/plots/qc_{sample}/depth_histogram.svg` and `rarefaction_curves.svg`: the reads per sample and the rarefaction curves (`vegan::rarefy`), one panel per `group` column, coloured by its values. Each curve has `qc: rarefaction_steps` points (50 by default).
+- `data/qc/{sample}/DA_filter_effect.tsv`: one row per `DA_minabund` × `DA_minread` × `DA_minsample` combination, with the features kept, the features pooled into "Others" and the % of reads still in individual features. It reproduces `DAtest::preDA` as the `diff` target applies it, including the cases where nothing is filtered (all three are 0, so preDA is skipped) and where preDA stops the DA run (the `note` column: "No features to group!" when no feature would be pooled, "All features would be grouped as 'Others'!", or a feature already named "Others"). Caveat: the table is computed on the whole feature table, while `diff` filters each pairwise comparison of the `group` separately, so its counts can differ a little. If one of the three lists is empty, the table has a header and no rows.
+
+**decontam** (target `decontam`). Off until `decontam: enabled: true`; while it is off, its rules do not exist, so it never writes or remakes a file in `data/`. It scores every feature with the R package decontam and removes the contaminants:
+
+- `method: prevalence`: contaminants are more prevalent in the negative controls (the samples whose `neg_column` equals `neg_value`, e.g. extraction and PCR blanks) than in the true samples. It needs negative controls in the mapping file and in the biom file. It cannot flag a contaminant that is present in every sample. `conc_column` is not used (set it to `""` if you have no concentrations).
+- `method: frequency`: the share of a contaminant falls as the DNA concentration (`conc_column`, a positive number for every sample, blanks included) rises. Negative controls, when `neg_column` is set, are left out of this fit and removed from the cleaned table; with no negative controls, set `neg_column: ""`.
+- `method: combined`: both scores combined (Fisher's method); needs both columns.
+- A feature is a contaminant when its score is below `threshold` (decontam's default 0.1; 0.5 flags every feature that is more prevalent in the controls).
+
+Outputs:
+
+- `data/qc/{sample}/decontam_scores.tsv`: Feature, p (the decontam score), contaminant (TRUE/FALSE), prev_neg and prev_pos (the number of negative controls and of true samples in which the feature is present), sorted by p.
+- `data/{sample}_decontam.biom` and `data/{sample}_decontam.txt`: the feature table without the contaminants, the negative-control samples and features left with no reads, and the mapping file without the negative controls.
+- A true sample left with no reads once the contaminants are removed (all its reads were contaminants, or it had none) is dropped from both files, and `data/logs/decontam–{sample}.txt` names it; kept, it would enter every analysis as an empty sample. If no true sample has reads left, decontam stops.
+
+To run the rest of the pipeline on the cleaned data, set `mysample` to `{sample}_decontam` (for example `july21_decontam`) and run the usual targets. Keep `decontam: enabled: true` while you do, if you want Snakemake to make the cleaned files when they are missing and remake them when `{sample}` changes; with decontam off, the files in `data/` are used as they are, like any raw input. Caveats: decontam needs negative controls sequenced alongside the samples (prevalence) or DNA concentrations measured before pooling (frequency), and a missing column, a missing concentration or a run without negative controls stops with a message naming the config key. While decontam is on, do not give a raw biom file a name ending in `_decontam` if a file without that suffix is also in `data/`: Snakemake would treat it as the cleaned version of that file and overwrite it.
+
+Example: `snakemake qc decontam --cores all --use-conda`

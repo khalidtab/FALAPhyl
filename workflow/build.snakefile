@@ -127,6 +127,17 @@ rule mmuphin:
    shell:
       "touch {output}"
 
+rule decontam:
+   conda:
+      "./workflow/envs/decontam.yaml"
+   message: "Creating decontam"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}decontam"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
@@ -134,6 +145,7 @@ rule results:
       rules.composition.output,
       rules.lmm.output,
       rules.mmuphin.output,
+      rules.decontam.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,

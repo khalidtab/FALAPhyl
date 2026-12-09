@@ -292,3 +292,21 @@ alpha_models:
 batch:
      column: batch
      correct: true
+
+# === QC report and decontam ===
+# See data/falaphyl.yaml for the options. frequency runs on both fixtures: tests/data/test.* (no blanks) and
+# tests/data/test_decontam.* (4 blanks, left out of the fit and the cleaned table); prevalence and combined need the
+# blanks. To run decontam on the blanks fixture, copy it under a name that does not end in _decontam (e.g.
+# data/blanks.txt and data/blanks.biom, with mysample: blanks). data/test_decontam.* is where decontam writes the
+# cleaned test sample, so a copy under that name next to data/test.* is remade from test while decontam is on; use
+# that name only in a directory without data/test.*.
+qc:
+     rarefaction_steps: 50
+
+decontam:
+     enabled: true
+     method: frequency         # prevalence | frequency | combined
+     neg_column: neg_control   # used by prevalence
+     neg_value: "yes"
+     conc_column: dna_conc     # used by frequency
+     threshold: 0.1

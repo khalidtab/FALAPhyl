@@ -311,3 +311,35 @@ alpha_models: []
 batch:
      column: ""        # empty = off
      correct: false    # MMUPHin::adjust_batch (opt-in); never on by default
+
+# === QC report and decontam ===
+# QC report: run the target "qc" (it runs only when you ask for it). For each sample in mysample it writes the reads,
+# observed features and Good's coverage per sample (data/qc/{sample}/depth_summary.tsv), a depth histogram and
+# rarefaction curves coloured by each `group` column (data/plots/qc_{sample}/), and, for every
+# DA_minabund x DA_minread x DA_minsample combination, what the DA prefilter (DAtest::preDA) keeps
+# (data/qc/{sample}/DA_filter_effect.tsv).
+#   rarefaction_steps: number of points computed along each sample's rarefaction curve
+qc:
+     rarefaction_steps: 50
+
+# decontam: run the target "decontam" (off until enabled; while off it writes nothing to data/). Flags contaminant
+# features with the R package decontam and writes data/{sample}_decontam.biom and data/{sample}_decontam.txt without
+# the contaminants, the negative-control samples and any sample left with no reads (named in the log), with the scores
+# in data/qc/{sample}/decontam_scores.tsv. To analyse the cleaned data, set mysample to {sample}_decontam
+# (e.g. july21_decontam) and run the other targets as usual; keep enabled: true meanwhile if Snakemake should make the
+# cleaned files when they are missing and remake them when {sample} changes.
+#   method: prevalence (needs negative controls: flags features more prevalent in them than in the true samples),
+#           frequency (needs DNA concentrations: flags features whose share falls as the concentration rises),
+#           or combined (needs both)
+#   neg_column / neg_value: the mapping column and the value in it that mark the negative controls (blanks); keep the
+#           quotes. Also used by frequency to leave the blanks out; set neg_column to "" if there are no blanks.
+#   conc_column: the mapping column with the DNA concentration of every sample, blanks included (positive numbers);
+#           used by frequency and combined, so set it to "" if there are no concentrations and the method is prevalence
+#   threshold: a feature is a contaminant when its decontam score is below this (decontam's default 0.1; 0.5 is more aggressive)
+decontam:
+     enabled: false
+     method: prevalence        # prevalence | frequency | combined
+     neg_column: neg_control   # used by prevalence
+     neg_value: "yes"
+     conc_column: dna_conc     # used by frequency
+     threshold: 0.1
