@@ -44,3 +44,29 @@ To run the pipeline. Run the following command
 10. `constrained_ordination`: dbRDA (`dbrda`, on each distance), RDA (`rda`, on CLR counts and, when PhILR is a distance, on the PhILR coordinates) and CCA (`cca`, on counts; not designed for compositional data, so it prints a caution) for each `beta_models` formula, switched on with the `constrained_ordination` flags in `falaphyl.yaml`. Output: `anova` by terms, margin and axis plus the adjusted R² in `data/distance/ORDINATION/{sample}/{method}–{dist}–{model}.txt`, and a triplot coloured by the first term of the formula (top 10 taxa arrows for `rda` and `cca`) in `data/plots/ordination_{sample}/`.
 
 Example: `snakemake beta_models constrained_ordination --cores all --use-conda`
+
+## Composition
+
+`composition` draws the taxonomic composition of the samples for every variable listed under `group`, and finds the core microbiome of each level of that variable. It is not part of the default run: it runs whenever you ask for its target, with the settings of the `composition` block in `falaphyl.yaml`, so it has no on/off switch:
+
+> snakemake composition --cores all --use-conda
+
+A `falaphyl.yaml` written before this module has no `composition` block. The target then does nothing and says so; copy the block from the shipped `data/falaphyl.yaml` to run it. A setting the block does not know (a misspelt key, or `enabled`) stops the run with a message naming it.
+
+Settings (`composition` block of `falaphyl.yaml`):
+
+- `top_n` (default 15, from 1 to 16): the taxa shown in the stacked bars and the heatmap, chosen by their mean relative abundance. The other taxa are summed into "Other". The limit of 16 is the number of colours the stacked bars can keep apart.
+- `taxonomic_level` (default `genus`): `feature`, `phylum`, `class`, `order`, `family` or `genus`. The names are read from feature IDs written as `k__...; p__...; c__...; o__...; f__...; g__...` (`;` or `|` between ranks). A feature whose ID has no such string, or has no name at that level (for example an empty `g__`), is counted as "Unassigned". At `feature` level the feature IDs are used as they are. If no feature ID has a taxonomy string at all, the feature IDs are used instead and the log says so. Taxonomy kept only in the biom file's metadata is not read. The counts are summed per taxon before the top taxa are picked.
+- Taxa are told apart by their lineage, not by their name alone. A taxon is its lineage of named ranks from the top down to the chosen level, as in QIIME 2's `taxa collapse` (ranks with no name, such as an empty `f__`, are skipped). Taxa that share a name in different lineages therefore stay separate, for example SILVA's `g__uncultured` under many families. Such a name is shown with its parent rank, for example `uncultured (f__Lachnospiraceae)`. If the parents share a name as well, the next rank up is added, for example `uncultured (o__Oscillospirales; f__uncultured)`. A taxon named like the "Other" or "Unassigned" bins also gets its parent rank. The log lists the shared names. Features with the same lineage are summed even if their IDs differ in spacing or separators.
+- `core_prevalence` (default 0.8) and `core_detection` (default 0.001): a taxon is core in a level when its relative abundance is above `core_detection` (0.001 = 0.1%) in at least `core_prevalence` (0.8 = 80%) of that level's samples.
+
+Outputs, per sample file and `group` variable:
+
+- `data/plots/composition_{sample}/stacked–{group}.svg`: stacked bars of every sample, one panel per level; within a panel the samples are ordered by the share of the most abundant named taxon.
+- `data/plots/composition_{sample}/stacked_mean–{group}.svg`: stacked bars of the mean of each level.
+- `data/plots/composition_{sample}/heatmap–{group}.svg`: relative abundance (%) of the top taxa on a log colour scale, with the samples clustered within each level.
+- `data/composition/{sample}/core–{group}.tsv`: the core taxa of each level, with columns `group`, `taxon`, `prevalence`, `mean_relative_abundance` and `n_samples`.
+- `data/plots/composition_{sample}/upset_core–{group}.svg`: an UpSet plot of the core taxa shared between levels. If no level has a core taxon, the plot says so.
+- `data/composition/{sample}/stacked–{group}.tsv`: the data behind the stacked bars, with columns `sample`, `group`, `taxon` and `relative_abundance` (a fraction of the sample's reads).
+
+Caveats: samples with no value for the group variable are left out, and the log (`data/logs/composition–{sample}–{group}.txt`) says how many. "Unassigned" is treated like a taxon, so it can be among the top taxa and in the core. With few samples in a level, prevalence moves in large steps: one sample is 100% or 0%.

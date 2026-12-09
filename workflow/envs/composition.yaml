@@ -1,0 +1,10 @@
+channels:
+- conda-forge
+- bioconda
+dependencies:
+- r-base
+- r-optparse
+- r-ggplot2
+- r-svglite
+- r-circlize
+- bioconductor-complexheatmap

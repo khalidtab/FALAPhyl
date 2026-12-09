@@ -268,3 +268,18 @@ DA_minread: # Differential abundance (DA) prefiltering step. Integer. Minimal nu
 DA_minabund: # Differential abundance (DA) prefiltering step. Real. Minimal number of mean relative abundance a feature must be present in to be retained. Otherwise it will be bundled with other features as "Others"
      - 0.001
 
+# === Composition ===
+# Composition, core microbiome and UpSet plots, for every variable in `group`. Runs only with the target "composition" (it is not
+# part of the default run), so there is no on/off switch.
+#   top_n: taxa shown in the stacked bars and the heatmap (1 to 16); the other taxa are summed into "Other".
+#   taxonomic_level: feature | phylum | class | order | family | genus. The names are read from feature IDs written as
+#     "k__...; p__...; c__...; o__...; f__...; g__..."; a feature without such a string (or without a name at that level) counts as
+#     "Unassigned". If no feature ID has a taxonomy string, the feature IDs are used (with a warning in the log). Taxa are told
+#     apart by their lineage, so a name shared by different lineages (e.g. g__uncultured) is shown with its parent rank.
+#   core_prevalence / core_detection: a taxon is core in a group level when its relative abundance is above core_detection
+#     (0.001 = 0.1%) in at least core_prevalence (0.8 = 80%) of that level's samples.
+composition:
+     top_n: 15
+     taxonomic_level: genus
+     core_prevalence: 0.8
+     core_detection: 0.001

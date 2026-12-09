@@ -10,6 +10,7 @@ include: "rules/make_tsv.smk"
 include: "rules/patient_level_analysis.smk"
 include: "rules/DAtest.smk"
 include: "rules/DAtest_pair.smk"
+include: "rules/composition.smk"
 
 rule all:
    input:

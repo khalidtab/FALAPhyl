@@ -94,10 +94,22 @@ rule dunn:
       "touch {output}"
 
       
+rule composition:
+   conda:
+      "./workflow/envs/composition.yaml"
+   message: "Creating composition"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}composition"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
       rules.biom.output,
+      rules.composition.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,
