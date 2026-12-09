@@ -1,0 +1,11 @@
+name: mmuphin
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - r-base
+    - bioconductor-mmuphin
+    - r-vegan
+    - r-optparse
+    - r-tidyverse
+    - r-svglite

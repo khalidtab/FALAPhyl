@@ -294,3 +294,20 @@ alpha_models: []
 #     - name: main
 #       formula: "condition + age"
 #       random: "subject_ID"
+
+# === Batch effects ===
+# Is a batch (sequencing run, plate, extraction kit, ...) confounded with each `group` column, and how much of each beta
+# diversity distance does it explain? Run with the target "batch". Off while `column` is empty.
+#   column: the batch column of the mapping file. Writes data/batch/{sample}/batch_diagnostics.tsv (the group x batch table,
+#           Fisher's exact or chi-square test, Cramer's V flagged CONFOUNDED when > 0.5, and the adonis2 R2 of the batch alone
+#           and of group + batch by margin on each distance) and data/plots/batch_{sample}/PCoA_batch–{dist}.svg.
+#   correct: true also writes batch-corrected counts (MMUPHin::adjust_batch, keeping the `group` columns as covariates) as
+#           data/{sample}_batchcorrected.biom and data/{sample}_batchcorrected.txt. Run the rest of the pipeline on them with
+#           `mysample: {sample}_batchcorrected` and correct set back to false: the corrected files are then plain inputs that
+#           no rule re-runs or deletes (while correct is true, changing group, column, distances or data/{sample}.txt
+#           re-corrects them).
+#           A CONFOUNDED batch is still corrected, with a warning: the correction may then also remove part of the group
+#           differences. A batch completely confounded with a group cannot be corrected: the diagnostics say so, then the run stops.
+batch:
+     column: ""        # empty = off
+     correct: false    # MMUPHin::adjust_batch (opt-in); never on by default

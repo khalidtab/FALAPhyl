@@ -100,3 +100,39 @@ Caveats:
 - Samples with a missing value in any column of the model are left out, and so are samples with a non-finite alpha value (e.g. the InvSimpson of an empty sample). The header gives the number used and the number dropped.
 - Notes from the fit are written under the header. A "boundary (singular) fit" note means the random-effect variance was estimated as 0, so the model is effectively an `lm`.
 - A small Shapiro-Wilk p-value means the residuals are not normal. The non-parametric tests of the `alpha` target are then the safer reading.
+
+## Batch effects
+
+The `batch` target checks whether a batch column of the mapping file (sequencing run, plate, extraction kit, ...) is confounded with each `group` column, and how much of each beta diversity distance it explains. Optionally it writes batch-corrected counts with MMUPHin (Ma et al. 2022, *Genome Biology*).
+
+Enable it in `falaphyl.yaml` (the block is off while `column` is empty):
+
+```yaml
+batch:
+     column: run        # the batch column of the mapping file; "" = off
+     correct: false     # true = also write batch-corrected counts (MMUPHin::adjust_batch); opt-in
+```
+
+Run it with `snakemake batch --cores all --use-conda`. Outputs, per sample:
+
+- `data/batch/{sample}/batch_diagnostics.tsv`, in sections:
+  - for each `group` column, the group × batch table of sample counts;
+  - the association test: Fisher's exact test when any expected count is below 5, otherwise Pearson's chi-square, with Cramér's V; the `flag` column reads `CONFOUNDED` when V > 0.5;
+  - on each distance in `distances`, the `adonis2` R² and p of the batch alone (model `batch`) and of the group and the batch together, each adjusted for the other (`by = "margin"`, model `<group> + <batch>`).
+
+  Samples with no batch or group value are left out, and the header says how many.
+- `data/plots/batch_{sample}/PCoA_batch–{dist}.svg`: a PCoA of each distance coloured by batch, with the first `group` column as shapes and the adonis2 results in the subtitle.
+- With `correct: true`: `data/{sample}_batchcorrected.biom` and `data/{sample}_batchcorrected.txt`. These are the counts corrected by `MMUPHin::adjust_batch`, with every `group` column kept as a covariate so its differences are preserved, and the mapping file of the corrected samples (their lines of `data/{sample}.txt`, unchanged). The corrected counts are also written to `data/batch/{sample}/batchcorrected_counts.tsv`. The correction runs after the diagnostics.
+
+  To run the rest of the pipeline on the corrected counts, set `mysample: {sample}_batchcorrected` and `correct: false`. With `correct: false` the correction rules are not defined, so the corrected files are plain inputs: Snakemake never re-runs the correction or deletes them, whatever you change in `group`, `batch` or the mapping files, and your edits to `data/{sample}_batchcorrected.txt` stay. Keep `column` set to re-run the diagnostics on the corrected data, or clear it. (With `correct: true`, the `batch` target would correct the corrected table again.)
+
+  While `correct` is `true`, changing `group`, `column`, `distances` (the correction waits for the diagnostics), the counts or `data/{sample}.txt` re-runs the correction and overwrites both corrected files. So add any `<group>_color` columns to `data/{sample}.txt` before correcting (they are copied over), or edit the corrected copy after switching `correct` to `false`.
+
+Caveats:
+
+- Correction is opt-in. When a group is CONFOUNDED with the batch, the corrected table is still written, but a warning goes to the log (`data/logs/batch_correct–{sample}.txt`) and to the diagnostics: the correction cannot fully tell batch differences from group differences, and may remove part of the group differences too.
+- When the batch and a group are completely confounded, some group difference is exactly a batch difference, so MMUPHin cannot separate them. This happens, for example, when each batch holds a single level of the group (one batch per level, or several batches nested in each level). It depends on the design, not on V, and can happen with V ≤ 0.5. The diagnostics are still written, with a WARNING that MMUPHin cannot correct and that no corrected table will be written; then the correction stops with that error. Set `correct: false`.
+- A `group` column that the other `group` columns determine adds nothing to the correction, so it is not added as a covariate. For example, `Env` determines `SourceSink`: every Env `sink` sample is a SourceSink `sink`. Its differences are still preserved through the other columns, and the log and the diagnostics say so.
+- Samples with no batch or group value are left out of the corrected table and its mapping file, with a warning in the log.
+- MMUPHin adjusts log relative abundances, then writes counts back at each sample's original depth (rounded), so zeros stay zero and the corrected table is still a count table.
+- The adonis2 permutations are free (999). For repeated measures, use `beta_models` with `blocks`.

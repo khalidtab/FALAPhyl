@@ -12,6 +12,7 @@ include: "rules/DAtest.smk"
 include: "rules/DAtest_pair.smk"
 include: "rules/composition.smk"
 include: "rules/alpha_lmm.smk"
+include: "rules/batch.smk"
 
 rule all:
    input:

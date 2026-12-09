@@ -287,3 +287,8 @@ alpha_models:
      - name: fixed_only
        formula: "condition + age"
        random: ""
+
+# === Batch effects ===
+batch:
+     column: batch
+     correct: true

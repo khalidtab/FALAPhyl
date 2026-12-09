@@ -116,12 +116,24 @@ rule lmm:
    shell:
       "touch {output}"
 
+rule mmuphin:
+   conda:
+      "./workflow/envs/mmuphin.yaml"
+   message: "Creating mmuphin"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}mmuphin"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
       rules.biom.output,
       rules.composition.output,
       rules.lmm.output,
+      rules.mmuphin.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,
