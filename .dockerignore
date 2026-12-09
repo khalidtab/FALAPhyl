@@ -1,0 +1,12 @@
+.git
+.github
+.worktrees
+.superpowers
+docs
+tests
+examples
+data/biom
+data/map
+data/FALAPhyl
+**/.DS_Store
+**/.Rhistory
