@@ -1,0 +1,11 @@
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - python =3.8
+    - sourcetracker =2.0.1
+    - numpy =1.23.5      # sourcetracker 2.0.1 uses np.int, removed in numpy 1.24
+    - pandas =1.5.3      # < 2
+    - scipy =1.10.1
+    - scikit-bio =0.6.0  # subsample_counts draws from numpy's global RNG, which the run seed sets
+    - biom-format =2.1.13

@@ -334,3 +334,15 @@ siamcat:
      folds: 5
      resample: 3
      block_column: subject_ID
+
+# === Source tracking ===
+# Source tracking (FEAST and SourceTracker2): see data/falaphyl.yaml for the options.
+source_tracking:
+     feast: true
+     sourcetracker2: true
+     sourcesink_column: SourceSink
+     env_column: Env
+     id_column: st_id
+     rarefaction_depth: 1000
+     runs: 2
+     compare_by: condition

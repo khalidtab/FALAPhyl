@@ -1,0 +1,21 @@
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - r-base
+    - r-optparse
+    - r-tidyverse
+    - r-svglite
+    # Imports of FEAST (GitHub cozygene/FEAST, installed by feast.post-deploy.sh) and what it needs to compile
+    - r-vegan
+    - r-dplyr
+    - r-reshape2
+    - r-ggplot2
+    - r-cowplot
+    - r-ggthemes
+    - r-gridextra
+    - r-rcpp
+    - r-rcpparmadillo
+    - r-remotes
+    - compilers
+    - make

@@ -160,6 +160,28 @@ rule siamcat:
    shell:
       "touch {output}"
 
+rule feast:
+   conda:
+      "./workflow/envs/feast.yaml"
+   message: "Creating FEAST"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}feast"))
+   shell:
+      "touch {output}"
+
+rule sourcetracker2:
+   conda:
+      "./workflow/envs/sourcetracker2.yaml"
+   message: "Creating SourceTracker2"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}sourcetracker2"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
@@ -170,6 +192,8 @@ rule results:
       rules.decontam.output,
       rules.maaslin3.output,
       rules.siamcat.output,
+      rules.feast.output,
+      rules.sourcetracker2.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,

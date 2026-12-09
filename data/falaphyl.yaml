@@ -375,3 +375,27 @@ siamcat:
      folds: 5
      resample: 3
      block_column: ""         # e.g. subject_ID: all samples of a subject stay in the same fold
+
+# === Source tracking ===
+# Source tracking: the share of each sink sample that resembles each source environment, plus an Unknown share.
+# Run with the target "source_tracking". FEAST and SourceTracker2 are separate checkboxes, both off by default.
+# Shared ASVs indicate similarity to a source, not transmission.
+#   sourcesink_column: "source" or "sink" (any case); samples with another value or a blank are left out.
+#   env_column: the environment of each source sample; every environment needs at least 2 source samples.
+#   id_column: e.g. a subject ID; each sink is then compared only with the sources that share its value, and a sink
+#              with no such source stops the run. The leave-one-out check always uses all source samples.
+#   rarefaction_depth: SourceTracker2 rarefies each sink and each pooled source environment to this many reads, so
+#              every source and sink needs at least this many. FEAST rarefies to the lowest depth among the samples.
+#   runs: seeds 1..runs; the outputs give the mean and the SD over runs. SourceTracker2 is slow (many seconds per
+#              sink and run), so each engine x run is a separate job that can run in parallel.
+#   compare_by: compares each source's share in the sinks between the groups of this column (Wilcoxon rank-sum for
+#              2 groups, Kruskal-Wallis for more; BH-adjusted).
+source_tracking:
+     feast: false            # checkbox
+     sourcetracker2: false   # checkbox
+     sourcesink_column: SourceSink   # values: source / sink
+     env_column: Env                 # source environment labels
+     id_column: ""                   # optional: each sink is only compared with sources sharing this id
+     rarefaction_depth: 1000         # used by SourceTracker2; FEAST uses its own default
+     runs: 5                         # repeated seeded runs; mean ± SD reported
+     compare_by: ""                  # optional mapping column to compare sink proportions between groups

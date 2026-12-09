@@ -233,3 +233,36 @@ Caveats:
 - With `lasso` and `enet` the script calls `train.model(min.nonzero = 0)`. SIAMCAT 2.14 mis-indexes its lambda choice for any other value and often returns models without features.
 
 Example: `snakemake siamcat --cores all --use-conda`
+
+## Source tracking
+
+Estimates, for each sink sample, the share that resembles each source environment, plus an `Unknown` share for what none of the sources explains. There are two engines, each with its own checkbox: FEAST (`FEAST::FEAST` from [cozygene/FEAST](https://github.com/cozygene/FEAST), installed at a pinned commit) and SourceTracker2 (`sourcetracker2 gibbs` from bioconda `sourcetracker` 2.0.1, with its default Gibbs settings). Shared ASVs indicate similarity to a source, not transmission: a sink can resemble a source because both draw on the same wider community, not because one seeded the other.
+
+To enable it, set `feast: true` and/or `sourcetracker2: true` under `source_tracking` in `falaphyl.yaml`. The other keys:
+
+- `sourcesink_column`: mapping column that marks each sample as `source` or `sink` (any case). Samples with another value or a blank are left out.
+- `env_column`: the environment of each source sample, for example saliva, plaque and tongue. Each environment needs at least 2 source samples, and none may be called `Unknown`.
+- `id_column` (optional), for example a subject ID: each sink is then compared only with the sources that share its value. A sink with no such source stops the run with "no sources for sink ...". FEAST also needs at least 2 source samples for each sink (see the caveats).
+- `rarefaction_depth`: SourceTracker2 rarefies each sink and each pooled source environment to this many reads, so every source and sink sample needs at least this many. FEAST rarefies to the lowest read depth among the source and sink samples (COVERAGE), which affects its `Unknown` share (see the caveats).
+- `runs`: repeated runs with the seeds 1 to `runs`. The tables give the mean over runs and, in the `_sd` columns, the SD.
+- `compare_by` (optional): a mapping column. Each source's share in the sinks is compared between its groups (Wilcoxon rank-sum for 2 groups, Kruskal-Wallis for more, Benjamini-Hochberg adjusted).
+
+Run it with `snakemake source_tracking --cores all --use-conda`. With both checkboxes off, the target does nothing.
+
+Outputs, per engine (`feast` or `sourcetracker2`):
+
+- `data/source_tracking/<sample>/<engine>_proportions.tsv`: one row per sink with the mean share of each source environment and `Unknown`, and their SD over runs (`<source>_sd`).
+- `data/source_tracking/<sample>/<engine>_loo.tsv`: the leave-one-out check that the sources can be told apart. Each source sample is classified against the other source samples. Per environment, `own_mean` is the mean share its samples get from their own environment, `n_assigned_back` the number of its samples whose largest share among the source environments is their own, and `Unknown` the mean share left unexplained.
+- `data/source_tracking/<sample>/<engine>_by_<compare_by>.tsv` (with `compare_by`): one test per source.
+- `data/source_tracking/<sample>/<engine>_summary.txt`: the settings, the mean shares, the leave-one-out table and the comparison. It starts with the caveat line.
+- `data/plots/source_tracking_<sample>/<engine>_stacked.svg` (stacked bars per sink) and `<engine>_heatmap.svg`.
+
+Caveats:
+
+- If an environment is not assigned back to itself in the leave-one-out table, it is too similar to another to be separated, so its share in the sinks should not be read on its own. A low `own_mean` with a high `Unknown` is different: the samples are poorly explained by the other samples of their environment. SourceTracker2, which pools each environment into one profile, shows more `Unknown` than FEAST.
+- `Unknown` is part of the answer, not an error: it is the share that none of the listed sources explains. With `id_column`, each sink has fewer sources to draw on, so `Unknown` is usually larger.
+- FEAST needs at least 2 source samples for each sink. With only 1, it cannot estimate the `Unknown` share: it builds the unknown profile only from the taxa that the one sample lacks, so that sample gets nearly all of the sink (about 0.99 in a test where the planted share was 0.33 to 0.42). With `id_column`, the FEAST jobs therefore stop when an id has fewer than 2 source samples, and name its sinks. Give those ids more source samples, leave their sinks out of the source/sink column, set `id_column` to `""`, or run SourceTracker2 alone: it pools each environment and has no such limit. The design log (`data/logs/source_tracking–<sample>–design.txt`) gives the number of source samples per sink.
+- FEAST's `Unknown` share depends on COVERAGE, the depth it rarefies every sample to, and shrinks as COVERAGE falls. Because COVERAGE is the lowest depth among the source and sink samples, one shallow sample changes the shares of every sink: in the test data, cutting one sink from 18,776 to 986 reads lowered the mean `Unknown` share of all sinks from 0.24 to 0.04. When COVERAGE is below a quarter of the median depth, the FEAST logs, the summary and the plot captions say so, name the samples below that line, and give the COVERAGE without them. To raise COVERAGE, leave those samples out of the source/sink column.
+- The leave-one-out check always uses all source samples, whatever `id_column` says.
+- SourceTracker2 is slow (around 20 seconds per sink and run in local tests), so each engine, analysis (sinks or leave-one-out) and run is a separate job; give Snakemake several cores to run them in parallel.
+- SourceTracker2 2.0.1 has no seed option and its `--loo` mode fails, so the pipeline seeds its random number generator for each run, and does the leave-one-out check by making each source sample the sink in turn. With `id_column`, FEAST is run once per id with that id's sources.

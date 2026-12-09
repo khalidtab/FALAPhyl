@@ -16,6 +16,7 @@ include: "rules/batch.smk"
 include: "rules/qc.smk"
 include: "rules/clinical.smk"
 include: "rules/siamcat.smk"
+include: "rules/source_tracking.smk"
 
 rule all:
    input:
