@@ -30,6 +30,18 @@ To run the pipeline. Run the following command
 
 > snakemake alpha beta breakdown network diff paired_alpha paired_beta paired_diff --cores all --use-conda --keep-going --retries 5 --scheduler greedy --rerun-incomplete
 
+## How the Docker image is built
+
+Every push to `master` rebuilds `khalidtab/falaphyl_github:experimental` on [Docker Build Cloud](https://docs.docker.com/build-cloud/). The workflow [`.github/workflows/docker-build-cloud.yml`](.github/workflows/docker-build-cloud.yml) only hands `.build.dockerfile` to the cloud builder: the image is built on Docker's servers and pushed to Docker Hub with two tags, `experimental` and the commit's short SHA (for example `khalidtab/falaphyl_github:ebc518d`). One build runs at a time; if more pushes arrive in the meantime, only the newest one is built next. To rebuild by hand, open the workflow in the Actions tab and click **Run workflow**.
+
+The conda environments are created first, from `workflow/envs/` and `workflow/build.snakefile` only, so a push that changes neither reuses them from the builder's cache instead of creating them again. Changing any environment recreates all of them.
+
+Where to watch a build:
+
+- **Actions log**: [Actions → Docker Build Cloud](https://github.com/khalidtab/FALAPhyl/actions/workflows/docker-build-cloud.yml). The step "Build on Build Cloud and push to Docker Hub" shows the build log as it runs.
+- **Build Cloud dashboard**: [app.docker.com/build](https://app.docker.com/build/), then the builder, for the build history, timings and cache use.
+- **Result**: the [tags on Docker Hub](https://hub.docker.com/r/khalidtab/falaphyl_github/tags).
+
 ## Command explanations
 
 1. `alpha`: alpha diversity, and violin plots of the graphs
