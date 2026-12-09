@@ -166,6 +166,15 @@ betapart_permutations: # How many permutations to create?
 #   adxs = ALDEx2 with a scale model (gamma = 0.5)             [ALDEx2]
 # abc2 and the methods above also accept paired_DA_tests (subject as random
 # effect, permutation stratum or paired t-test). abc (ANCOM-BC 1) was removed.
+# In the Method column, "(unpaired fallback)" after a Tweedieverse code (e.g.
+# "CPLM (unpaired fallback)") means the paired random-effect fit failed and that
+# test ran unpaired; the job log has a WARNING line with the reason.
+# DAtest scores every method, built-in or added, on the same basis: AUC on raw
+# p-values, FDR and Power at BH-adjusted p <= 0.1. abc2's sensitivity filter
+# (passed_ss) and the other methods' own q-value adjustments apply in the
+# per-comparison diff tables, not in this spike-in evaluation.
+# If an added method fails in a spike-in run, that run is dropped (WARNING in the
+# log); if it fails in every run, the job stops with the method's own error.
 #
 # Uncomment methods below to include them in the evaluation.
 # More methods = more comprehensive evaluation, but longer runtime.

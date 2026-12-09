@@ -180,7 +180,8 @@ check_da_method <- function(code) {
   function(count_table, predictor, paired = NULL, covars = NULL) {
     x <- .da_prep(count_table, predictor, paired)
     predictor_df <- data.frame(metadata = as.character(x$meta$predictor), row.names = rownames(x$meta))
-    # One Tweedieverse run in a fresh temp folder; returns list(table, error)
+    # One Tweedieverse run in a fresh temp folder. Returns list(table, error): table is NULL when the
+    # run failed, and error is then a non-empty reason.
     run_once <- function(metadata, random_effects = NULL) {
       output_dir <- tempfile(paste0("tweedieverse_", base_model, "_"))
       dir.create(output_dir, recursive = TRUE)
@@ -192,21 +193,33 @@ check_da_method <- function(code) {
       err <- NULL
       tryCatch(do.call(Tweedieverse::Tweedieverse, args),
                error = function(e) err <<- conditionMessage(e))
+      if (!is.null(err) && !nzchar(trimws(err))) err <- "no error message (see Tweedieverse log above)"
+      fail <- function(reason) list(table = NULL, error = reason)
       results_file <- file.path(output_dir, "all_results.tsv")
-      if (!file.exists(results_file)) {
-        return(list(table = NULL, error = if (is.null(err)) "no all_results.tsv was written" else err))
+      if (!file.exists(results_file)) return(fail(if (is.null(err)) "no all_results.tsv was written" else err))
+      tab <- tryCatch(utils::read.delim(results_file, check.names = FALSE, stringsAsFactors = FALSE),
+                      error = function(e) e)
+      if (inherits(tab, "error")) return(fail(paste("could not read all_results.tsv:", conditionMessage(tab))))
+      if (!all(c("feature", "pval") %in% colnames(tab))) {
+        return(fail("all_results.tsv has an unexpected structure (no feature and pval columns)"))
       }
-      list(table = utils::read.delim(results_file, check.names = FALSE, stringsAsFactors = FALSE), error = err)
+      if (nrow(tab) == 0) {
+        reason <- "Tweedieverse returned no results (every feature failed)"
+        return(fail(if (is.null(err)) reason else paste0(reason, "; it also raised: ", err)))
+      }
+      list(table = tab, error = err)
     }
     label <- base_model
     print(paste("Running Tweedieverse", base_model))
+    paired_error <- NULL
     if (x$paired) {
       paired_df <- predictor_df
       paired_df$paired <- as.character(x$meta$paired)
       run <- run_once(paired_df, "paired")
       if (is.null(run$table)) {
+        paired_error <- run$error
         message("WARNING: Tweedieverse ", base_model, " with the subject as random effect failed (",
-                run$error, "); refitting without the random effect. Method is labelled '",
+                paired_error, "); refitting without the random effect. Method is labelled '",
                 base_model, " (unpaired fallback)'.")
         label <- paste0(base_model, " (unpaired fallback)")
         run <- run_once(predictor_df)
@@ -214,11 +227,12 @@ check_da_method <- function(code) {
     } else {
       run <- run_once(predictor_df)
     }
-    if (is.null(run$table)) stop("Tweedieverse ", base_model, " failed: ", run$error, call. = FALSE)
-    myTable <- run$table
-    if (nrow(myTable) == 0 || !all(c("feature", "pval") %in% colnames(myTable))) {
-      stop("Results table has unexpected structure")
+    if (is.null(run$table)) {
+      stop("Tweedieverse ", base_model, " failed: ", run$error,
+           if (!is.null(paired_error)) paste0(" (the paired fit had failed first: ", paired_error, ")"),
+           call. = FALSE)
     }
+    myTable <- run$table
     # all_results.tsv is ordered by q-value; the first row per feature is kept
     myTable <- myTable[!duplicated(myTable$feature), ]
     lfc <- if ("coef" %in% colnames(myTable)) myTable$coef else NULL
@@ -265,14 +279,53 @@ run_custom_DA <- function(df, vec, code, paired = NULL) {
 
 # Spike-in evaluation of one custom method with DAtest::testDA (the effect-size output table).
 # The table is DAtest's own testDA()$table (Method, AUC, FPR, FDR, Power, Run), computed exactly as
-# for the built-in methods: pROC AUC on raw p-values, FDR and Power at pval.adj <= 0.1, where
-# pval.adj is the BH adjustment DA.zzz applies to every zzz method.
+# for the built-in methods: pROC AUC on raw p-values, FPR at raw p <= 0.05, FDR and Power at
+# pval.adj <= 0.1, where pval.adj is the BH adjustment DA.zzz applies to every zzz method.
+#
+# kru runs alongside the custom method, as it does for the built-in codes. DAtest turns an error in
+# one run of one test into a NULL result and drops it, but a run with no surviving test at all makes
+# testDA itself abort ("task N failed - non-numeric argument to binary operator"). With kru present,
+# a run where the custom method failed simply has no row for it. The kru rows are then removed, so the
+# output holds only the custom method. Each failure is reported on stderr with the method's own
+# error, since DAtest discards it. cores = 1 keeps every call in this R process (needed for that).
 run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
+  fun <- falaphyl_custom_methods[[code]]
+  calls <- 0
+  errors <- character()
+  labels <- character()
+  logged <- function(count_table, predictor, paired = NULL, covars = NULL) {
+    calls <<- calls + 1
+    tryCatch({
+      r <- fun(count_table, predictor, paired, covars)
+      if (!all(c("pval", "Feature", "Method") %in% colnames(r))) {
+        stop("output lacks the pval, Feature and Method columns")
+      }
+      labels <<- union(labels, as.character(r$Method[1]))
+      r
+    }, error = function(e) {
+      msg <- conditionMessage(e)
+      if (!nzchar(trimws(msg))) msg <- "no error message (see the log above)"
+      errors <<- c(errors, msg)
+      # leading newline: DAtest's progress bar leaves the cursor mid-line
+      message("\nWARNING: ", code, " failed in spike-in run ", calls, " (", msg, "); DAtest drops this run.")
+      stop(e)
+    })
+  }
   res <- DAtest::testDA(data = .custom_input(df, code), predictor = vec, paired = paired,
-                        tests = "zzz", args = list(zzz = list(FUN = falaphyl_custom_methods[[code]])),
+                        tests = c("kru", "zzz"), args = list(zzz = list(FUN = logged)),
                         relative = !(code %in% .tweedie_codes), cores = 1, effectSize = effectSize)
-  if (is.null(res$table) || nrow(res$table) == 0) stop("testDA returned no results for ", code, call. = FALSE)
-  as.data.frame(res$table)
+  tab <- as.data.frame(res$table)
+  tab <- tab[tab$Method %in% labels, , drop = FALSE]
+  if (nrow(tab) == 0) {
+    stop(code, " failed in all ", calls, " spike-in runs; first error: ",
+         if (length(errors)) errors[1] else "unknown (no error was caught)", call. = FALSE)
+  }
+  if (length(errors)) {
+    message("WARNING: ", code, " failed in ", length(errors), " of ", calls,
+            " spike-in runs; the table has ", nrow(tab), " runs.")
+  }
+  rownames(tab) <- NULL
+  tab
 }

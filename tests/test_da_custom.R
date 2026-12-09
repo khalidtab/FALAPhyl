@@ -142,30 +142,117 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   expect(all(r$Method == "CPLM"), "CPLM Method label changed")
 }
 
-# 8. Tweedieverse paired fit that fails falls back to unpaired, with a warning and a labelled Method
-local({
+# 8-9. Tweedieverse failure handling, with Tweedieverse::Tweedieverse swapped for a fake.
+# with_fake_tweedie() returns the value (or the error text) and the messages (stderr) of `expr`.
+with_fake_tweedie <- function(fake, expr) {
+  ns <- asNamespace("Tweedieverse")
+  orig <- get("Tweedieverse", envir = ns)
+  unlockBinding("Tweedieverse", ns); assign("Tweedieverse", fake, envir = ns)
+  on.exit({ assign("Tweedieverse", orig, envir = ns); lockBinding("Tweedieverse", ns) }, add = TRUE)
+  msgs <- character()
+  value <- tryCatch(withCallingHandlers(expr, message = function(m) {
+    msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") }),
+    error = function(e) structure(list(conditionMessage(e)), class = "fake_error"))
+  err <- if (inherits(value, "fake_error")) value[[1]] else NULL
+  list(value = if (is.null(err)) value else NULL, error = err, messages = msgs)
+}
+write_results <- function(output, features) {
+  write.table(data.frame(feature = features, pval = rep(0.5, length(features)), coef = rep(0, length(features))),
+              file.path(output, "all_results.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+}
+if (requireNamespace("Tweedieverse", quietly = TRUE)) {
+  CPLM <- falaphyl_custom_methods$CPLM
+
+  # 8a. a paired fit that errors falls back to unpaired, with a WARNING and a labelled Method
   fake_calls <- 0
-  fake <- function(input_features, input_metadata, output, random_effects = NULL, ...) {
+  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...) {
     fake_calls <<- fake_calls + 1
     if (!is.null(random_effects)) stop("simulated random-effect failure")
-    write.table(data.frame(feature = rownames(input_features), pval = 0.5, coef = 0),
-                file.path(output, "all_results.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
-  }
-  if (requireNamespace("Tweedieverse", quietly = TRUE)) {
-    ns <- asNamespace("Tweedieverse")
-    orig <- get("Tweedieverse", envir = ns)
-    unlockBinding("Tweedieverse", ns); assign("Tweedieverse", fake, envir = ns)
-    on.exit({ assign("Tweedieverse", orig, envir = ns); lockBinding("Tweedieverse", ns) })
-    msgs <- character()
-    r <- withCallingHandlers(falaphyl_custom_methods$CPLM(ct, pred, paired = subj),
-                             message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
-    expect(fake_calls == 2, "paired failure should trigger exactly one unpaired refit")
-    expect(all(r$Method == "CPLM (unpaired fallback)"), "fallback Method label missing")
-    expect(any(grepl("^WARNING: .*simulated random-effect failure", msgs)), "fallback WARNING should carry the real error")
-    expect(nrow(r) == nrow(ct), "fallback output rows")
-    assign("Tweedieverse", function(...) stop("simulated total failure"), envir = ns)
-    e <- tryCatch(falaphyl_custom_methods$CPLM(ct, pred), error = function(e) conditionMessage(e))
-    expect(grepl("simulated total failure", e), "stop() should surface the Tweedieverse error")
-  }
-})
+    write_results(output, rownames(input_features))
+  }, CPLM(ct, pred, paired = subj))
+  expect(is.null(r$error), paste("fallback should succeed:", r$error))
+  expect(fake_calls == 2, "paired failure should trigger exactly one unpaired refit")
+  expect(all(r$value$Method == "CPLM (unpaired fallback)"), "fallback Method label missing")
+  expect(any(grepl("^WARNING: .*simulated random-effect failure", r$messages)), "fallback WARNING should carry the real error")
+  expect(nrow(r$value) == nrow(ct), "fallback output rows")
+
+  # 8b. a failing unpaired fit stops with the real Tweedieverse error
+  r <- with_fake_tweedie(function(...) stop("simulated total failure"), CPLM(ct, pred))
+  expect(grepl("Tweedieverse CPLM failed: simulated total failure", r$error, fixed = TRUE),
+         paste("stop() should surface the Tweedieverse error, got:", r$error))
+
+  # 9a. (M5) no error raised and no all_results.tsv written
+  r <- with_fake_tweedie(function(...) invisible(NULL), CPLM(ct, pred))
+  expect(grepl("Tweedieverse CPLM failed: no all_results.tsv was written", r$error, fixed = TRUE),
+         paste("missing results file branch, got:", r$error))
+
+  # 9b. (M1, M5) a header-only all_results.tsv is a failure, not an empty success
+  r <- with_fake_tweedie(function(input_features, input_metadata, output, ...) write_results(output, character()),
+                         CPLM(ct, pred))
+  expect(grepl("Tweedieverse CPLM failed: Tweedieverse returned no results (every feature failed)", r$error, fixed = TRUE),
+         paste("0-row branch, got:", r$error))
+
+  # 9c. (M1) ... so a 0-row paired fit triggers the unpaired fallback
+  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...)
+    write_results(output, if (is.null(random_effects)) rownames(input_features) else character()),
+    CPLM(ct, pred, paired = subj))
+  expect(is.null(r$error), paste("0-row paired fit should fall back, got:", r$error))
+  expect(all(r$value$Method == "CPLM (unpaired fallback)"), "0-row paired fit: fallback label missing")
+  expect(any(grepl("WARNING: .*\\(Tweedieverse returned no results \\(every feature failed\\)\\)", r$messages)),
+         "0-row paired fit: WARNING should give the reason")
+
+  # 9d. (M3) a bare stop() gets a reason that says where to look, never a dangling "failed: "
+  r <- with_fake_tweedie(function(...) stop(), CPLM(ct, pred))
+  expect(grepl("Tweedieverse CPLM failed: no error message (see Tweedieverse log above)", r$error, fixed = TRUE),
+         paste("empty error message, got:", r$error))
+  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...) {
+    if (!is.null(random_effects)) stop()
+    write_results(output, rownames(input_features))
+  }, CPLM(ct, pred, paired = subj))
+  expect(any(grepl("failed (no error message (see Tweedieverse log above))", r$messages, fixed = TRUE)),
+         "empty paired error: WARNING should say where to look")
+}
+
+# 10. A custom method that fails in some spike-in runs does not abort the effect-size job: kru runs
+#     alongside it (as for the built-ins), DAtest drops the failed runs, and the method's own error is
+#     in stderr. Failing in every run stops with the method's name and its error.
+fake_script <- file.path(tmp, "fake_spikein.R")
+writeLines(c(
+  'a <- commandArgs(trailingOnly = TRUE)',
+  'mode <- a[1]; out <- a[2]',
+  'source(file.path(a[3], "da_custom_methods.R"))',
+  'counts <- read.delim(a[4], skip = 1, check.names = FALSE, row.names = 1)',
+  'map <- read.delim(a[5], check.names = FALSE); colnames(map)[1] <- "SampleID"',
+  'map <- map[map$condition %in% c("A", "B"), ]',
+  'ct <- as.data.frame(as.matrix(counts[, map$SampleID])); pred <- factor(map$condition)',
+  'calls <- 0',
+  'falaphyl_custom_methods$fake <- function(count_table, predictor, paired = NULL, covars = NULL) {',
+  '  calls <<- calls + 1',
+  '  if (mode == "broken" || calls %% 4 == 0) stop("fake method exploded on call ", calls)',
+  '  p <- apply(count_table, 1, function(v) suppressWarnings(wilcox.test(v ~ predictor, exact = FALSE)$p.value))',
+  '  data.frame(Feature = rownames(count_table), pval = p, pval.adj = p.adjust(p, "BH"),',
+  '             Method = "Fake (fake)", logFC = NA)',
+  '}',
+  'set.seed(1234)',
+  'tab <- run_custom_testDA(ct, pred, "fake", effectSize = 4)',
+  'write.table(tab, out, sep = "\\t", quote = FALSE, row.names = FALSE)'), fake_script)
+run_fake <- function(mode, out) run_script(fake_script, c(mode, shQuote(out), shQuote(scripts),
+  shQuote(file.path(root, "tests", "data", "test.tsv")), shQuote(file.path(root, "tests", "data", "test.txt"))))
+
+out <- file.path(tmp, "fake_flaky.tsv")
+r <- run_fake("flaky", out)
+expect(r$status == 0, paste("a method failing in some runs aborted the job:", paste(tail(r$stderr, 5), collapse = " ")))
+o <- read.delim(out, check.names = FALSE)
+expect(identical(colnames(o), c("Method", "AUC", "FPR", "FDR", "Power", "Run")), "flaky: output columns changed")
+expect(all(o$Method == "Fake (fake)"), "flaky: the table must hold only the custom method (no kru rows)")
+expect(identical(sort(setdiff(1:20, o$Run)), c(4L, 8L, 12L, 16L, 20L)), "flaky: exactly the failed runs should be dropped")
+expect(any(grepl("fake method exploded on call 4", r$stderr, fixed = TRUE)), "flaky: the method's own error must be in stderr")
+
+r <- run_fake("broken", file.path(tmp, "fake_broken.tsv"))
+expect(r$status != 0, "a method failing in every run must stop the job")
+expect(any(grepl("fake failed in all 20 spike-in runs", r$stderr, fixed = TRUE)) &&
+       any(grepl("fake method exploded on call 1", r$stderr, fixed = TRUE)),
+       paste("broken: stop() must name the method and its error, got:", paste(tail(r$stderr, 3), collapse = " ")))
+expect(!file.exists(file.path(tmp, "fake_broken.tsv")), "broken: no output table")
+
 unlink(tmp, recursive = TRUE)
