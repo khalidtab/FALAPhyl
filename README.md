@@ -161,3 +161,40 @@ Outputs:
 To run the rest of the pipeline on the cleaned data, set `mysample` to `{sample}_decontam` (for example `july21_decontam`) and run the usual targets. Keep `decontam: enabled: true` while you do, if you want Snakemake to make the cleaned files when they are missing and remake them when `{sample}` changes; with decontam off, the files in `data/` are used as they are, like any raw input. Caveats: decontam needs negative controls sequenced alongside the samples (prevalence) or DNA concentrations measured before pooling (frequency), and a missing column, a missing concentration or a run without negative controls stops with a message naming the config key. While decontam is on, do not give a raw biom file a name ending in `_decontam` if a file without that suffix is also in `data/`: Snakemake would treat it as the cleaned version of that file and overwrite it.
 
 Example: `snakemake qc decontam --cores all --use-conda`
+
+## Clinical association
+
+Finds taxa whose abundance or prevalence is associated with a clinical variable, such as probing depth, using MaAsLin 3 with TSS normalization and a log transform. Each variable gets its own model, adjusted for the covariates. When a person gives several samples (sites or visits), set `random_effect` (for example `subject_ID`) to add a random intercept per person.
+
+To switch it on, list the variables under `clinical_association` in `falaphyl.yaml` (an empty `variables` list means off):
+
+```yaml
+clinical_association:
+     variables: [probing_depth]
+     covariates: [age, smoking]
+     random_effect: subject_ID
+     min_prevalence: 0.1
+```
+
+Run it with the target `clinical`: `snakemake clinical --cores all --use-conda`
+
+Outputs, for each variable:
+- `data/clinical/{sample}/{variable}_associations.tsv`: one row per feature and model, with `Feature`, `model` (`abundance` or `prevalence`), `coef`, `stderr`, `pval`, `qval`, `N` and `N_not_zero`, followed by `contrast` and `error`.
+- `data/plots/clinical_{sample}/{variable}_top.svg`: the coefficients (± 1 SE) of the features with q < 0.25 and no note in `error`, at most the 25 with the smallest q. If no feature passes, the plot says so.
+- The log `data/logs/clinical–{sample}–{variable}.txt` gives the number of samples analysed and dropped, how many associations passed, and how many rows with q < 0.25 were left out because MaAsLin 3 flagged them.
+
+Reading the table:
+- In the abundance model `coef` is a log2 fold change. In the prevalence model it is the change in the log odds that the feature is present.
+- MaAsLin 3 standardizes numeric variables, so their `coef` is per standard deviation. `contrast` then reads `per SD (x)`, where x is the SD in the samples analysed; divide `coef` by x to get the effect per unit. A categorical variable has one row per level against the reference level, which is the first level in sort order, and `contrast` reads, for example, `B vs A`.
+- `pval` is MaAsLin 3's `pval_individual`. `qval` is the Benjamini–Hochberg adjustment over the rows of this table that MaAsLin 3 tested: the variable's abundance and prevalence p-values for every feature (and every level of a categorical variable). Covariates change the fits but not this family. MaAsLin 3's own `qval_individual` also pools the covariates' p-values, which are not reported here; a covariate with many associations would then make the variable's q-values too small. In the abundance model MaAsLin 3 tests each coefficient against the median coefficient of all features, its correction for compositional data.
+- `error` is MaAsLin 3's note on that fit, or `NA`. Examples: `All logistic values are the same` (a feature present in every sample has no prevalence model) and `Prevalence association possibly induced by stronger abundance association`. Rows with a note keep their p- and q-values in the table, but they are not plotted or counted as associations in the log.
+
+Repeated samples per person (`random_effect`):
+- The random-effect column is a grouping label, so text or numeric IDs both work.
+- With fewer than 4 samples per person on average, a logistic random intercept often inflates prevalence coefficients and deflates their p-values. The prevalence model then uses the person as a fixed effect instead, as MaAsLin 3 advises (`small_random_effects`); the abundance model keeps the random intercept. The log and the plot subtitle say when this applies.
+- In that case a variable that does not vary within a person (for example smoking status) has no prevalence estimate: its prevalence rows are `NA`, with a note in `error`. Its abundance rows are still estimated. For such a variable MaAsLin 3 recommends one sample per person, or per-person means. Covariates that do not vary within a person are absorbed by the per-person fixed effects in the prevalence model.
+
+Caveats:
+- Samples with a missing value in the variable, a covariate or the random effect are dropped. The log and the plot subtitle give the count, for example `n = 57 (3 dropped: missing age)`.
+- Features present in no more than `min_prevalence` of the samples are not tested.
+- A name that is not a column of the mapping file stops the run with a message naming the column and the config key.

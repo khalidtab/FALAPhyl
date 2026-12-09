@@ -1,0 +1,10 @@
+name: maaslin3
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - r-base
+    - bioconductor-maaslin3
+    - r-optparse
+    - r-tidyverse
+    - r-svglite

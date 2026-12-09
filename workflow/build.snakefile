@@ -138,6 +138,17 @@ rule decontam:
    shell:
       "touch {output}"
 
+rule maaslin3:
+   conda:
+      "./workflow/envs/maaslin3.yaml"
+   message: "Creating maaslin3"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}maaslin3"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
@@ -146,6 +157,7 @@ rule results:
       rules.lmm.output,
       rules.mmuphin.output,
       rules.decontam.output,
+      rules.maaslin3.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,

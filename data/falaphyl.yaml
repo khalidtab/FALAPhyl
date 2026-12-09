@@ -343,3 +343,16 @@ decontam:
      neg_value: "yes"
      conc_column: dna_conc     # used by frequency
      threshold: 0.1
+
+# === Clinical association ===
+# Taxon association with clinical variables (MaAsLin 3: TSS normalization, LOG transform). Run with the target "clinical". Empty variables = off.
+#   variables: mapping columns, each tested in its own model (numeric or categorical), e.g. [probing_depth]
+#   covariates: mapping columns every model is adjusted for, e.g. [age, smoking]
+#   random_effect: mapping column for a random intercept when a person gives several samples (sites or visits), e.g. subject_ID; "" = none
+#   min_prevalence: keep features present in more than this fraction of the samples
+# Samples with a missing value in any of these columns are dropped; the log says how many.
+clinical_association:
+     variables: []
+     covariates: []
+     random_effect: ""
+     min_prevalence: 0.1

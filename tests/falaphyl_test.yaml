@@ -310,3 +310,14 @@ decontam:
      neg_value: "yes"
      conc_column: dna_conc     # used by frequency
      threshold: 0.1
+
+# === Clinical association ===
+clinical_association:
+     variables:
+          - probing_depth
+          - condition
+     covariates:
+          - age
+          - smoking
+     random_effect: subject_ID
+     min_prevalence: 0.1
