@@ -11,7 +11,8 @@ suppressWarnings(suppressMessages(library(ape)))
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="tsv file", metavar="Features input file formatted as tsv from a biom file"),
   make_option(c("-d", "--dissimilarity"), type="character", default=NULL, help="Dissimilarity type", metavar="Wanted dissimilarity type based on the input file options"),
-  make_option(c("-o", "--output"), type="character", default=NULL, help="output folder to save the files", metavar="Output folder")
+  make_option(c("-o", "--output"), type="character", default=NULL, help="output folder to save the files", metavar="Output folder"),
+  make_option(c("-c", "--coords"), type="character", default=NULL, help="PhILR only: also write the PhILR balances (samples as rows) to this file; with no --output, only the coordinates are written", metavar="PhILR coordinates file")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -60,12 +61,14 @@ print("Ready to run philr")
 gp.philr = philr::philr(myMatrix, tree, part.weights='uniform', ilr.weights='uniform')
 print("philr done. Making it into a matrix…")
 gp.dist = dist(gp.philr, method="euclidean") # Make it into phyloseq compatible object
+if (!is.null(opt$coords)) write.table(as.matrix(gp.philr), sep = "\t", file = opt$coords, col.names=NA, quote=FALSE) # coordinates for rda in the constrained_ordination target
 }else{
+  if (!is.null(opt$coords)) stop("--coords is only available for the PhILR dissimilarity.", call.=FALSE)
   
   gp.dist = vegan::vegdist(t(mytsv),method=dissimilarity)  
   
 }
 
 #Write our the distribution between the different samples
-write.table(as.matrix(gp.dist), sep = "\t", file = paste0(output),col.names=NA,quote=FALSE)
+if (!is.null(output)) write.table(as.matrix(gp.dist), sep = "\t", file = paste0(output),col.names=NA,quote=FALSE)
 

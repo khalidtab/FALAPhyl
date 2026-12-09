@@ -31,6 +31,19 @@ distances:
 #     - cao
 #     - mahalanobis
 
+# Multi-variable PERMANOVA (adonis2): see data/falaphyl.yaml for the options.
+beta_models:
+     - name: main
+       formula: "condition + age + smoking"
+       by: margin
+       blocks: ""
+       permutations: 199
+
+constrained_ordination:
+     dbrda: true
+     rda: true
+     cca: true
+
 #This list of alpha diversity metrics is shared by both Qiime2 and PhyloToast's implementation.
 alpha: 
      - Observed

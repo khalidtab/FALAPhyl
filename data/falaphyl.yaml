@@ -31,6 +31,24 @@ distances:
 #     - cao
 #     - mahalanobis
 
+# Multi-variable PERMANOVA (adonis2). Run with the target "beta_models". One run per model x distance in `distances`. Empty list = off.
+#   formula: right-hand side only; columns of the mapping file. Interactions (a*b) work as in R. Samples with a missing value in any used column are dropped (stated in the output).
+#   by: terms (sequential) | margin (each term adjusted for all the others) | onedf (one degree of freedom at a time) | none (one omnibus test)
+#   blocks: mapping column for restricted permutations (e.g. subject_ID for repeated measures); "" = free permutations. Terms that do not vary within a block (e.g. a subject-level variable) get NA and a warning, as their permutation p-value is not valid.
+#   permutations: number of permutations
+beta_models: []
+#     - name: main
+#       formula: "condition + age + smoking"
+#       by: margin
+#       blocks: ""
+#       permutations: 999
+
+# Constrained ordination of each beta_models formula. Run with the target "constrained_ordination". Everything off by default.
+constrained_ordination:
+     dbrda: false  # vegan::dbrda on each distance in `distances`
+     rda: false    # vegan::rda on CLR counts (pseudocount 0.5), and on the PhILR coordinates when PhILR is listed in `distances`
+     cca: false    # vegan::cca on counts (prints a caution: cca is not designed for compositional data)
+
 #This list of alpha diversity metrics is shared by both Qiime2 and PhyloToast's implementation.
 alpha: 
      - Observed
