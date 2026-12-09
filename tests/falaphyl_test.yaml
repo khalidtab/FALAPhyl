@@ -1,0 +1,221 @@
+# file names without the extension
+mysample:
+     - test
+
+
+# The group column name in your mapping file. If multiple were listed, they will used as if they are univariates.
+group: 
+     - condition
+
+# The suffix to the color column in your mapping file. Only one entry possible. Every column in your "group" variable below will have to have a corresponding column ending with the suffix you have written here, otherwise, you will get an error if you are trying to create plots with them
+color: 
+     - _color
+
+# Beta diversity metrics
+distances:
+     - PhILR
+#     - bray
+#     - manhattan
+#     - euclidean
+#     - canberra
+#     - clark
+#     - kulczynski
+#     - jaccard
+#     - gower
+#     - altGower
+#     - morisita
+#     - horn
+#     - raup
+#     - binomial
+#     - chao
+#     - cao
+#     - mahalanobis
+
+#This list of alpha diversity metrics is shared by both Qiime2 and PhyloToast's implementation.
+alpha: 
+     - Observed
+     - Chao1
+#     - ACE
+     - Shannon
+#     - Simpson
+     - InvSimpson
+#     - Fisher
+
+# If you want to look at patient level analysis, such as in case you have repeated measures, there should be a column in the mapping file that has this information.
+subjectID: 
+     - subject_ID
+
+width: 
+     - 16
+
+height: 
+     - 8
+
+threshold: # SparCC: Level to filter the core by represented in a fraction. EG: 0.8 means that only features present in 80% of the group will be kept. Everything else will be collapsed into "Other" category. This will preserve compoationality of the data (subcompositional coherence). This is a pre-filtereing step for SparCC
+     - 0.6
+     
+sparcc_corr: # SparCC: Level of correlation strength to filter
+     - 0.1
+     
+sparcc_pvalue: # SparCC: P-values for sparcc
+     - 0.05
+
+sparcc_bootstrap: # SparCC: Number of bootstrapping iterations to perform
+     - 100
+
+betapart_samples: # How many samples to use per permutation?
+     - 5
+     
+betapart_permutations: # How many permutations to create?
+     - 100
+
+
+# =============================================================================
+# Differential Abundance (DA) Testing
+# =============================================================================
+# FALAPhyl uses the DAtest framework (Russel et al. 2018) to evaluate which
+# statistical method performs best on YOUR specific dataset via spike-in
+# simulations. This is fundamentally different from tools like LEfSe, ALDEx2,
+# ANCOM-BC, or MaAsLin2, which each apply a single statistical approach:
+#
+#   - LEfSe/ALDEx2/ANCOM-BC/MaAsLin2: Apply ONE chosen method to find DA taxa
+#   - DAtest (via FALAPhyl): Empirically tests WHICH method works best for
+#     your data by introducing known differences (spike-ins) and measuring
+#     each method's ability to recover them (AUC, FDR, Power)
+#
+# FALAPhyl parallelizes the evaluation: each method x effectSize x comparison
+# runs as a separate Snakemake job, then results are compiled and compared
+# using a non-parametric test (Dunn's or Wilcoxon).
+#
+# Available DA methods (code = full name [R package]):
+#
+# --- T-tests & Wilcoxon ---
+#   ttt  = Welch's t-test                                     [stats]
+#   ttc  = t-test, equal variance                              [stats]
+#   ltt  = t-test on log-transformed data                      [stats]
+#   ltt2 = t-test on log-transformed data (pseudocount 0.001)  [stats]
+#   ttr  = t-test with rank normalization                      [stats]
+#   tta  = t-test on ALR-transformed data                      [stats]
+#   wil  = Wilcoxon rank-sum test                              [stats]
+#
+# --- LIMMA variants ---
+#   lia  = LIMMA on ALR-transformed data                       [limma]
+#   lic  = LIMMA on CLR-transformed data                       [limma]
+#   lli  = LIMMA on log-transformed data                       [limma]
+#   lli2 = LIMMA on log-transformed data (pseudocount 0.001)   [limma]
+#   vli  = LIMMA with voom transformation                      [limma]
+#
+# --- RNA-seq methods adapted for microbiome ---
+#   ds2  = DESeq2 with manual geometric means                  [DESeq2]
+#   ds2x = DESeq2 with default size factors                    [DESeq2]
+#   ere  = edgeR exact test                                    [edgeR]
+#   ere2 = edgeR exact test (TMM + prior.count)                [edgeR]
+#   erq  = edgeR quasi-likelihood F-test                       [edgeR]
+#   erq2 = edgeR quasi-likelihood (robust)                     [edgeR]
+#   bay  = baySeq                                              [baySeq]
+#
+# --- GLM-based methods ---
+#   neb  = Negative binomial GLM                               [MASS]
+#   poi  = Poisson GLM                                         [stats]
+#   qpo  = Quasi-Poisson GLM                                   [stats]
+#   znb  = Zero-inflated Negative Binomial                     [pscl]
+#   zpo  = Zero-inflated Poisson                               [pscl]
+#   lrm  = Logistic regression                                 [stats]
+#   llm  = Log-linear model                                    [stats]
+#   llm2 = Log-linear model (pseudocount 0.001)                [stats]
+#
+# --- Other methods ---
+#   abc  = ANCOM-BC (Analysis of Compositions of Microbiomes)  [ANCOMBC]
+#   adx  = ALDEx2 (ANOVA-Like Differential Expression)         [ALDEx2]
+#   msf  = MetagenomeSeq feature model (fitZIG)                [metagenomeSeq]
+#   per  = Permutation test                                    [stats]
+#   sam  = SAMseq (Significance Analysis of Microarrays)       [samr]
+#   kru  = Kruskal-Wallis test (used as baseline)              [stats]
+#
+# --- Tweedieverse models (added by FALAPhyl) ---
+#   CPLM = Compound Poisson Linear Model                       [Tweedieverse]
+#   ZICP = Zero-Inflated Compound Poisson                      [Tweedieverse]
+#   ZSCP = Zero-Squeezed Compound Poisson                      [Tweedieverse]
+#   ZACP = Zero-Adjusted Compound Poisson                      [Tweedieverse]
+#
+# Uncomment methods below to include them in the evaluation.
+# More methods = more comprehensive evaluation, but longer runtime.
+# Each method is tested at each effect size (DA_effectSize) and for
+# each pairwise comparison of the grouping variable.
+
+DA_tests:
+     - abc
+#     - bay
+#     - ds2
+#     - ds2x
+#     - ere
+#     - ere2
+#     - erq
+#     - erq2
+     - lia
+     - lic
+     - lli
+     - lli2
+     - ltt
+     - ltt2
+     - msf
+#     - neb
+#     - per
+#     - poi
+#     - qpo
+#     - sam
+     - tta
+     - ttc
+     - ttr
+     - ttt
+     - vli
+     - wil
+#     - znb
+#     - zpo
+#     - adx
+     - CPLM
+
+
+paired_DA_tests:
+     - ds2
+     - ds2x
+     - erq
+     - erq2
+     - lli
+     - lli2
+     - neb
+     - poi
+     - vli
+     - ltt
+     - ltt2
+     - per
+     - ttr
+     - ttt
+     - wil
+     - CPLM
+
+# Spike-in effect sizes for DA method evaluation.
+# For each effect size, DAtest multiplies counts of k randomly selected
+# features by this factor in one group, then checks if the method detects
+# them. Each effect size is repeated 20 times per run.
+# Larger values = easier to detect; a good method should work even at
+# small effect sizes (e.g., 2x). Each method x effectSize combination
+# runs as a separate Snakemake job for parallelism.
+DA_effectSize:
+     - 2
+     - 4
+     - 8
+     - 16
+     - 32
+
+
+
+DA_minsample: # Differential abundance (DA) prefiltering step. Integer. Minimal number of samples a feature must be present in to be retained. Otherwise it will be bundled with other features as "Others"
+     - 2
+
+DA_minread: # Differential abundance (DA) prefiltering step. Integer. Minimal number of reads a feature must be present in to be retained. Otherwise it will be bundled with other features as "Others"
+     - 5
+
+DA_minabund: # Differential abundance (DA) prefiltering step. Real. Minimal number of mean relative abundance a feature must be present in to be retained. Otherwise it will be bundled with other features as "Others"
+     - 0.001
+
