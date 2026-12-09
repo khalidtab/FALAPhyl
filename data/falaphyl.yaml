@@ -283,3 +283,14 @@ composition:
      taxonomic_level: genus
      core_prevalence: 0.8
      core_detection: 0.001
+
+# === Mixed-model alpha diversity ===
+# Linear (mixed) models of each alpha diversity metric listed in `alpha`. Run with the target "alpha_lmm". One run per metric x model. Empty list = off.
+#   name: letters, digits, _ . and - only (it becomes part of the output file name).
+#   formula: right-hand side of the fixed effects; columns of the mapping file. Text and TRUE/FALSE columns are factors, numeric columns are covariates, centred at their mean (so main effects in an interaction such as condition * age are tested at the mean age); interactions (a*b) work as in R. Samples with a missing value in any column of the model, or a non-finite alpha value, are dropped (stated in the output).
+#   random: mapping column for a random intercept (e.g. subject_ID for repeated measures), fitted with lmerTest::lmer; "" = an ordinary linear model (lm).
+#   Output: Type III ANOVA (Satterthwaite df), coefficients with 95% CI, Tukey pairwise contrasts (emmeans) for factor terms, the random-effect variance and a Shapiro-Wilk test of the residuals. Observed and Chao1 are modelled on log1p.
+alpha_models: []
+#     - name: main
+#       formula: "condition + age"
+#       random: "subject_ID"

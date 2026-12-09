@@ -70,3 +70,33 @@ Outputs, per sample file and `group` variable:
 - `data/composition/{sample}/stacked–{group}.tsv`: the data behind the stacked bars, with columns `sample`, `group`, `taxon` and `relative_abundance` (a fraction of the sample's reads).
 
 Caveats: samples with no value for the group variable are left out, and the log (`data/logs/composition–{sample}–{group}.txt`) says how many. "Unassigned" is treated like a taxon, so it can be among the top taxa and in the core. With few samples in a level, prevalence moves in large steps: one sample is 100% or 0%.
+
+## Mixed-model alpha diversity
+
+`alpha_lmm` models each alpha diversity metric listed under `alpha` (the per-sample values in `data/alpha_div/calc_{sample}–{alpha}.txt`, computed as for the `alpha` target) against several variables at once. With a random-effect column it fits a linear mixed model with a random intercept (`lmerTest::lmer`, REML), which suits repeated measures such as several visits or sites per subject. Without one it fits an ordinary linear model (`lm`).
+
+Enable it by listing models under `alpha_models` in `falaphyl.yaml` (an empty list, the default, turns it off):
+
+```yaml
+alpha_models:
+     - name: main
+       formula: "condition + age"   # right-hand side; columns of the mapping file
+       random: "subject_ID"         # "" fits lm instead of lmer
+```
+
+Run it with `snakemake alpha_lmm --cores all --use-conda`. Each metric and model gives `data/alpha_div/models/{sample}/{alpha}–{model}.txt`, which contains:
+- the Type III ANOVA (F tests with Satterthwaite's denominator degrees of freedom for mixed models);
+- the fixed-effect coefficients with 95% confidence intervals;
+- Tukey-adjusted pairwise contrasts (`emmeans`) between the levels of each factor in the formula;
+- the random-effect and residual variances;
+- a Shapiro-Wilk test of the residuals.
+
+Caveats:
+- Observed and Chao1 are modelled on `log1p` (log(1 + x)), and the output says so. Their estimates and contrasts are on that scale.
+- Text and TRUE/FALSE columns are treated as factors (the first level alphabetically is the reference), and so are columns written as `factor(x)` in the formula. Other numeric columns are covariates.
+- Numeric covariates are centred at their mean before fitting, and the header says so with the means. The intercept and the main effects of terms that interact with a covariate (e.g. `condition` in `condition * age`) are then estimated and tested at the mean covariate value, where the pairwise contrasts are, not at 0 (age 0 would be far outside the data). Slopes and interaction tests do not change. A covariate used inside an expression, such as `log(age)`, is not centred. If it is part of an interaction, the header gets a WARNING; write `scale(log(age), scale = FALSE)` to centre it.
+- A model the data cannot support stops with a message that names the column and the config key. This happens when a factor has only one level among the samples used, a covariate has the same value everywhere, or a column has no values. It also happens when the random-effect column has one level, or a different value for every sample (one sample per subject: use `random: ""`).
+- Model names may contain only letters, digits, `_`, `.` and `-`, because they become part of file names.
+- Samples with a missing value in any column of the model are left out, and so are samples with a non-finite alpha value (e.g. the InvSimpson of an empty sample). The header gives the number used and the number dropped.
+- Notes from the fit are written under the header. A "boundary (singular) fit" note means the random-effect variance was estimated as 0, so the model is effectively an `lm`.
+- A small Shapiro-Wilk p-value means the residuals are not normal. The non-parametric tests of the `alpha` target are then the safer reading.

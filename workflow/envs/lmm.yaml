@@ -1,0 +1,8 @@
+name: lmm
+channels:
+    - conda-forge
+dependencies:
+    - r-lmertest
+    - r-emmeans
+    - r-optparse
+    - r-tidyverse

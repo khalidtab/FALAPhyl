@@ -11,6 +11,7 @@ include: "rules/patient_level_analysis.smk"
 include: "rules/DAtest.smk"
 include: "rules/DAtest_pair.smk"
 include: "rules/composition.smk"
+include: "rules/alpha_lmm.smk"
 
 rule all:
    input:

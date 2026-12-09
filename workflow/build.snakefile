@@ -105,11 +105,23 @@ rule composition:
    shell:
       "touch {output}"
 
+rule lmm:
+   conda:
+      "./workflow/envs/lmm.yaml"
+   message: "Creating lmm"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}lmm"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
       rules.biom.output,
       rules.composition.output,
+      rules.lmm.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,

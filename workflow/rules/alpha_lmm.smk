@@ -1,0 +1,56 @@
+# Mixed-model alpha diversity: one linear mixed model (lmerTest::lmer, random intercept) per alpha metric in `alpha` and
+# model in `alpha_models`, or a linear model (lm) when the model's random effect is empty.
+# Off unless config "alpha_models" lists models; with the block absent or empty the target alpha_lmm resolves to nothing.
+
+import re
+
+ALPHA_MODELS = {}
+for _alpha_m in (config.get("alpha_models") or []):
+    if not isinstance(_alpha_m, dict):
+        raise WorkflowError("Config key alpha_models: each entry must be a model with name, formula and random, not '%s'." % _alpha_m)
+    _alpha_name = str(_alpha_m.get("name") or "")
+    if not _alpha_name:
+        raise WorkflowError("Config key alpha_models: every model needs a name.")
+    # The name becomes part of the output and log file names and of the shell command line
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", _alpha_name):
+        raise WorkflowError("Config key alpha_models: model name '%s' may only contain letters, digits, '_', '.' and '-', "
+                            "and must start with a letter, a digit or '_' (it becomes part of file names)." % _alpha_name)
+    if _alpha_name in ALPHA_MODELS:
+        raise WorkflowError("Config key alpha_models: the model name '%s' is used twice." % _alpha_name)
+    if not str(_alpha_m.get("formula") or "").strip():
+        raise WorkflowError("Config key alpha_models: model '%s' has no formula." % _alpha_name)
+    if not isinstance(_alpha_m.get("random") or "", str):
+        raise WorkflowError("Config key alpha_models: model '%s' needs one column name (or \"\") as random." % _alpha_name)
+    ALPHA_MODELS[_alpha_name] = _alpha_m
+
+rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, variance components and residual normality for one metric and model
+   conda:
+      "../../workflow/envs/lmm.yaml"
+   wildcard_constraints:
+      alpha="[^/–]+",
+      model="[^/–]+"
+   input:
+      alpha="data/alpha_div/calc_{sample}–{alpha}.txt",
+      map="data/{sample}.txt"
+   output:
+      report("data/alpha_div/models/{sample}/{alpha}–{model}.txt",
+      caption="../report/alpha_lmm.rst",
+      category="Alpha diversity",
+      subcategory="{alpha}",
+      labels={
+              "Description": "Mixed model of alpha diversity",
+              "Data type": "Text file",
+              "Method": "{alpha}",
+              "Model": "{model}"})
+   params:
+      formula=lambda w: ALPHA_MODELS[w.model]["formula"],
+      random=lambda w: ALPHA_MODELS[w.model].get("random") or ""
+   log:
+      "data/logs/alpha_lmm–{sample}–{alpha}–{model}.txt"
+   message: "Alpha diversity - {wildcards.alpha}: Fitting the model {wildcards.model} in {wildcards.sample}"
+   shell:
+      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} -f {params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} > {log:q} 2>&1"
+
+rule alpha_lmm:
+   input:
+      expand("data/alpha_div/models/{sample}/{alpha}–{model}.txt", sample=config["mysample"], alpha=config["alpha"], model=list(ALPHA_MODELS))

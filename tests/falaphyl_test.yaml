@@ -278,3 +278,12 @@ composition:
      taxonomic_level: genus
      core_prevalence: 0.8
      core_detection: 0.001
+
+# === Mixed-model alpha diversity ===
+alpha_models:
+     - name: main
+       formula: "condition + age"
+       random: "subject_ID"
+     - name: fixed_only
+       formula: "condition + age"
+       random: ""
