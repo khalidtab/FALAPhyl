@@ -1,0 +1,278 @@
+# Differential-abundance methods that FALAPhyl runs inside DAtest (as DAtest "zzz" methods).
+#
+# Sourced by DA_test.R, DA_effectsize.R, DApair_test.R, DApair_effectsize.R, DApaired_test.R
+# and testDA_subject.R. Built-in DAtest codes do not use this file.
+#
+# falaphyl_custom_methods: named list of functions with DAtest's FUN signature
+#   function(count_table, predictor, paired = NULL, covars = NULL)
+# count_table is features x samples. Each returns data.frame(Feature, pval, pval.adj, Method, logFC)
+# with exactly nrow(count_table) rows, in the input row order. Features a method drops or cannot
+# test get pval = 1 and pval.adj = 1.
+#
+# run_custom_DA(df, vec, code, paired)              -> the per-feature table for one method
+# run_custom_testDA(df, vec, code, effectSize, paired) -> AUC/FPR/FDR/Power per spike-in run
+#
+# Method packages are loaded only when their method runs, so built-in-only runs do not need them.
+
+.tweedie_codes <- c("CPLM", "ZICP", "ZSCP", "ZACP")
+.removed_codes <- c(abc = "abc was replaced by abc2 (ANCOM-BC2)")
+
+# Stop on DA codes that FALAPhyl no longer supports.
+check_da_method <- function(code) {
+  if (code %in% names(.removed_codes)) stop(.removed_codes[[code]], call. = FALSE)
+  invisible(TRUE)
+}
+
+# Shared input preparation. Feature and sample names are replaced by safe ids (F1.., S1..) so that
+# packages which rewrite names (make.names, formula parsing) cannot break the mapping back.
+.da_prep <- function(count_table, predictor, paired = NULL) {
+  m <- as.matrix(count_table)
+  storage.mode(m) <- "numeric"
+  features <- rownames(m)
+  if (is.null(features)) features <- as.character(seq_len(nrow(m)))
+  safe <- paste0("F", seq_len(nrow(m)))
+  samples <- paste0("S", seq_len(ncol(m)))
+  dimnames(m) <- list(safe, samples)
+  predictor <- droplevels(as.factor(predictor))
+  # sample_id keeps meta two columns wide: ANCOMBC's sanity check drops a one-column data.frame
+  meta <- data.frame(predictor = predictor, sample_id = samples, row.names = samples)
+  if (!is.null(paired)) meta$paired <- droplevels(as.factor(paired))
+  list(counts = m, meta = meta, features = features, safe = safe,
+       nlev = nlevels(predictor), paired = !is.null(paired))
+}
+
+# Shared output builder: aligns a method's per-feature results (keyed by safe id) to the input rows.
+.da_result <- function(x, ids, pval, pval.adj, logFC, method) {
+  i <- match(x$safe, as.character(ids))
+  pick <- function(v) if (is.null(v)) rep(NA_real_, length(i)) else as.numeric(v)[i]
+  p <- pick(pval); q <- pick(pval.adj)
+  p[is.na(p)] <- 1; q[is.na(q)] <- 1
+  out <- data.frame(Feature = x$features, pval = pmin(pmax(p, 0), 1), pval.adj = pmin(pmax(q, 0), 1),
+                    Method = method, logFC = pick(logFC), stringsAsFactors = FALSE)
+  rownames(out) <- out$Feature
+  out
+}
+
+# For predictors with more than two levels, methods that only report per-contrast p-values are
+# combined per feature as min(p) * number of contrasts (Bonferroni), then BH-adjusted.
+.min_bonferroni <- function(pmat) {
+  pmat <- as.matrix(pmat)
+  pmin(apply(pmat, 1, function(r) if (all(is.na(r))) NA_real_ else min(r, na.rm = TRUE)) * ncol(pmat), 1)
+}
+
+# ---- abc2: ANCOM-BC2 -------------------------------------------------------------------------
+.da_abc2 <- function(count_table, predictor, paired = NULL, covars = NULL) {
+  x <- .da_prep(count_table, predictor, paired)
+  fit <- suppressWarnings(suppressMessages(ANCOMBC::ancombc2(
+    data = x$counts, taxa_are_rows = TRUE, meta_data = x$meta,
+    fix_formula = "predictor", rand_formula = if (x$paired) "(1|paired)" else NULL,
+    p_adj_method = "BH", pseudo_sens = TRUE, prv_cut = 0, lib_cut = 0, struc_zero = FALSE,
+    group = if (x$nlev > 2) "predictor" else NULL, global = x$nlev > 2, n_cl = 1, verbose = FALSE)))
+  if (x$nlev > 2) {
+    r <- fit$res_global
+    miss <- setdiff(c("taxon", "p_val", "q_val", "passed_ss"), colnames(r))
+    if (length(miss)) stop("abc2: ancombc2() res_global lacks ", paste(miss, collapse = ", "), " (ANCOMBC ",
+                           as.character(utils::packageVersion("ANCOMBC")), ")", call. = FALSE)
+    q <- r$q_val; q[!r$passed_ss] <- 1
+    return(.da_result(x, r$taxon, r$p_val, q, NULL, "ANCOM-BC2 (abc2)"))
+  }
+  r <- fit$res
+  wanted <- c("p_", "q_", "passed_ss_", "lfc_")
+  found <- sapply(wanted, function(p) any(grepl(paste0("^", p, "predictor"), colnames(r))))
+  if (!all(found)) {
+    stop("abc2: ancombc2() result lacks the column(s) ", paste0(wanted[!found], "predictor*", collapse = ", "),
+         " (ANCOMBC ", as.character(utils::packageVersion("ANCOMBC")), "); columns are: ",
+         paste(colnames(r), collapse = ", "), call. = FALSE)
+  }
+  col <- function(prefix) r[[grep(paste0("^", prefix, "predictor"), colnames(r), value = TRUE)[1]]]
+  q <- col("q_"); ss <- col("passed_ss_")
+  q[!is.na(ss) & !ss] <- 1
+  .da_result(x, r$taxon, col("p_"), q, col("lfc_"), "ANCOM-BC2 (abc2)")
+}
+
+# ---- lin: LinDA (MicrobiomeStat) -------------------------------------------------------------
+.da_lin <- function(count_table, predictor, paired = NULL, covars = NULL) {
+  x <- .da_prep(count_table, predictor, paired)
+  fit <- suppressWarnings(suppressMessages(MicrobiomeStat::linda(
+    feature.dat = x$counts, meta.dat = x$meta,
+    formula = if (x$paired) "~predictor + (1|paired)" else "~predictor",
+    feature.dat.type = "count", prev.filter = 0, verbose = FALSE)))
+  outs <- fit$output
+  ids <- rownames(outs[[1]])
+  if (length(outs) == 1) {
+    return(.da_result(x, ids, outs[[1]]$pvalue, outs[[1]]$padj, outs[[1]]$log2FoldChange, "LinDA (lin)"))
+  }
+  p <- .min_bonferroni(sapply(outs, function(o) o[ids, "pvalue"]))
+  .da_result(x, ids, p, p.adjust(p, "BH"), NULL, "LinDA (lin)")
+}
+
+# ---- ma3a / ma3p: MaAsLin3 abundance and prevalence models -------------------------------------
+.da_maaslin3 <- function(model) {
+  label <- if (model == "abundance") "MaAsLin3 abundance (ma3a)" else "MaAsLin3 prevalence (ma3p)"
+  function(count_table, predictor, paired = NULL, covars = NULL) {
+    x <- .da_prep(count_table, predictor, paired)
+    out_dir <- tempfile("maaslin3_")
+    on.exit(unlink(out_dir, recursive = TRUE), add = TRUE)
+    meta <- x$meta
+    meta$predictor <- as.character(meta$predictor)
+    fit <- suppressWarnings(suppressMessages(maaslin3::maaslin3(
+      input_data = as.data.frame(t(x$counts)), input_metadata = meta, output = out_dir,
+      fixed_effects = "predictor", reference = paste0("predictor,", levels(x$meta$predictor)[1]),
+      random_effects = if (x$paired) "paired" else NULL,
+      min_abundance = 0, min_prevalence = 0, plot_summary_plot = FALSE, plot_associations = FALSE,
+      save_models = FALSE, cores = 1, verbosity = "ERROR")))
+    r <- fit[[paste0("fit_data_", model)]]$results
+    r <- r[r$metadata == "predictor", ]
+    if (x$nlev == 2) {
+      return(.da_result(x, r$feature, r$pval_individual, r$qval_individual, r$coef, label))
+    }
+    pm <- tapply(r$pval_individual, list(r$feature, r$value), function(v) v[1])
+    p <- .min_bonferroni(pm)
+    .da_result(x, rownames(pm), p, p.adjust(p, "BH"), NULL, label)
+  }
+}
+
+# ---- zic: ZicoSeq (GUniFrac) -----------------------------------------------------------------
+.da_zic <- function(count_table, predictor, paired = NULL, covars = NULL) {
+  x <- .da_prep(count_table, predictor, paired)
+  fit <- suppressWarnings(suppressMessages(GUniFrac::ZicoSeq(
+    meta.dat = x$meta, feature.dat = x$counts, grp.name = "predictor", feature.dat.type = "count",
+    prev.filter = 0, perm.no = 99, strata = if (x$paired) "paired" else NULL,
+    verbose = FALSE, return.feature.dat = FALSE)))
+  ids <- names(fit$p.raw)
+  # ZicoSeq's coefficients are on its link scale (sqrt of proportions), not a log fold change
+  .da_result(x, ids, fit$p.raw, fit$p.adj.fdr, NULL, "ZicoSeq (zic)")
+}
+
+# ---- adxs: ALDEx2 with a scale model (gamma = 0.5) -------------------------------------------
+.da_adxs <- function(count_table, predictor, paired = NULL, covars = NULL) {
+  x <- .da_prep(count_table, predictor, paired)
+  counts <- round(x$counts)
+  conds <- as.character(x$meta$predictor)
+  paired_test <- FALSE
+  if (x$paired && x$nlev == 2) {
+    # ALDEx2's paired t-test pairs samples by position within each condition
+    tab <- table(x$meta$paired, x$meta$predictor)
+    if (all(tab == 1)) {
+      ord <- order(x$meta$predictor, x$meta$paired)
+      counts <- counts[, ord]; conds <- conds[ord]; paired_test <- TRUE
+    } else {
+      warning("adxs: paired test needs one sample per subject in each group; running unpaired")
+    }
+  }
+  two <- x$nlev == 2
+  # ALDEx2's built-in scale model (scalar gamma) only handles two groups; with more groups the same
+  # uncertainty (gamma = 0.5, no shift between groups) is given as an explicit scale matrix.
+  gamma <- if (two) 0.5 else
+    ALDEx2::aldex.makeScaleMatrix(gamma = 0.5, mu = rep(1, length(conds)), conditions = conds, mc.samples = 128)
+  fit <- suppressWarnings(suppressMessages(ALDEx2::aldex(
+    counts, conds, mc.samples = 128, test = if (two) "t" else "kw", effect = two,
+    paired.test = paired_test, gamma = gamma, verbose = FALSE)))
+  if (two) {
+    .da_result(x, rownames(fit), fit$we.ep, fit$we.eBH, fit$diff.btw, "ALDEx2 scale model (adxs)")
+  } else {
+    .da_result(x, rownames(fit), fit$kw.ep, fit$kw.eBH, NULL, "ALDEx2 scale model (adxs)")
+  }
+}
+
+# ---- CPLM / ZICP / ZSCP / ZACP: Tweedieverse models (input is relative abundance) ---------------
+.da_tweedie <- function(base_model) {
+  function(count_table, predictor, paired = NULL, covars = NULL) {
+    x <- .da_prep(count_table, predictor, paired)
+    predictor_df <- data.frame(metadata = as.character(x$meta$predictor), row.names = rownames(x$meta))
+    # One Tweedieverse run in a fresh temp folder; returns list(table, error)
+    run_once <- function(metadata, random_effects = NULL) {
+      output_dir <- tempfile(paste0("tweedieverse_", base_model, "_"))
+      dir.create(output_dir, recursive = TRUE)
+      on.exit(unlink(output_dir, recursive = TRUE), add = TRUE)
+      args <- list(input_features = as.data.frame(x$counts), input_metadata = metadata,
+                   output = output_dir, base_model = base_model,
+                   abd_threshold = 0, prev_threshold = 0.0, var_threshold = 0, entropy_threshold = 0)
+      if (!is.null(random_effects)) args$random_effects <- random_effects
+      err <- NULL
+      tryCatch(do.call(Tweedieverse::Tweedieverse, args),
+               error = function(e) err <<- conditionMessage(e))
+      results_file <- file.path(output_dir, "all_results.tsv")
+      if (!file.exists(results_file)) {
+        return(list(table = NULL, error = if (is.null(err)) "no all_results.tsv was written" else err))
+      }
+      list(table = utils::read.delim(results_file, check.names = FALSE, stringsAsFactors = FALSE), error = err)
+    }
+    label <- base_model
+    print(paste("Running Tweedieverse", base_model))
+    if (x$paired) {
+      paired_df <- predictor_df
+      paired_df$paired <- as.character(x$meta$paired)
+      run <- run_once(paired_df, "paired")
+      if (is.null(run$table)) {
+        message("WARNING: Tweedieverse ", base_model, " with the subject as random effect failed (",
+                run$error, "); refitting without the random effect. Method is labelled '",
+                base_model, " (unpaired fallback)'.")
+        label <- paste0(base_model, " (unpaired fallback)")
+        run <- run_once(predictor_df)
+      }
+    } else {
+      run <- run_once(predictor_df)
+    }
+    if (is.null(run$table)) stop("Tweedieverse ", base_model, " failed: ", run$error, call. = FALSE)
+    myTable <- run$table
+    if (nrow(myTable) == 0 || !all(c("feature", "pval") %in% colnames(myTable))) {
+      stop("Results table has unexpected structure")
+    }
+    # all_results.tsv is ordered by q-value; the first row per feature is kept
+    myTable <- myTable[!duplicated(myTable$feature), ]
+    lfc <- if ("coef" %in% colnames(myTable)) myTable$coef else NULL
+    out <- .da_result(x, myTable$feature, myTable$pval, NULL, lfc, label)
+    # features Tweedieverse did not report stay at pval = 1; FDR over all features as before
+    out$pval.adj <- p.adjust(out$pval, method = "fdr")
+    out
+  }
+}
+
+falaphyl_custom_methods <- list(
+  abc2 = .da_abc2,
+  lin  = .da_lin,
+  ma3a = .da_maaslin3("abundance"),
+  ma3p = .da_maaslin3("prevalence"),
+  zic  = .da_zic,
+  adxs = .da_adxs,
+  CPLM = .da_tweedie("CPLM"),
+  ZICP = .da_tweedie("ZICP"),
+  ZSCP = .da_tweedie("ZSCP"),
+  ZACP = .da_tweedie("ZACP")
+)
+
+# Tweedieverse codes work on relative abundances; the others on counts.
+.custom_input <- function(df, code) {
+  if (code %in% .tweedie_codes) {
+    print("Creating relative abundances of the samples.")
+    return(apply(df, 2, function(x) x / sum(x)))
+  }
+  df
+}
+
+# Run one custom method on the real data (the "diff" output table).
+run_custom_DA <- function(df, vec, code, paired = NULL) {
+  check_da_method(code)
+  if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
+  print(paste0("Running ", code))
+  res <- falaphyl_custom_methods[[code]](.custom_input(df, code), vec, paired, NULL)
+  if (!all(c("pval", "Feature", "Method") %in% colnames(res))) {
+    stop("The following columns has to be present in output: pval, Feature and Method")
+  }
+  res
+}
+
+# Spike-in evaluation of one custom method with DAtest::testDA (the effect-size output table).
+# The table is DAtest's own testDA()$table (Method, AUC, FPR, FDR, Power, Run), computed exactly as
+# for the built-in methods: pROC AUC on raw p-values, FDR and Power at pval.adj <= 0.1, where
+# pval.adj is the BH adjustment DA.zzz applies to every zzz method.
+run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL) {
+  check_da_method(code)
+  if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
+  res <- DAtest::testDA(data = .custom_input(df, code), predictor = vec, paired = paired,
+                        tests = "zzz", args = list(zzz = list(FUN = falaphyl_custom_methods[[code]])),
+                        relative = !(code %in% .tweedie_codes), cores = 1, effectSize = effectSize)
+  if (is.null(res$table) || nrow(res$table) == 0) stop("testDA returned no results for ", code, call. = FALSE)
+  as.data.frame(res$table)
+}

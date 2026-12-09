@@ -1,13 +1,12 @@
 channels:
-    - bioconda
     - conda-forge
-    - r_test
+    - bioconda
     - r
-    - skyblued
-    - anaconda
 dependencies:
+    - r-base
     - bioconductor-deseq2
     - r-devtools
+    - r-remotes
     - bioconductor-limma
     - bioconductor-edger
     - bioconductor-metagenomeseq
@@ -18,11 +17,29 @@ dependencies:
     - r-pscl
     - r-statmod
     - bioconductor-ancombc
+    - bioconductor-maaslin3
+    - r-microbiomestat
+    - r-gunifrac
     - bioconductor-phyloseq
-    - r-base
     - r-tidyverse
     - r-optparse
     - r-eulerr
     - parallel
     - r-minqa
     - r-lme4
+    # DAtest (GitHub) imports
+    - r-foreach
+    - r-doparallel
+    - r-snow
+    - r-dosnow
+    - r-proc
+    - r-cowplot
+    # Tweedieverse (GitHub) imports
+    - r-cplm
+    - r-glmmtmb
+    - r-pbapply
+    - r-logging
+    - r-tweedie
+    - r-pheatmap
+    - r-bbmle
+    - r-parameters

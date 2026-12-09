@@ -6,6 +6,10 @@ library("DAtest")
 library("tidyverse")
 suppressWarnings(suppressMessages(library("optparse")))	
 
+# FALAPhyl custom DA methods (abc2, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP)
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "da_custom_methods.R"))
+
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Biom file", metavar="Features input file formatted as biom"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file", metavar="Input mapping file"),
@@ -56,14 +60,11 @@ log_file = opt$log
 tmp_folder = opt$tmp
 
 mymethod = opt$thetest
+check_da_method(mymethod)
 
 effectSize = as.numeric(opt$effectsize)
 
-if (mymethod == "abc"){
-  final=testDA(df, predictor = vec,tests=c("kru","abc"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "adx") {
+if (mymethod == "adx") {
   final=testDA(df, predictor = vec,tests=c("kru","adx"), effectSize = effectSize, cores = 1)
   
   
@@ -226,163 +227,9 @@ if (mymethod == "abc"){
 } else if (mymethod == "lia") {
   final=testDA(df, predictor = vec,tests=c("kru","lia"), effectSize = effectSize, cores = 1)
   
-} else if (mymethod %in% c("CPLM","ZICP","ZSCP","ZACP")){
-
-  library("Tweedieverse")
-  
- df <- apply(df, 2, function(x) x / sum(x))
-  
-  CPLM <- function(count_table, predictor, paired, covars) {
-    
-    # Create a unique output directory based on timestamp
-    timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
-    output_dir <- paste0(tmp_folder, timestamp, "_CPLM")
-    dir.create(output_dir, recursive = TRUE)
-    results_file <- paste0(output_dir, "/all_results.tsv")
-    
-    print("Entering function")
-    
-    # Debug: Print inputs
-    print("count_table:")
-    print(paste(capture.output(head(count_table)), collapse = "\n"))
-    print(paste("Dimensions of count_table:", paste(dim(count_table), collapse = " x ")))
-    
-    print("predictor:")
-    print(paste(capture.output(head(predictor)), collapse = "\n"))
-    print(paste("Length of predictor:", length(predictor)))
-    
-    # Prepare the predictor data frame
-    predictor_df <- data.frame(sampleid = colnames(count_table), metadata = as.character(predictor))
-    rownames(predictor_df) <- predictor_df$sampleid
-    predictor_df$sampleid <- NULL
-    
-    print("predictor_df:")
-    print(paste(capture.output(head(predictor_df)), collapse = "\n"))
-    print(paste("Dimensions of predictor_df:", paste(dim(predictor_df), collapse = " x ")))
-    
-    # Run the Tweedieverse function
-    print("Running Tweedieverse...")
-    tryCatch({
-      Tweedieverse::Tweedieverse(
-        input_features = as.data.frame(count_table),
-        input_metadata = predictor_df,
-        output = output_dir,
-        base_model = mymethod,
-        abd_threshold = 0,
-        prev_threshold = 0.0,
-        var_threshold = 0,
-        entropy_threshold = 0,
-      )
-      print("Tweedieverse completed.")
-    }, error = function(e) {
-      print(paste("Error in Tweedieverse:", e$message))
-      return(NULL)
-    })
-    
-    # Check if the results file was created
-    if (!file.exists(results_file)) {
-      print("Results file does not exist")
-      stop("Results file does not exist")
-    }
-    print("Results file exists.")
-    
-    # Read the results
-    myTable <- read_tsv(results_file, show_col_types = FALSE)
-    myTable <- as.data.frame(myTable)
-    
-    # Debug: Check myTable
-    print("myTable:")
-    print(paste(capture.output(head(myTable)), collapse = "\n"))
-    print(paste("Dimensions of myTable:", paste(dim(myTable), collapse = " x ")))
-    
-    # Ensure myTable has the expected structure
-    if (nrow(myTable) == 0 || !all(c("feature", "pval") %in% colnames(myTable))) {
-      print("Results table has unexpected structure")
-      stop("Results table has unexpected structure")
-    }
-    
-    # Define a result data frame
-    result_df <- data.frame(
-      Feature = myTable$feature,
-      pval = myTable$pval,
-      pval.adj = p.adjust(myTable$pval, method = "fdr"),
-      Method = "CPLM",
-      stringsAsFactors = FALSE
-    )
-    rownames(result_df) <- result_df$Feature
-    
-    print("Returning result_df")
-    print(paste(capture.output(head(result_df)), collapse = "\n"))
-    
-    return(result_df)
-  }
-  
-  # Run testDA with cores set to 1
-  final_results <- DAtest::testDA(
-    data = df,
-    predictor = vec,
-    tests = c("zzz"),
-    args = list(zzz = list(FUN = CPLM)), relative = FALSE, cores = 1, effectSize = effectSize)
-
-  library(ROCR)
-  
-  # Assuming 'data' is the input data frame
-  data <- as.data.frame(final_results$results)
-  
-  # Identify the columns for adjusted p-values and spiked status
-  pval_cols <- grep("zzz.pval.adj", colnames(data), value = TRUE)
-  spiked_cols <- grep("zzz.Spiked", colnames(data), value = TRUE)
-  raw_pval_cols <- gsub("zzz.pval.adj", "zzz.pval", pval_cols)
-  
-  # Define the significance threshold
-  significance_threshold <- 0.05
-  
-  # Function to calculate metrics for each run
-  calculate_metrics <- function(i) {
-    # Extract p-values and spiked status for the current run
-    pvals <- data[[pval_cols[i]]]
-    raw_pvals <- data[[raw_pval_cols[i]]]
-    spiked <- ifelse(data[[spiked_cols[i]]] == "Yes", 1, 0)
-    
-    # Calculate AUC
-    pred <- prediction(-pvals, spiked)
-    perf <- performance(pred, "auc")
-    auc_value <- as.numeric(perf@y.values)
-    
-    # Calculate FPR
-    non_spiked <- spiked == 0
-    significant_non_spiked <- sum(raw_pvals[non_spiked] < significance_threshold)
-    total_non_spiked <- sum(non_spiked)
-    fpr <- significant_non_spiked / total_non_spiked
-    
-    # Calculate FDR
-    significant_features <- pvals < significance_threshold
-    false_discoveries <- sum(significant_features & non_spiked)
-    total_significant <- sum(significant_features)
-    fdr <- if (total_significant == 0) 0 else false_discoveries / total_significant
-    
-    # Calculate Power
-    spiked_features <- spiked == 1
-    significant_spiked <- sum(pvals[spiked_features] < significance_threshold)
-    total_spiked <- sum(spiked_features)
-    power <- significant_spiked / total_spiked
-    
-    # Return results as a list
-    return(c(AUC = auc_value, FPR = fpr, FDR = fdr, Power = power))
-  }
-  
-  # Use lapply to calculate metrics for all runs and convert the result to a data frame
-  metrics <- do.call(rbind, lapply(seq_along(pval_cols), calculate_metrics))
-  
-  # Create the final summary data frame
-  final_summary <- data.frame(
-    Method = mymethod,  # Replace with your actual method name if different
-    metrics,
-    Run = seq_len(nrow(metrics)))
-  
+} else if (mymethod %in% names(falaphyl_custom_methods)) {
   final = NULL
-  final$table = final_summary
+  final$table = run_custom_testDA(df, vec, mymethod, effectSize)
 }
-
 
 write_tsv(as.data.frame(final$table),opt$output)

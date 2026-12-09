@@ -138,7 +138,7 @@ betapart_permutations: # How many permutations to create?
 #   llm2 = Log-linear model (pseudocount 0.001)                [stats]
 #
 # --- Other methods ---
-#   abc  = ANCOM-BC (Analysis of Compositions of Microbiomes)  [ANCOMBC]
+#   abc2 = ANCOM-BC2, with pseudo-count sensitivity filter     [ANCOMBC]
 #   adx  = ALDEx2 (ANOVA-Like Differential Expression)         [ALDEx2]
 #   msf  = MetagenomeSeq feature model (fitZIG)                [metagenomeSeq]
 #   per  = Permutation test                                    [stats]
@@ -151,13 +151,29 @@ betapart_permutations: # How many permutations to create?
 #   ZSCP = Zero-Squeezed Compound Poisson                      [Tweedieverse]
 #   ZACP = Zero-Adjusted Compound Poisson                      [Tweedieverse]
 #
+# --- Newer methods (added by FALAPhyl, run inside DAtest) ---
+#   lin  = LinDA, linear models on CLR data                    [MicrobiomeStat]
+#   ma3a = MaAsLin3, abundance model                           [maaslin3]
+#   ma3p = MaAsLin3, prevalence (presence/absence) model       [maaslin3]
+#          (p = 1 for features whose prevalence model can't be fitted,
+#          e.g. a feature present in every sample)
+#   zic  = ZicoSeq, permutation-based                          [GUniFrac]
+#   adxs = ALDEx2 with a scale model (gamma = 0.5)             [ALDEx2]
+# abc2 and the methods above also accept paired_DA_tests (subject as random
+# effect, permutation stratum or paired t-test). abc (ANCOM-BC 1) was removed.
+#
 # Uncomment methods below to include them in the evaluation.
 # More methods = more comprehensive evaluation, but longer runtime.
 # Each method is tested at each effect size (DA_effectSize) and for
 # each pairwise comparison of the grouping variable.
 
 DA_tests:
-     - abc
+     - abc2
+     - lin
+     - ma3a
+     - ma3p
+     - zic
+     - adxs
 #     - bay
 #     - ds2
 #     - ds2x
@@ -206,6 +222,12 @@ paired_DA_tests:
      - ttt
      - wil
      - CPLM
+     - abc2
+     - lin
+     - ma3a
+     - ma3p
+     - zic
+     - adxs
 
 # Spike-in effect sizes for DA method evaluation.
 # For each effect size, DAtest multiplies counts of k randomly selected

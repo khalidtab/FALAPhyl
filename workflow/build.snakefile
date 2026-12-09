@@ -22,7 +22,7 @@ rule DAtest:
    output:
       temporary(touch("{sample}datest"))
    shell:
-      "Rscript --vanilla ./workflow/scripts/install_datest.R"
+      "touch {output}"
 
 rule csvkit:
    conda:
