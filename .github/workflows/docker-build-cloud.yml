@@ -1,0 +1,112 @@
+# Builds the FALAPhyl image on Docker Build Cloud and pushes it to Docker Hub.
+#
+# The build runs on Docker's servers through the buildx "cloud" driver: this job only
+# checks out the code, hands the build to the cloud builder and shows its log.
+# It replaces Docker Hub automated builds, which Docker retires on 1 April 2027.
+#   https://docs.docker.com/docker-hub/repos/manage/builds/migrate/
+#   https://docs.docker.com/build-cloud/ci/
+#
+# Repository settings it needs (Settings > Secrets and variables > Actions):
+#   variable DOCKER_ACCOUNT       Docker Hub username, also the Build Cloud namespace (khalidtab)
+#   variable CLOUD_BUILDER_NAME   name of the Build Cloud builder in that namespace
+#   secret   DOCKER_ACCESS_TOKEN  Docker Hub personal access token with Read & Write access
+
+name: Docker Build Cloud
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# One build at a time. A running build always finishes; of the pushes that arrive
+# meanwhile, only the newest waits and builds next (GitHub cancels older pending runs).
+concurrency:
+  group: docker-build-cloud
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: khalidtab/falaphyl_github
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check repository settings
+        env:
+          DOCKER_ACCOUNT: ${{ vars.DOCKER_ACCOUNT }}
+          CLOUD_BUILDER_NAME: ${{ vars.CLOUD_BUILDER_NAME }}
+          HAS_TOKEN: ${{ secrets.DOCKER_ACCESS_TOKEN != '' }}
+        run: |
+          missing=""
+          [ -n "$DOCKER_ACCOUNT" ] || missing="$missing variable DOCKER_ACCOUNT,"
+          [ -n "$CLOUD_BUILDER_NAME" ] || missing="$missing variable CLOUD_BUILDER_NAME,"
+          [ "$HAS_TOKEN" = "true" ] || missing="$missing secret DOCKER_ACCESS_TOKEN,"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository settings:${missing%,}. Add them under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Check out the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # experimental: only for master (a manual run from another branch pushes just its SHA tag)
+      # <short sha>: the 7-character commit SHA, e.g. khalidtab/falaphyl_github:ebc518d
+      - name: Work out image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=experimental,enable=${{ github.ref == 'refs/heads/master' }}
+            type=sha,prefix=,format=short
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKER_ACCOUNT }}
+          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+
+      - name: Connect to the Build Cloud builder
+        id: builder
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver: cloud
+          endpoint: "${{ vars.DOCKER_ACCOUNT }}/${{ vars.CLOUD_BUILDER_NAME }}"
+
+      # builder: the cloud builder above, never a local docker/buildx driver on the runner
+      - name: Build on Build Cloud and push to Docker Hub
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          builder: ${{ steps.builder.outputs.name }}
+          context: .
+          file: .build.dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # A plain linux/amd64 image, as Docker Hub autobuild pushed (no attestation manifests)
+          provenance: false
+
+      - name: Summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### Pushed to Docker Hub"
+            echo
+            while IFS= read -r tag; do
+              if [ -n "$tag" ]; then echo "- \`$tag\`"; fi
+            done <<< "$TAGS"
+            echo
+            echo "Digest: \`$DIGEST\`"
+            echo
+            echo "[Docker Hub tags](https://hub.docker.com/r/$IMAGE/tags) · [Build Cloud dashboard](https://app.docker.com/build/)"
+          } >> "$GITHUB_STEP_SUMMARY"
