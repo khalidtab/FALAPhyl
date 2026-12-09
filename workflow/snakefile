@@ -17,6 +17,7 @@ include: "rules/qc.smk"
 include: "rules/clinical.smk"
 include: "rules/siamcat.smk"
 include: "rules/source_tracking.smk"
+include: "rules/netcomi.smk"
 
 rule all:
    input:

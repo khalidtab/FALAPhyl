@@ -182,6 +182,17 @@ rule sourcetracker2:
    shell:
       "touch {output}"
 
+rule netcomi:
+   conda:
+      "./workflow/envs/netcomi.yaml"
+   message: "Creating NetCoMi"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}netcomi"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
@@ -194,6 +205,7 @@ rule results:
       rules.siamcat.output,
       rules.feast.output,
       rules.sourcetracker2.output,
+      rules.netcomi.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,

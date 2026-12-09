@@ -1,0 +1,12 @@
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - r-base=4.5
+    - r-netcomi=1.2.0
+    - r-spieceasi=1.1.1
+    - r-spring=1.0.4
+    - r-rbiom=2.2.1         # mia 1.18 (a NetCoMi import) needs rbiom::unifrac, which rbiom 3.x no longer exports
+    - bioconductor-limma    # NetCoMi's adaptive BH correction; without it NetCoMi tries to install limma at run time
+    - r-optparse
+    - r-svglite

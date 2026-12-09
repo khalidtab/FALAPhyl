@@ -346,3 +346,12 @@ source_tracking:
      rarefaction_depth: 1000
      runs: 2
      compare_by: condition
+
+# === NetCoMi ===
+netcomi:
+     enabled: true
+     method: pearson
+     compare: true
+     permutations: 0
+     top_features: 50
+     min_samples: 10

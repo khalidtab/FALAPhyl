@@ -399,3 +399,19 @@ source_tracking:
      rarefaction_depth: 1000         # used by SourceTracker2; FEAST uses its own default
      runs: 5                         # repeated seeded runs; mean ± SD reported
      compare_by: ""                  # optional mapping column to compare sink proportions between groups
+
+# === NetCoMi ===
+# NetCoMi association networks for every level of each `group` column, and netCompare between each pair of levels.
+# Run with the target "netcomi". Off by default.
+#   method: spieceasi | sparcc | spring | pearson (Pearson correlation of CLR-transformed counts, pseudocount 0.5)
+#   compare: netCompare between each pair of levels (global network measures, Jaccard index of the most central nodes and of the putative hubs, adjusted Rand index of the clusterings) and a plot of both networks
+#   permutations: permutation tests of the netCompare differences; 0 = no tests (fast), otherwise at least 2 (100 or more for p-values below 0.01). Every permutation re-estimates both networks, so spieceasi and spring take long. Paired by subject (config key subjectID) when two levels have one sample of each subject
+#   top_features: number of nodes: the most abundant features (mean relative abundance over all samples with a value in the column), the same for every level
+#   min_samples: fewest samples with counts a level needs for a network (at least 3); spieceasi and spring cannot judge edge stability with fewer than about 10
+netcomi:
+     enabled: false
+     method: spieceasi
+     compare: true
+     permutations: 100
+     top_features: 50
+     min_samples: 10

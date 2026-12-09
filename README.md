@@ -266,3 +266,41 @@ Caveats:
 - The leave-one-out check always uses all source samples, whatever `id_column` says.
 - SourceTracker2 is slow (around 20 seconds per sink and run in local tests), so each engine, analysis (sinks or leave-one-out) and run is a separate job; give Snakemake several cores to run them in parallel.
 - SourceTracker2 2.0.1 has no seed option and its `--loo` mode fails, so the pipeline seeds its random number generator for each run, and does the leave-one-out check by making each source sample the sink in turn. With `id_column`, FEAST is run once per id with that id's sources.
+
+## NetCoMi
+
+Association networks with NetCoMi (Peschel et al. 2021) for every level of each `group` column, and a comparison of the networks of each pair of levels with `netCompare`. Switch it on in `falaphyl.yaml` and run the target `netcomi`:
+
+```yaml
+netcomi:
+     enabled: true
+     method: spieceasi        # spieceasi | sparcc | spring | pearson (Pearson correlation of CLR-transformed counts, pseudocount 0.5)
+     compare: true            # netCompare between each pair of levels of each `group` column
+     permutations: 100        # permutation tests of the differences; 0 = no tests (fast), otherwise at least 2
+     top_features: 50         # number of nodes
+     min_samples: 10          # fewest samples a level needs for a network
+```
+
+> snakemake netcomi --cores all --use-conda
+
+- Nodes: the `top_features` most abundant features (mean relative abundance over all samples with a value in the column). Every level of the column uses the same nodes, so each pair of networks can be compared. Samples without a value in the column are not used; the comparison file says how many.
+- `spieceasi` and `spring` estimate sparse networks themselves: StARS picks the penalty from a path of values that starts at lambda.max, the empty network (`spieceasi`: 100 values down to 0.01 lambda.max, stability threshold 0.05; `spring`: SPRING's 20 values down to 0.01 lambda.max, threshold 0.1). For `sparcc` and `pearson`, an edge is kept when its association passes a t-test (adaptive Benjamini-Hochberg, alpha 0.05).
+- Hubs are the nodes whose eigenvector centrality is above the 95% quantile of their network. They are called *putative hubs*: a statistical label, not evidence that a taxon is a keystone.
+
+Outputs:
+
+- `data/network_netcomi/{sample}/{group}–{level}–edges.tsv`: the edges of the network of each level (`feature1`, `feature2`, `association`, `dissimilarity`, `adjacency`). The log `data/logs/netcomi–{sample}–{group}–{level}.txt` says why a table is empty (too few samples, no reliable network, or no edges).
+- `data/network_netcomi/{sample}/{group}–{levelA}_vs_{levelB}–netCompare.txt` (with `compare: true`): global network measures, the Jaccard index of the most central nodes and of the putative hubs, the adjusted Rand index of the two clusterings, the graphlet correlation distance, the nodes whose centralities differ most, the putative hubs of each network, and the full IDs behind shortened node labels. With `permutations` above 0, the differences get permutation p-values; the header says how the labels were permuted.
+- `data/plots/netcomi_{sample}/{group}–{levelA}_vs_{levelB}.svg`: both networks side by side in the same layout. Putative hubs have a black border and a bold label; node colour is the cluster and node size the abundance.
+
+Caveats:
+
+- Runtime: on the test data (50 nodes, 20 samples per level) one network took about 1 s with `pearson`, 2 s with `sparcc`, 5-10 s with `spieceasi` and 30-45 s with `spring`. Every permutation re-estimates both networks: a `spieceasi` comparison with 100 permutations took 10-11 minutes on 2 cores of a busy laptop (the whole default run on the test data, 3 networks and 3 comparisons, took 32 minutes), and `spring` takes about an hour or more per comparison (4 permutations of `spring` took 3.5 minutes on 4 cores). The permutations run on up to 4 cores. A column with k levels gives k(k-1)/2 comparisons. Use `permutations: 0` for a quick look.
+- A level needs at least `min_samples` samples with counts (default 10). With fewer, its edge table is empty and its comparisons say why. Do not lower it much for `spieceasi` or `spring`: StARS judges the stability of edges over subsamples of 80% of the samples, so a level of 3 samples has only 3 different subsamples. On the test data, StARS picked the densest network on the path with 3 samples and the empty one with 4 or 5.
+- No reliable network: when StARS picks either end of its path, the network is not a stability selection. The first value (lambda.max) is the empty network: the next smaller penalty already gave unstable edges. The last value is picked when no penalty gave unstable edges, which happens with too few samples. Such a network's edge table is empty, its log says why, and its comparisons are reported as not possible. Associations below 1e-10 in absolute value are numerical noise and are not edges.
+- When a network has no edges, the comparison file says the comparison is not possible and lists the measures of the other network.
+- Permutation tests: `permutations` must be 0 or at least 2. The smallest possible p-value is 1/(permutations + 1), so use 100 or more. When two levels have fewer distinct permutations of their labels than `permutations` (3 and 4 samples have 35), the exact test with all of them is run, and the comparison file says so.
+- Repeated measures: if the mapping file has the subject column (config key `subjectID`) and each subject has exactly one sample in each of the two levels, the permutation tests are paired: labels are swapped only within a subject. Otherwise the labels are shuffled freely, which assumes independent samples (different subjects in each level). The header of the comparison file says which applies. It warns that the p-values are not valid when subjects have more than one sample in the two levels. For a paired test when some subjects miss a sample in one level, leave the `group` value of their other samples empty. The network of a level also treats its samples as independent.
+- `sparcc` is a randomised estimator, so the network of a level inside a comparison can differ slightly from its edge table. The other methods give the same network in both.
+- The values of a `group` column become part of file names: they must not contain `/`, an en dash or `_vs_`.
+- Node labels in the plot and the comparison file are the deepest named taxonomy rank of the feature ID (e.g. `g__Streptococcus`; empty ranks such as `g__` are skipped), made unique. The comparison file lists the full feature ID of every shortened label.
