@@ -26,7 +26,10 @@ expect(all(c(new_codes, "CPLM", "ZICP", "ZSCP", "ZACP") %in% names(falaphyl_cust
 # 1. Output contract for every new code (Review Focus 4)
 res <- list()
 for (code in new_codes) {
-  r <- falaphyl_custom_methods[[code]](ct, pred)
+  # ZicoSeq (GUniFrac 1.9) prints two notes with cat() even with verbose = FALSE: capture.output keeps the test quiet. It
+  # takes only printed output; errors, warnings and messages still go through. Only zic is wrapped: R reports the "stack
+  # imbalance" of a namespace load (SparseArray, loaded by ma3a) once more for every wrapper it happens in.
+  if (code == "zic") capture.output(r <- falaphyl_custom_methods[[code]](ct, pred)) else r <- falaphyl_custom_methods[[code]](ct, pred)
   res[[code]] <- r
   expect(is.data.frame(r), paste(code, "did not return a data.frame"))
   expect(identical(colnames(r), cols), paste(code, "columns are", paste(colnames(r), collapse = ",")))
@@ -248,8 +251,8 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
 }
 
 # 10. A custom method that fails in some spike-in runs does not abort the effect-size job: kru runs
-#     alongside it (as for the built-ins), DAtest drops the failed runs, and the method's own error is
-#     in stderr. Failing in every run stops with the method's name and its error.
+#     alongside it (testDA keeps kru when zzz is among the tests), DAtest drops the failed runs, and the
+#     method's own error is in stderr. Failing in every run stops with the method's name and its error.
 fake_script <- file.path(tmp, "fake_spikein.R")
 writeLines(c(
   'a <- commandArgs(trailingOnly = TRUE)',

@@ -12,7 +12,9 @@ option_list = list(
   make_option(c("-f", "--fdr"), type="character", default=NULL, help="Path for FDR graph", metavar="Path for FDR graph"),
   make_option(c("-p", "--power"), type="character", default=NULL, help="Path for Power graph", metavar="Path for Power graph"),
   make_option(c("-s", "--score"), type="character", default=NULL, help="Path for Score graph", metavar="Path for Scores graph"),
-  make_option(c("-o", "--output"), type="character", default=NULL, help="Name of the output tsv file", metavar="Output tsv File name")
+  make_option(c("-o", "--output"), type="character", default=NULL, help="Name of the output tsv file", metavar="Output tsv File name"),
+  make_option(c("-t", "--tests"), type="character", default=NULL, help="Comma-separated method codes to read (DA_tests, or paired_DA_tests); goes with --effect_sizes. Without both, every result folder is read", metavar="Method codes"),
+  make_option(c("-e", "--effect_sizes"), type="character", default=NULL, help="Comma-separated effect sizes to read, spelled as in the folder names (DA_effectSize); goes with --tests", metavar="Effect sizes")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -39,6 +41,41 @@ layout_pattern = "^effectSize–([0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)–(.+
 if (!dir.exists(opt$input)) stop("Input folder not found: ", opt$input, call. = FALSE)
 effectDirs = list.dirs(path = opt$input, recursive = FALSE)
 dirNames = basename(effectDirs)
+
+# With --tests and --effect_sizes (the rules pass DA_tests, or paired_DA_tests, and DA_effectSize), only the folders of
+# the configured codes and effect sizes are read, in folder order as without them. Folders left from an earlier config
+# would otherwise add their methods and effect sizes to the table and the plots: they are named on one WARNING line.
+# A configured folder that is missing, or holds no .tsv file, stops the run.
+if (!is.null(opt$tests) || !is.null(opt$effect_sizes)) {
+  if (is.null(opt$tests) || is.null(opt$effect_sizes)) {
+    stop("--tests and --effect_sizes go together: give both, or neither to read every result folder", call. = FALSE)
+  }
+  splitValues = function(x) { v = trimws(strsplit(x, ",", fixed = TRUE)[[1]]); unique(v[nzchar(v)]) }
+  configCodes = splitValues(opt$tests)
+  configSizes = splitValues(opt$effect_sizes)
+  if (length(configCodes) == 0 || length(configSizes) == 0) {
+    stop("No method codes (--tests) or no effect sizes (--effect_sizes) given for ", opt$input,
+         ": DA_tests (paired_DA_tests for paired_diff) and DA_effectSize must each list at least one value", call. = FALSE)
+  }
+  configured = unique(paste0("effectSize–", rep(configSizes, each = length(configCodes)), "–", configCodes))
+  extraDirs = dirNames[!dirNames %in% configured]
+  if (length(extraDirs) > 0) {
+    message("WARNING: ignoring folder(s) in ", opt$input, " that are not among the configured method codes and effect sizes: ",
+            paste(extraDirs, collapse = ", "))
+  }
+  hasTsv = vapply(configured, function(d) {
+    f = list.files(file.path(opt$input, d), full.names = TRUE)
+    any(endsWith(f, ".tsv") & !dir.exists(f))
+  }, logical(1))
+  if (any(!hasTsv)) {
+    stop("Result folder(s) missing in ", opt$input, ", or holding no .tsv file, for the configured method codes and effect sizes: ",
+         paste(configured[!hasTsv], collapse = ", "),
+         ". The codes come from DA_tests (paired_DA_tests for paired_diff) and the effect sizes from DA_effectSize.", call. = FALSE)
+  }
+  keep = dirNames %in% configured
+  effectDirs = effectDirs[keep]
+  dirNames = dirNames[keep]
+}
 dirParts = regmatches(dirNames, regexec(layout_pattern, dirNames, perl = TRUE))
 isEffectDir = lengths(dirParts) == 3
 # A folder named like a result folder whose name does not parse would silently lose its rows from the

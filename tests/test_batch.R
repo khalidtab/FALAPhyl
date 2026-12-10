@@ -261,7 +261,7 @@ biom <- find_tool("FALAPHYL_BIOM", "biom", "/Users/khaled/.local/share/mamba/env
 if (!nzchar(smk) || !nzchar(biom)) {
   message("test_batch.R: snakemake or biom not found (FALAPHYL_SNAKEMAKE, FALAPHYL_BIOM); skipping the Snakemake-level tests")
 } else {
-  tool_env <- c(paste0("PATH=", shQuote(paste(dirname(biom), R.home("bin"), Sys.getenv("PATH"), sep = ":"))), paste0("R_LIBS=", shQuote(test_lib)))
+  tool_env <- c(paste0("PATH=", shQuote(paste(dirname(biom), R.home("bin"), Sys.getenv("PATH"), sep = ":"))), r_libs_env())
   setup_wd <- function(name) {   # a working directory with the workflow and the fixture as sample "test"
     wd <- file.path(tmp, name); dir.create(file.path(wd, "data"), recursive = TRUE)
     file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))

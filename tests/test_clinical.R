@@ -208,7 +208,7 @@ if (!nzchar(smk)) {
                            "--configfile", shQuote(file.path(root, "tests", "falaphyl_test.yaml")),
                            "--config", shQuote('clinical_association={variables: [visit, age], covariates: [age], random_effect: ""}')),
                     stdout = smk_out, stderr = smk_out,
-                    env = c(paste0("R_LIBS=", shQuote(test_lib)), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
+                    env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
   rule_log <- function(v) {
     f <- file.path(wd, "data", "logs", paste0("clinical–test–", v, ".txt"))
     if (file.exists(f)) readLines(f, warn = FALSE) else character()

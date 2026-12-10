@@ -32,15 +32,16 @@ distances:
 #     - mahalanobis
 
 # Multi-variable PERMANOVA (adonis2). Run with the target "beta_models". One run per model x distance in `distances`. Empty list = off.
+#   name: a different one for each model; it becomes part of the output file names, so no '/' or en dash.
 #   formula: right-hand side only; columns of the mapping file. Interactions (a*b) work as in R. Samples with a missing value in any used column are dropped (stated in the output).
-#   by: terms (sequential) | margin (each term adjusted for all the others) | onedf (one degree of freedom at a time) | none (one omnibus test)
-#   blocks: mapping column for restricted permutations (e.g. subject_ID for repeated measures); "" = free permutations. Terms that do not vary within a block (e.g. a subject-level variable) get NA and a warning, as their permutation p-value is not valid.
-#   permutations: number of permutations
+#   by: terms (sequential) | margin (each term adjusted for all the others; the default) | onedf (one degree of freedom at a time) | none (one omnibus test)
+#   blocks: mapping column for restricted permutations (e.g. subject_ID for repeated measures). For now every model needs one: with blocks empty ("") or left out, the adonis2 and constrained ordination jobs stop with 'short flag "k" requires an argument', so free permutations are not available yet. Terms that do not vary within a block (e.g. a subject-level variable) get NA and a warning, as their permutation p-value is not valid.
+#   permutations: number of permutations (default 999)
 beta_models: []
 #     - name: main
 #       formula: "condition + age + smoking"
 #       by: margin
-#       blocks: ""
+#       blocks: subject_ID
 #       permutations: 999
 
 # Constrained ordination of each beta_models formula. Run with the target "constrained_ordination". Everything off by default.
@@ -288,7 +289,7 @@ composition:
 
 # === Mixed-model alpha diversity ===
 # Linear (mixed) models of each alpha diversity metric listed in `alpha`. Run with the target "alpha_lmm". One run per metric x model. Empty list = off.
-#   name: letters, digits, _ . and - only (it becomes part of the output file name).
+#   name: letters, digits, _ . and - only, starting with a letter, a digit or _ (it becomes part of the output file name).
 #   formula: right-hand side of the fixed effects; columns of the mapping file. Text and TRUE/FALSE columns are factors, numeric columns are covariates, centred at their mean (so main effects in an interaction such as condition * age are tested at the mean age); interactions (a*b) work as in R. Samples with a missing value in any column of the model, or a non-finite alpha value, are dropped (stated in the output).
 #   random: mapping column for a random intercept (e.g. subject_ID for repeated measures), fitted with lmerTest::lmer; "" = an ordinary linear model (lm).
 #   Output: Type III ANOVA (Satterthwaite df), coefficients with 95% CI, Tukey pairwise contrasts (emmeans) for factor terms, the random-effect variance and a Shapiro-Wilk test of the residuals. Observed and Chao1 are modelled on log1p.
@@ -320,7 +321,7 @@ batch:
 # rarefaction curves coloured by each `group` column (data/plots/qc_{sample}/), and, for every
 # DA_minabund x DA_minread x DA_minsample combination, what the DA prefilter (DAtest::preDA) keeps
 # (data/qc/{sample}/DA_filter_effect.tsv).
-#   rarefaction_steps: number of points computed along each sample's rarefaction curve
+#   rarefaction_steps: number of points computed along each sample's rarefaction curve (at least 2)
 qc:
      rarefaction_steps: 50
 
@@ -337,13 +338,13 @@ qc:
 #           quotes. Also used by frequency to leave the blanks out; set neg_column to "" if there are no blanks.
 #   conc_column: the mapping column with the DNA concentration of every sample, blanks included (positive numbers);
 #           used by frequency and combined, so set it to "" if there are no concentrations and the method is prevalence
-#   threshold: a feature is a contaminant when its decontam score is below this (decontam's default 0.1; 0.5 is more aggressive)
+#   threshold: a feature is a contaminant when its decontam score is below this, from 0 to 1 (decontam's default 0.1; 0.5 is more aggressive)
 decontam:
      enabled: false
      method: prevalence        # prevalence | frequency | combined
-     neg_column: neg_control   # used by prevalence
+     neg_column: neg_control   # used by prevalence and combined; frequency leaves these samples out
      neg_value: "yes"
-     conc_column: dna_conc     # used by frequency
+     conc_column: dna_conc     # used by frequency and combined
      threshold: 0.1
 
 # === Clinical association ===
@@ -351,7 +352,7 @@ decontam:
 #   variables: mapping columns, each tested in its own model (numeric or categorical), e.g. [probing_depth]
 #   covariates: mapping columns every model is adjusted for, e.g. [age, smoking]
 #   random_effect: mapping column for a random intercept when a person gives several samples (sites or visits), e.g. subject_ID; "" = none
-#   min_prevalence: keep features present in more than this fraction of the samples
+#   min_prevalence: keep features present in more than this fraction of the samples (at least 0, below 1)
 # Samples with a missing value in any of these columns are dropped; the log says how many.
 clinical_association:
      variables: []
@@ -372,14 +373,14 @@ siamcat:
      case: ""                 # level treated as case
      control: ""              # level(s), comma-separated
      method: lasso            # lasso | enet | ridge | randomForest
-     folds: 5
-     resample: 3
+     folds: 5                 # cross-validation folds, at least 2
+     resample: 3              # repeats of the cross-validation split, at least 1
      block_column: ""         # e.g. subject_ID: all samples of a subject stay in the same fold
 
 # === Source tracking ===
 # Source tracking: the share of each sink sample that resembles each source environment, plus an Unknown share.
 # Run with the target "source_tracking". FEAST and SourceTracker2 are separate checkboxes, both off by default.
-# Shared ASVs indicate similarity to a source, not transmission.
+# It estimates shared composition (similarity to a source), not transmission or its direction.
 #   sourcesink_column: "source" or "sink" (any case); samples with another value or a blank are left out.
 #   env_column: the environment of each source sample; every environment needs at least 2 source samples.
 #   id_column: e.g. a subject ID; each sink is then compared only with the sources that share its value, and a sink
@@ -387,7 +388,7 @@ siamcat:
 #   rarefaction_depth: SourceTracker2 rarefies each sink and each pooled source environment to this many reads, so
 #              every source and sink needs at least this many. FEAST rarefies to the lowest depth among the samples.
 #   runs: seeds 1..runs; the outputs give the mean and the SD over runs. SourceTracker2 is slow (many seconds per
-#              sink and run), so each engine x run is a separate job that can run in parallel.
+#              sink and run), so each engine x analysis (sinks, leave-one-out) x run is a separate job that can run in parallel.
 #   compare_by: compares each source's share in the sinks between the groups of this column (Wilcoxon rank-sum for
 #              2 groups, Kruskal-Wallis for more; BH-adjusted).
 source_tracking:
@@ -406,7 +407,7 @@ source_tracking:
 #   method: spieceasi | sparcc | spring | pearson (Pearson correlation of CLR-transformed counts, pseudocount 0.5)
 #   compare: netCompare between each pair of levels (global network measures, Jaccard index of the most central nodes and of the putative hubs, adjusted Rand index of the clusterings) and a plot of both networks
 #   permutations: permutation tests of the netCompare differences; 0 = no tests (fast), otherwise at least 2 (100 or more for p-values below 0.01). Every permutation re-estimates both networks, so spieceasi and spring take long. Paired by subject (config key subjectID) when two levels have one sample of each subject
-#   top_features: number of nodes: the most abundant features (mean relative abundance over all samples with a value in the column), the same for every level
+#   top_features: number of nodes (at least 2): the most abundant features (mean relative abundance over all samples with a value in the column), the same for every level
 #   min_samples: fewest samples with counts a level needs for a network (at least 3); spieceasi and spring cannot judge edge stability with fewer than about 10
 netcomi:
      enabled: false

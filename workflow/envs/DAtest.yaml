@@ -34,6 +34,9 @@ dependencies:
     - r-dosnow
     - r-proc
     - r-cowplot
+    - r-mass
+    - r-nlme
+    - r-ggplot2
     # Tweedieverse (GitHub) imports
     - r-cplm
     - r-glmmtmb
@@ -43,3 +46,4 @@ dependencies:
     - r-pheatmap
     - r-bbmle
     - r-parameters
+    - r-dplyr

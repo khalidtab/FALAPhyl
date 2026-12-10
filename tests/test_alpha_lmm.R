@@ -250,9 +250,10 @@ fails_with(run_lmm(shannon, formula = "condition + log(age - 40)"), "a term that
 fails_with(run_lmm(shannon, formula = "1", random = ""), "a formula without terms", c("The formula '1' has no terms to test", ": formula)"))
 
 # 12. a model name that is not a plain file-name word (here with a space) stops Snakemake at parse time with the key and
-# the name; the unquoted shell line used to split it into a stray log file and a bad option. Needs snakemake: set
-# FALAPHYL_SNAKEMAKE to its path, or have it on the PATH.
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", unname(Sys.which("snakemake")))
+# the name; the unquoted shell line used to split it into a stray log file and a bad option. Needs snakemake:
+# FALAPHYL_SNAKEMAKE, else the falaphyl-smk env's, else the one on the PATH.
+smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
+if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
 if (nzchar(smk) && file.exists(smk)) {
   wd <- file.path(tmp, "smk"); dir.create(file.path(wd, "data"), recursive = TRUE)
   file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))

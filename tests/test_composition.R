@@ -148,7 +148,7 @@ expect(clean(r), paste("stray warnings on stderr:", paste(r$stderr, collapse = "
 opts <- c(stacked = "stacked", stacked_mean = "stacked_mean", heatmap = "heatmap", upset = "upset_core", core = "core", stacked_table = "stacked")
 ext <- c(".svg", ".svg", ".svg", ".svg", ".tsv", ".tsv")
 outs <- file.path(tmp, paste0(opts, rawToChar(as.raw(c(0xe2, 0x80, 0x93))), "condition", ext))
-cmd <- paste0("DASH=$(printf '\\342\\200\\223'); LC_ALL=C LANG=C R_LIBS=", shQuote(test_lib), " Rscript --vanilla ", shQuote(script),
+cmd <- paste0("DASH=$(printf '\\342\\200\\223'); ", paste(c("LC_ALL=C LANG=C", r_libs_env(), "Rscript"), collapse = " "), " --vanilla ", shQuote(script),
               " -i ", shQuote(tsv), " -m ", shQuote(map), " -g condition ",
               paste0("--", names(opts), "=\"", tmp, "/", opts, "${DASH}condition", ext, "\"", collapse = " "), " >/dev/null 2>&1")
 expect(system(cmd) == 0 && all(file.exists(outs)), "en dash output names must be written as given under a C locale")

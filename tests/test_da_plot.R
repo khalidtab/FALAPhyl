@@ -2,6 +2,8 @@
 # (<input>/effectSize–<N>–<code>/<levelA>!<levelB>.tsv), never by matching codes in the path.
 # N may be any number Snakemake writes for a DA_effectSize value (2, 1.5, 2.0, 1e-05); a folder named
 # effectSize–… that does not parse, or two folders for one effect size and code, stop the run.
+# Task 11 (H-L): with the configured codes and effect sizes (--tests, --effect_sizes, as the rules pass them), only
+# their folders are read; folders left from an earlier config are named on one WARNING line, and a missing one stops.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 
@@ -26,35 +28,16 @@ write_result <- function(dir, file, method, es = NA, code = NA, runs = c(1, 2, 4
   tab <- data.frame(Method = method, AUC = round(runif(n, 0.5, 1), 4), FPR = round(runif(n, 0, 0.1), 4),
                     FDR = round(runif(n, 0, 0.3), 4), Power = round(runif(n), 4), Run = runs)
   write.table(tab, file.path(dir, file), sep = "\t", quote = FALSE, row.names = FALSE)
-  cbind(tab, comparison = sub("\\.tsv$", "", file), effect_size = es, test_type = code)
+  invisible(cbind(tab, comparison = sub("\\.tsv$", "", file), effect_size = es, test_type = code))
 }
-# DA_plot.R opens the effectSize–<N>–<code> folders with readr, which needs a UTF-8 locale (the pipeline
-# runs in one); in the C locale it cannot open them, and system2() cannot even pass an EN DASH. So
-# DA_plot.R runs in a UTF-8 locale, and this process switches LC_CTYPE to it only while launching.
-utf8 <- if (isTRUE(l10n_info()[["UTF-8"]])) Sys.getlocale("LC_CTYPE") else
-  Find(function(l) {
-    old <- Sys.getlocale("LC_CTYPE")
-    ok <- nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", l)))
-    Sys.setlocale("LC_CTYPE", old)
-    ok
-  }, c("C.UTF-8", "en_US.UTF-8", "C.utf8", "en_US.utf8"))
-expect(!is.null(utf8), "test_da_plot.R needs a UTF-8 locale (C.UTF-8 or en_US.UTF-8), and none is installed")
-run_script_utf8 <- function(script, args = character()) {
-  old <- Sys.getlocale("LC_CTYPE")
-  on.exit(Sys.setlocale("LC_CTYPE", old), add = TRUE)
-  Sys.setlocale("LC_CTYPE", utf8)
-  out <- tempfile(); err <- tempfile()
-  on.exit(unlink(c(out, err)), add = TRUE)
-  status <- system2("Rscript", c("--vanilla", shQuote(script), args), stdout = out, stderr = err,
-                    env = c(paste0("R_LIBS=", shQuote(test_lib)), paste0("LC_ALL=", utf8)))
-  list(status = status, stdout = readLines(out, warn = FALSE), stderr = readLines(err, warn = FALSE))
-}
-run_plot <- function(input, outdir) {
+# DA_plot.R opens the effectSize–<N>–<code> folders with readr, which needs a UTF-8 locale: run_script gives it one
+expect(nzchar(utf8_locale), "test_da_plot.R needs a UTF-8 locale (C.UTF-8 or en_US.UTF-8), and none is installed")
+run_plot <- function(input, outdir, extra = character()) {   # extra: e.g. the --tests and --effect_sizes options
   dir.create(outdir, showWarnings = FALSE)
   paths <- file.path(outdir, c(o = "AUC_FDR_Power.txt", a = "AUC.svg", p = "Power.svg", f = "FDR.svg", s = "Score.svg"))
   names(paths) <- c("o", "a", "p", "f", "s")
   args <- unlist(lapply(names(paths), function(k) c(paste0("-", k), shQuote(paths[[k]]))))
-  r <- run_script_utf8(plot_script, c("-i", shQuote(input), args))
+  r <- run_script(plot_script, c("-i", shQuote(input), args, extra))
   r$paths <- paths
   r$table <- if (file.exists(paths[["o"]])) read.delim(paths[["o"]], check.names = FALSE, stringsAsFactors = FALSE)
   r
@@ -147,7 +130,7 @@ expect(r$status != 0 && any(grepl(missing_dir, r$stderr, fixed = TRUE)),
 #    DAtest with as.numeric() of that text. These folders are read with that exact value: next to a whole
 #    one (E1, the review's repro, where they used to be skipped with only a WARNING) and on their own
 #    (E2, where the run used to stop with "No DAtest result files").
-expect_read <- function(r, expected, what) {
+check_rows <- function(r, expected, what) {   # the table holds exactly the expected rows, each read from its own file
   expect(r$status == 0, paste0(what, ": DA_plot.R failed: ", fail_text(r)))
   out <- r$table
   expect(!is.null(out) && nrow(out) == nrow(expected), paste0(what, ": DA_plot.R wrote ",
@@ -163,6 +146,9 @@ expect_read <- function(r, expected, what) {
     expect(isTRUE(all.equal(both[[paste0(v, ".in")]], both[[paste0(v, ".out")]])),
            paste0(what, ": ", v, " was not read from the row's own file"))
   }
+}
+expect_read <- function(r, expected, what) {   # ... and no folder was skipped
+  check_rows(r, expected, what)
   expect(!any(grepl("WARNING", r$stderr, fixed = TRUE)), paste0(what, ": no folder should be skipped, got: ",
                                                                 paste(grep("WARNING", r$stderr, value = TRUE), collapse = " ")))
 }
@@ -207,5 +193,116 @@ expect(grepl(inputG, errG, fixed = TRUE) && grepl("effectSize–2–lin", errG, 
          grepl("effectSize–2.0–lin", errG, fixed = TRUE) && !grepl("effectSize–2.0–lli", errG, fixed = TRUE),
        paste("the stop message should name the input folder and only the two clashing folders, got:", fail_text(r)))
 expect(!file.exists(r$paths[["o"]]), "no table should be written when two folders clash")
+
+# H. The configured codes and effect sizes, as the rules pass DA_tests (paired_DA_tests) and DA_effectSize: only their
+#    folders are read. Folders left from an earlier config are not, whatever their names: another effect size or code,
+#    another spelling of a configured value (which would clash with it), a name that does not parse, a folder outside
+#    the layout. One WARNING line names them all, and none of the configured folders.
+configured <- c("effectSize–2–lin", "effectSize–1.5–lin", "effectSize–2–lli", "effectSize–1.5–lli")
+inputH <- file.path(tmp, "stale", "AUC_FDR_Power")
+expectedH <- rbind(
+  write_result(file.path(inputH, configured[1]), "baseline!healthy.tsv", label("lin"), 2, "lin"),
+  write_result(file.path(inputH, configured[2]), "baseline!healthy.tsv", label("lin"), 1.5, "lin"),
+  write_result(file.path(inputH, configured[3]), "baseline!periodontitis.tsv", label("lli"), 2, "lli"),
+  write_result(file.path(inputH, configured[4]), "baseline!periodontitis.tsv", label("lli"), 1.5, "lli"))
+stale <- c("effectSize–5–lin", "effectSize–2–per", "effectSize–2.0–lin", "effectSize–1,5–lli", "old_results")
+for (s in stale) write_result(file.path(inputH, s), "baseline!healthy.tsv", decoy)
+r <- run_plot(inputH, file.path(tmp, "outH"), c("--tests=lin,lli", "--effect_sizes=2,1.5"))
+check_rows(r, expectedH, "configured folders next to stale ones")
+warnH <- grep("WARNING", r$stderr, value = TRUE)
+expect(length(warnH) == 1, paste("the stale folders should be named on one WARNING line, got:", paste(warnH, collapse = " | ")))
+expect(all(vapply(stale, grepl, TRUE, x = warnH, fixed = TRUE)) && !any(vapply(configured, grepl, TRUE, x = warnH, fixed = TRUE)),
+       paste("the WARNING line should name every stale folder and no configured one:", warnH))
+for (k in c("a", "p", "f", "s")) {
+  expect(file.exists(r$paths[[k]]) && file.size(r$paths[[k]]) > 0, paste("configured folders:", basename(r$paths[[k]]), "is missing or empty"))
+}
+
+# H2. With nothing stale the options change nothing: the table of section A again, with the methods in folder order
+#     whatever the order of the configured codes and effect sizes.
+r <- run_plot(input, file.path(tmp, "outH2"), c("--tests=per,lli2,lli,lin,adxs,adx", "--effect_sizes=5,2"))
+expect(r$status == 0 && !any(grepl("WARNING", r$stderr, fixed = TRUE)), paste("nothing stale: DA_plot.R failed or warned:", fail_text(r)))
+expect(identical(r$table, read.delim(file.path(tmp, "outA", "AUC_FDR_Power.txt"), check.names = FALSE, stringsAsFactors = FALSE)),
+       "with nothing stale, the configured codes and effect sizes must give the same table as reading every folder")
+
+# H3. Configured effect sizes that are not whole numbers, as Snakemake writes them, are read with their value
+inputH3 <- file.path(tmp, "configured_decimals", "AUC_FDR_Power")
+expectedH3 <- rbind(
+  write_result(file.path(inputH3, "effectSize–1.5–lin"), "baseline!healthy.tsv", label("lin"), 1.5, "lin"),
+  write_result(file.path(inputH3, "effectSize–1e-05–lin"), "baseline!healthy.tsv", label("lin"), 1e-05, "lin"),
+  write_result(file.path(inputH3, "effectSize–2.0–lin"), "baseline!healthy.tsv", label("lin"), 2, "lin"))
+expect_read(run_plot(inputH3, file.path(tmp, "outH3"), c("--tests=lin", "--effect_sizes=1.5,1e-05,2.0")), expectedH3,
+            "configured effect sizes that are not whole numbers")
+
+# I. A configured folder that is missing, or holds no .tsv file, stops the run: its rows would be missing from every
+#    output. The message names the input folder, the missing folders (and no other) and the config keys.
+inputI <- file.path(tmp, "missing", "AUC_FDR_Power")
+write_result(file.path(inputI, "effectSize–2–lin"), "baseline!healthy.tsv", label("lin"), 2, "lin")
+write_result(file.path(inputI, "effectSize–5–lin"), "notes.txt", decoy)              # there, but without a .tsv file
+write_result(file.path(inputI, "effectSize–9–lin"), "baseline!healthy.tsv", decoy)   # stale
+r <- run_plot(inputI, file.path(tmp, "outI"), c("--tests=lin,lli", "--effect_sizes=2,5"))
+stopI <- grep("effectSize–2–lli", r$stderr, value = TRUE, fixed = TRUE)
+expect(r$status != 0, "a configured folder that is missing must stop the run")
+expect(length(stopI) == 1 && grepl(inputI, stopI, fixed = TRUE) &&
+         all(vapply(c("effectSize–5–lin", "effectSize–5–lli", "DA_tests", "DA_effectSize"), grepl, TRUE, x = stopI, fixed = TRUE)) &&
+         !grepl("effectSize–2–lin", stopI, fixed = TRUE) && !grepl("effectSize–9–lin", stopI, fixed = TRUE),
+       paste("the stop message should name the input folder, the three missing folders and the config keys, got:", fail_text(r)))
+expect(!file.exists(r$paths[["o"]]), "no table should be written when a configured folder is missing")
+
+# J. A configured effect size that is not a number gives a folder name that does not parse: stop and name it
+inputJ <- file.path(tmp, "bad_value", "AUC_FDR_Power")
+write_result(file.path(inputJ, "effectSize–2–lin"), "baseline!healthy.tsv", label("lin"), 2, "lin")
+write_result(file.path(inputJ, "effectSize–two–lin"), "baseline!healthy.tsv", label("lin"))
+r <- run_plot(inputJ, file.path(tmp, "outJ"), c("--tests=lin", "--effect_sizes=2,two"))
+errJ <- paste(r$stderr, collapse = "\n")
+expect(r$status != 0 && grepl(inputJ, errJ, fixed = TRUE) && grepl("effectSize–two–lin", errJ, fixed = TRUE) &&
+         !grepl("effectSize–2–lin", errJ, fixed = TRUE),
+       paste("a configured effect size that is not a number should stop the run, naming its folder only, got:", fail_text(r)))
+expect(!file.exists(r$paths[["o"]]), "no table should be written when a configured effect size is not a number")
+
+# K. Two spellings of one configured value (DA_effectSize: [2, 2.0]) clash, as in G; the same spelling twice does not
+inputK <- file.path(tmp, "clash_configured", "AUC_FDR_Power")
+expectedK <- write_result(file.path(inputK, "effectSize–2–lin"), "baseline!healthy.tsv", label("lin"), 2, "lin")
+write_result(file.path(inputK, "effectSize–2.0–lin"), "baseline!healthy.tsv", label("lin"), 2, "lin")
+r <- run_plot(inputK, file.path(tmp, "outK"), c("--tests=lin", "--effect_sizes=2,2.0"))
+errK <- paste(r$stderr, collapse = "\n")
+expect(r$status != 0 && grepl("effectSize–2–lin", errK, fixed = TRUE) && grepl("effectSize–2.0–lin", errK, fixed = TRUE),
+       paste("two configured spellings of one effect size should stop the run, naming both folders, got:", fail_text(r)))
+expect(!file.exists(r$paths[["o"]]), "no table should be written when two configured folders clash")
+check_rows(run_plot(inputK, file.path(tmp, "outK2"), c("--tests=lin,lin", "--effect_sizes=2,2")), expectedK,
+           "a code and an effect size configured twice")
+
+# L. The two options go together, and neither may be empty
+r <- run_plot(inputK, file.path(tmp, "outL1"), "--tests=lin")
+expect(r$status != 0 && any(grepl("--effect_sizes", r$stderr, fixed = TRUE)),
+       paste("--tests without --effect_sizes should stop the run, naming the missing option, got:", fail_text(r)))
+r <- run_plot(inputK, file.path(tmp, "outL2"), c("--tests=", "--effect_sizes=2"))
+expect(r$status != 0 && any(grepl("DA_tests", r$stderr, fixed = TRUE)),
+       paste("an empty --tests should stop the run, naming DA_tests, got:", fail_text(r)))
+
+# M. The rules pass the configured codes and effect sizes, spelled as Snakemake spells them in the folder names (2.5,
+#    1e-05 for 0.00001, 4.0): DA_tests to the diff plot and paired_DA_tests to the paired_diff plot, both with
+#    DA_effectSize. Seen in the commands of a dry run.
+smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
+if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
+if (!nzchar(smk)) {
+  message("SKIP test_da_plot.R part M (the rules): snakemake not found; set FALAPHYL_SNAKEMAKE")
+} else {
+  wd <- file.path(tmp, "rules"); dir.create(file.path(wd, "data"), recursive = TRUE)
+  invisible(file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")))
+  invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(wd, "data")))
+  invisible(file.copy(file.path(root, "tests", "data", "test.txt"), file.path(wd, "data", "test.txt")))
+  invisible(file.create(file.path(wd, "data", "test.biom")))   # a dry run needs the inputs only to exist
+  cfg <- file.path(wd, "da.yaml")
+  writeLines(c("DA_tests: [lin, lli]", "paired_DA_tests: [lin]", "DA_effectSize: [2, 2.5, 0.00001, 4.0]"), cfg)
+  cmd <- sprintf("cd %s && %s -s workflow/snakefile -n -p --cores 1 diff paired_diff --configfile %s %s 2>&1", shQuote(wd),
+                 shQuote(smk), shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(cfg))
+  dry <- suppressWarnings(system(cmd, intern = TRUE))
+  expect(is.null(attr(dry, "status")), paste("the dry run of diff and paired_diff failed:", paste(tail(dry, 10), collapse = " | ")))
+  plot_cmd <- function(folder) grep(paste0("DA_plot.R -i data/", folder, "/"), dry, value = TRUE, fixed = TRUE)
+  expect(length(plot_cmd("diff")) == 1 && grepl("--tests=lin,lli --effect_sizes=2,2.5,1e-05,4.0 ", plot_cmd("diff"), fixed = TRUE),
+         paste("the diff plot rule should pass DA_tests and DA_effectSize, got:", paste(plot_cmd("diff"), collapse = " | ")))
+  expect(length(plot_cmd("diffpaired")) == 1 && grepl("--tests=lin --effect_sizes=2,2.5,1e-05,4.0 ", plot_cmd("diffpaired"), fixed = TRUE),
+         paste("the paired_diff plot rule should pass paired_DA_tests and DA_effectSize, got:", paste(plot_cmd("diffpaired"), collapse = " | ")))
+}
 
 unlink(tmp, recursive = TRUE)

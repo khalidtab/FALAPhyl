@@ -60,3 +60,602 @@ keywords:
   - DAtest
   - Snakemake
   - bioinformatics pipeline
+  - PERMANOVA
+  - constrained ordination
+  - linear mixed models
+  - batch effects
+  - decontamination
+  - source tracking
+  - microbial networks
+  - machine learning
+references:
+  - type: article
+    title: "DAtest: a framework for choosing differential abundance or expression method"
+    authors:
+      - family-names: "Russel"
+        given-names: "Jakob"
+      - family-names: "Thorsen"
+        given-names: "Jonathan"
+      - family-names: "Brejnrod"
+        given-names: "Asker D."
+      - family-names: "Bisgaard"
+        given-names: "Hans"
+      - family-names: "Sørensen"
+        given-names: "Søren J."
+      - family-names: "Burmølle"
+        given-names: "Mette"
+    journal: "bioRxiv"
+    year: 2018
+    doi: "10.1101/241802"
+    notes: "Preprint. DAtest: the diff and paired_diff targets, and the DA prefilter table of the qc target (DAtest::preDA)"
+  - type: article
+    title: "Multigroup analysis of compositions of microbiomes with covariate adjustments and repeated measures"
+    authors:
+      - family-names: "Lin"
+        given-names: "Huang"
+      - family-names: "Peddada"
+        given-names: "Shyamal Das"
+    journal: "Nature Methods"
+    year: 2024
+    volume: 21
+    issue: "1"
+    start: 83
+    end: 91
+    doi: "10.1038/s41592-023-02092-7"
+    notes: "ANCOM-BC2 (ANCOMBC::ancombc2): DA_tests method abc2"
+  - type: article
+    title: "LinDA: linear models for differential abundance analysis of microbiome compositional data"
+    authors:
+      - family-names: "Zhou"
+        given-names: "Huijuan"
+      - family-names: "He"
+        given-names: "Kejun"
+      - family-names: "Chen"
+        given-names: "Jun"
+      - family-names: "Zhang"
+        given-names: "Xianyang"
+    journal: "Genome Biology"
+    year: 2022
+    volume: 23
+    issue: "1"
+    doi: "10.1186/s13059-022-02655-5"
+    notes: "LinDA (MicrobiomeStat::linda): DA_tests method lin"
+  - type: article
+    title: "MaAsLin 3: refining and extending generalized multivariable linear models for meta-omic association discovery"
+    authors:
+      - family-names: "Nickols"
+        given-names: "William A."
+      - family-names: "Kuntz"
+        given-names: "Thomas"
+      - family-names: "Shen"
+        given-names: "Jiaxian"
+      - family-names: "Maharjan"
+        given-names: "Sagun"
+      - family-names: "Mallick"
+        given-names: "Himel"
+      - family-names: "Franzosa"
+        given-names: "Eric A."
+      - family-names: "Thompson"
+        given-names: "Kelsey N."
+      - family-names: "Nearing"
+        given-names: "Jacob T."
+      - family-names: "Huttenhower"
+        given-names: "Curtis"
+    journal: "Nature Methods"
+    year: 2026
+    volume: 23
+    issue: "3"
+    start: 554
+    end: 564
+    doi: "10.1038/s41592-025-02923-9"
+    notes: "MaAsLin 3 (maaslin3): DA_tests methods ma3a and ma3p, and the clinical target"
+  - type: article
+    title: "A comprehensive evaluation of microbial differential abundance analysis methods: current status and potential solutions"
+    authors:
+      - family-names: "Yang"
+        given-names: "Lu"
+      - family-names: "Chen"
+        given-names: "Jun"
+    journal: "Microbiome"
+    year: 2022
+    volume: 10
+    issue: "1"
+    doi: "10.1186/s40168-022-01320-0"
+    notes: "ZicoSeq (GUniFrac::ZicoSeq): DA_tests method zic"
+  - type: article
+    title: "Unifying the analysis of high-throughput sequencing datasets: characterizing RNA-seq, 16S rRNA gene sequencing and selective growth experiments by compositional data analysis"
+    authors:
+      - family-names: "Fernandes"
+        given-names: "Andrew D"
+      - family-names: "Reid"
+        given-names: "Jennifer NS"
+      - family-names: "Macklaim"
+        given-names: "Jean M"
+      - family-names: "McMurrough"
+        given-names: "Thomas A"
+      - family-names: "Edgell"
+        given-names: "David R"
+      - family-names: "Gloor"
+        given-names: "Gregory B"
+    journal: "Microbiome"
+    year: 2014
+    volume: 2
+    issue: "1"
+    doi: "10.1186/2049-2618-2-15"
+    notes: "ALDEx2: DA_tests methods adx and adxs"
+  - type: article
+    title: "Incorporating scale uncertainty in microbiome and gene expression analysis as an extension of normalization"
+    authors:
+      - family-names: "Nixon"
+        given-names: "Michelle Pistner"
+      - family-names: "Gloor"
+        given-names: "Gregory B."
+      - family-names: "Silverman"
+        given-names: "Justin D."
+    journal: "Genome Biology"
+    year: 2025
+    volume: 26
+    issue: "1"
+    doi: "10.1186/s13059-025-03609-3"
+    notes: "ALDEx2 scale models: DA_tests method adxs"
+  - type: article
+    title: "Differential expression of single-cell RNA-seq data using Tweedie models"
+    authors:
+      - family-names: "Mallick"
+        given-names: "Himel"
+      - family-names: "Chatterjee"
+        given-names: "Suvo"
+      - family-names: "Chowdhury"
+        given-names: "Shrabanti"
+      - family-names: "Chatterjee"
+        given-names: "Saptarshi"
+      - family-names: "Rahnavard"
+        given-names: "Ali"
+      - family-names: "Hicks"
+        given-names: "Stephanie C."
+    journal: "Statistics in Medicine"
+    year: 2022
+    volume: 41
+    issue: "18"
+    start: 3492
+    end: 3510
+    doi: "10.1002/sim.9430"
+    notes: "Tweedieverse: DA_tests methods CPLM, ZICP, ZSCP and ZACP"
+  - type: software
+    title: "vegan: Community Ecology Package"
+    authors:
+      - family-names: "Oksanen"
+        given-names: "Jari"
+      - family-names: "Simpson"
+        given-names: "Gavin L."
+      - family-names: "Blanchet"
+        given-names: "F. Guillaume"
+      - family-names: "Kindt"
+        given-names: "Roeland"
+      - family-names: "Legendre"
+        given-names: "Pierre"
+      - family-names: "Minchin"
+        given-names: "Peter R."
+      - family-names: "O'Hara"
+        given-names: "R.B."
+      - family-names: "Solymos"
+        given-names: "Peter"
+      - family-names: "Stevens"
+        given-names: "M. Henry H."
+      - family-names: "Szoecs"
+        given-names: "Eduard"
+      - family-names: "Wagner"
+        given-names: "Helene"
+      - family-names: "Bedward"
+        given-names: "Michael"
+      - family-names: "Bolker"
+        given-names: "Ben"
+      - family-names: "Borcard"
+        given-names: "Daniel"
+      - family-names: "Carvalho"
+        given-names: "Gustavo"
+      - family-names: "De Caceres"
+        given-names: "Miquel"
+      - family-names: "Durand"
+        given-names: "Sebastien"
+      - family-names: "Evangelista"
+        given-names: "Heloisa Beatriz Antoniazi"
+      - family-names: "Hannigan"
+        given-names: "Geoffrey"
+      - family-names: "Hill"
+        given-names: "Mark O."
+      - family-names: "Lahti"
+        given-names: "Leo"
+      - family-names: "Martino"
+        given-names: "Cameron"
+      - family-names: "Ouellette"
+        given-names: "Marie-Helene"
+      - family-names: "Ribeiro Cunha"
+        given-names: "Eduardo"
+      - family-names: "Smith"
+        given-names: "Tyler"
+      - family-names: "Stier"
+        given-names: "Adrian"
+      - family-names: "Ter Braak"
+        given-names: "Cajo J.F."
+      - family-names: "Weedon"
+        given-names: "James"
+    year: 2001
+    publisher:
+      name: "The R Foundation"
+    url: "https://CRAN.R-project.org/package=vegan"
+    doi: "10.32614/CRAN.package.vegan"
+    notes: "vegan: adonis2 (beta_models, batch), dbrda, rda and cca (constrained_ordination), rarefy (qc)"
+  - type: software
+    title: "permute: Functions for Generating Restricted Permutations of Data"
+    authors:
+      - family-names: "Simpson"
+        given-names: "Gavin L."
+    year: 2011
+    publisher:
+      name: "The R Foundation"
+    url: "https://CRAN.R-project.org/package=permute"
+    doi: "10.32614/CRAN.package.permute"
+    notes: "permute: permutations restricted within blocks (beta_models and constrained_ordination, key blocks)"
+  - type: article
+    title: "A phylogenetic transform enhances analysis of compositional microbiota data"
+    authors:
+      - family-names: "Silverman"
+        given-names: "Justin D"
+      - family-names: "Washburne"
+        given-names: "Alex D"
+      - family-names: "Mukherjee"
+        given-names: "Sayan"
+      - family-names: "David"
+        given-names: "Lawrence A"
+    journal: "eLife"
+    year: 2017
+    volume: 6
+    doi: "10.7554/eLife.21887"
+    notes: "PhILR: the PhILR distance and the PhILR coordinates used by rda in constrained_ordination"
+  - type: article
+    title: "ape 5.0: an environment for modern phylogenetics and evolutionary analyses in R"
+    authors:
+      - family-names: "Paradis"
+        given-names: "Emmanuel"
+      - family-names: "Schliep"
+        given-names: "Klaus"
+    journal: "Bioinformatics"
+    year: 2019
+    volume: 35
+    issue: "3"
+    start: 526
+    end: 528
+    doi: "10.1093/bioinformatics/bty633"
+    notes: "ape (rtree): the random tree of the PhILR transform"
+  - type: article
+    title: "phyloseq: An R Package for Reproducible Interactive Analysis and Graphics of Microbiome Census Data"
+    authors:
+      - family-names: "McMurdie"
+        given-names: "Paul J."
+      - family-names: "Holmes"
+        given-names: "Susan"
+    journal: "PLoS ONE"
+    year: 2013
+    volume: 8
+    issue: "4"
+    doi: "10.1371/journal.pone.0061217"
+    notes: "phyloseq: the input objects of the PhILR transform"
+  - type: article
+    title: "Fitting Linear Mixed-Effects Models Using lme4"
+    authors:
+      - family-names: "Bates"
+        given-names: "Douglas"
+      - family-names: "Mächler"
+        given-names: "Martin"
+      - family-names: "Bolker"
+        given-names: "Ben"
+      - family-names: "Walker"
+        given-names: "Steve"
+    journal: "Journal of Statistical Software"
+    year: 2015
+    volume: 67
+    issue: "1"
+    doi: "10.18637/jss.v067.i01"
+    notes: "lme4: linear mixed models of the alpha_lmm target (fitted through lmerTest)"
+  - type: article
+    title: "lmerTest Package: Tests in Linear Mixed Effects Models"
+    authors:
+      - family-names: "Kuznetsova"
+        given-names: "Alexandra"
+      - family-names: "Brockhoff"
+        given-names: "Per B."
+      - family-names: "Christensen"
+        given-names: "Rune H. B."
+    journal: "Journal of Statistical Software"
+    year: 2017
+    volume: 82
+    issue: "13"
+    doi: "10.18637/jss.v082.i13"
+    notes: "lmerTest: linear mixed models with Satterthwaite degrees of freedom, alpha_lmm target"
+  - type: software
+    title: "emmeans: Estimated Marginal Means, aka Least-Squares Means"
+    authors:
+      - family-names: "Lenth"
+        given-names: "Russell V."
+      - family-names: "Piaskowski"
+        given-names: "Julia"
+    year: 2017
+    publisher:
+      name: "The R Foundation"
+    url: "https://CRAN.R-project.org/package=emmeans"
+    doi: "10.32614/CRAN.package.emmeans"
+    notes: "emmeans: Tukey-adjusted pairwise contrasts of the alpha_lmm target"
+  - type: article
+    title: "Simple statistical identification and removal of contaminant sequences in marker-gene and metagenomics data"
+    authors:
+      - family-names: "Davis"
+        given-names: "Nicole M."
+      - family-names: "Proctor"
+        given-names: "Diana M."
+      - family-names: "Holmes"
+        given-names: "Susan P."
+      - family-names: "Relman"
+        given-names: "David A."
+      - family-names: "Callahan"
+        given-names: "Benjamin J."
+    journal: "Microbiome"
+    year: 2018
+    volume: 6
+    issue: "1"
+    doi: "10.1186/s40168-018-0605-2"
+    notes: "decontam: the decontam target"
+  - type: article
+    title: "Population structure discovery in meta-analyzed microbial communities and inflammatory bowel disease using MMUPHin"
+    authors:
+      - family-names: "Ma"
+        given-names: "Siyuan"
+      - family-names: "Shungin"
+        given-names: "Dmitry"
+      - family-names: "Mallick"
+        given-names: "Himel"
+      - family-names: "Schirmer"
+        given-names: "Melanie"
+      - family-names: "Nguyen"
+        given-names: "Long H."
+      - family-names: "Kolde"
+        given-names: "Raivo"
+      - family-names: "Franzosa"
+        given-names: "Eric"
+      - family-names: "Vlamakis"
+        given-names: "Hera"
+      - family-names: "Xavier"
+        given-names: "Ramnik"
+      - family-names: "Huttenhower"
+        given-names: "Curtis"
+    journal: "Genome Biology"
+    year: 2022
+    volume: 23
+    issue: "1"
+    doi: "10.1186/s13059-022-02753-4"
+    notes: "MMUPHin (adjust_batch): batch correction of the batch target"
+  - type: article
+    title: "Microbiome meta-analysis and cross-disease comparison enabled by the SIAMCAT machine learning toolbox"
+    authors:
+      - family-names: "Wirbel"
+        given-names: "Jakob"
+      - family-names: "Zych"
+        given-names: "Konrad"
+      - family-names: "Essex"
+        given-names: "Morgan"
+      - family-names: "Karcher"
+        given-names: "Nicolai"
+      - family-names: "Kartal"
+        given-names: "Ece"
+      - family-names: "Salazar"
+        given-names: "Guillem"
+      - family-names: "Bork"
+        given-names: "Peer"
+      - family-names: "Sunagawa"
+        given-names: "Shinichi"
+      - family-names: "Zeller"
+        given-names: "Georg"
+    journal: "Genome Biology"
+    year: 2021
+    volume: 22
+    issue: "1"
+    doi: "10.1186/s13059-021-02306-1"
+    notes: "SIAMCAT: the siamcat target"
+  - type: article
+    title: "pROC: an open-source package for R and S+ to analyze and compare ROC curves"
+    authors:
+      - family-names: "Robin"
+        given-names: "Xavier"
+      - family-names: "Turck"
+        given-names: "Natacha"
+      - family-names: "Hainard"
+        given-names: "Alexandre"
+      - family-names: "Tiberti"
+        given-names: "Natalia"
+      - family-names: "Lisacek"
+        given-names: "Frédérique"
+      - family-names: "Sanchez"
+        given-names: "Jean-Charles"
+      - family-names: "Müller"
+        given-names: "Markus"
+    journal: "BMC Bioinformatics"
+    year: 2011
+    volume: 12
+    issue: "1"
+    doi: "10.1186/1471-2105-12-77"
+    notes: "pROC (ci.auc): the AUROC confidence interval of the siamcat target"
+  - type: article
+    title: "FEAST: fast expectation-maximization for microbial source tracking"
+    authors:
+      - family-names: "Shenhav"
+        given-names: "Liat"
+      - family-names: "Thompson"
+        given-names: "Mike"
+      - family-names: "Joseph"
+        given-names: "Tyler A."
+      - family-names: "Briscoe"
+        given-names: "Leah"
+      - family-names: "Furman"
+        given-names: "Ori"
+      - family-names: "Bogumil"
+        given-names: "David"
+      - family-names: "Mizrahi"
+        given-names: "Itzhak"
+      - family-names: "Pe’er"
+        given-names: "Itsik"
+      - family-names: "Halperin"
+        given-names: "Eran"
+    journal: "Nature Methods"
+    year: 2019
+    volume: 16
+    issue: "7"
+    start: 627
+    end: 632
+    doi: "10.1038/s41592-019-0431-x"
+    notes: "FEAST: the source_tracking target (feast: true)"
+  - type: article
+    title: "Bayesian community-wide culture-independent microbial source tracking"
+    authors:
+      - family-names: "Knights"
+        given-names: "Dan"
+      - family-names: "Kuczynski"
+        given-names: "Justin"
+      - family-names: "Charlson"
+        given-names: "Emily S"
+      - family-names: "Zaneveld"
+        given-names: "Jesse"
+      - family-names: "Mozer"
+        given-names: "Michael C"
+      - family-names: "Collman"
+        given-names: "Ronald G"
+      - family-names: "Bushman"
+        given-names: "Frederic D"
+      - family-names: "Knight"
+        given-names: "Rob"
+      - family-names: "Kelley"
+        given-names: "Scott T"
+    journal: "Nature Methods"
+    year: 2011
+    volume: 8
+    issue: "9"
+    start: 761
+    end: 763
+    doi: "10.1038/nmeth.1650"
+    notes: "SourceTracker, run as SourceTracker2 (sourcetracker2 gibbs): the source_tracking target (sourcetracker2: true)"
+  - type: article
+    title: "NetCoMi: network construction and comparison for microbiome data in R"
+    authors:
+      - family-names: "Peschel"
+        given-names: "Stefanie"
+      - family-names: "Müller"
+        given-names: "Christian L"
+      - family-names: "von Mutius"
+        given-names: "Erika"
+      - family-names: "Boulesteix"
+        given-names: "Anne-Laure"
+      - family-names: "Depner"
+        given-names: "Martin"
+    journal: "Briefings in Bioinformatics"
+    year: 2021
+    volume: 22
+    issue: "4"
+    doi: "10.1093/bib/bbaa290"
+    notes: "NetCoMi: the netcomi target"
+  - type: article
+    title: "Sparse and Compositionally Robust Inference of Microbial Ecological Networks"
+    authors:
+      - family-names: "Kurtz"
+        given-names: "Zachary D."
+      - family-names: "Müller"
+        given-names: "Christian L."
+      - family-names: "Miraldi"
+        given-names: "Emily R."
+      - family-names: "Littman"
+        given-names: "Dan R."
+      - family-names: "Blaser"
+        given-names: "Martin J."
+      - family-names: "Bonneau"
+        given-names: "Richard A."
+    journal: "PLOS Computational Biology"
+    year: 2015
+    volume: 11
+    issue: "5"
+    doi: "10.1371/journal.pcbi.1004226"
+    notes: "SPIEC-EASI: netcomi method spieceasi (through NetCoMi)"
+  - type: article
+    title: "Microbial Networks in SPRING - Semi-parametric Rank-Based Correlation and Partial Correlation Estimation for Quantitative Microbiome Data"
+    authors:
+      - family-names: "Yoon"
+        given-names: "Grace"
+      - family-names: "Gaynanova"
+        given-names: "Irina"
+      - family-names: "Müller"
+        given-names: "Christian L."
+    journal: "Frontiers in Genetics"
+    year: 2019
+    volume: 10
+    doi: "10.3389/fgene.2019.00516"
+    notes: "SPRING: netcomi method spring (through NetCoMi)"
+  - type: article
+    title: "Inferring Correlation Networks from Genomic Survey Data"
+    authors:
+      - family-names: "Friedman"
+        given-names: "Jonathan"
+      - family-names: "Alm"
+        given-names: "Eric J."
+    journal: "PLoS Computational Biology"
+    year: 2012
+    volume: 8
+    issue: "9"
+    doi: "10.1371/journal.pcbi.1002687"
+    notes: "SparCC: netcomi method sparcc (through NetCoMi)"
+  - type: article
+    title: "Complex heatmaps reveal patterns and correlations in multidimensional genomic data"
+    authors:
+      - family-names: "Gu"
+        given-names: "Zuguang"
+      - family-names: "Eils"
+        given-names: "Roland"
+      - family-names: "Schlesner"
+        given-names: "Matthias"
+    journal: "Bioinformatics"
+    year: 2016
+    volume: 32
+    issue: "18"
+    start: 2847
+    end: 2849
+    doi: "10.1093/bioinformatics/btw313"
+    notes: "ComplexHeatmap: the heatmap and the UpSet plot of the composition target"
+  - type: article
+    title: "circlize implements and enhances circular visualization in R"
+    authors:
+      - family-names: "Gu"
+        given-names: "Zuguang"
+      - family-names: "Gu"
+        given-names: "Lei"
+      - family-names: "Eils"
+        given-names: "Roland"
+      - family-names: "Schlesner"
+        given-names: "Matthias"
+      - family-names: "Brors"
+        given-names: "Benedikt"
+    journal: "Bioinformatics"
+    year: 2014
+    volume: 30
+    issue: "19"
+    start: 2811
+    end: 2812
+    doi: "10.1093/bioinformatics/btu393"
+    notes: "circlize (colorRamp2): the heatmap colours of the composition target"
+  - type: book
+    title: "ggplot2: Elegant Graphics for Data Analysis"
+    authors:
+      - family-names: "Wickham"
+        given-names: "Hadley"
+    year: 2016
+    publisher:
+      name: "Springer International Publishing"
+    collection-title: "Use R!"
+    isbn: "978-3-319-24277-4"
+    doi: "10.1007/978-3-319-24277-4"
+    notes: "ggplot2: the plots of the new targets"

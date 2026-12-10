@@ -64,13 +64,15 @@ env_prof <- sapply(envs, function(e) {
 })
 subj_eff <- matrix(rnorm(n_subj * n_feat, 0, 0.15), n_subj, n_feat)
 
+mix_weights <- function(n) { g <- rgamma(n, 2); g / sum(g) }  # Dirichlet(2, ..., 2) weights of n sources
+
 compose <- function(m) {  # returns proportions matrix (samples x features)
   n <- nrow(m)
   P <- matrix(0, n, n_feat)
   for (i in seq_len(n)) {
     if (m$SourceSink[i] == "sink") {
       s <- which(m$SourceSink == "source" & m$st_id == m$st_id[i])
-      wts <- as.numeric(gtools_rdirichlet(m$Env[s]))
+      wts <- mix_weights(length(s))
       p <- as.numeric(env_prof[, m$Env[s]] %*% wts)
     } else p <- env_prof[, m$Env[i]]
     p <- p * exp(subj_eff[m$subject[i], ])
@@ -82,12 +84,8 @@ compose <- function(m) {  # returns proportions matrix (samples x features)
   }
   P
 }
-gtools_rdirichlet <- function(x) { g <- rgamma(length(x), 2); g / sum(g) }
-
-add_contam <- function(P, dna, scale_other = 1) {
-  k <- 0.3
-  P <- P * scale_other
-  P[, contam] <- k / dna
+add_contam <- function(P, dna) {  # contaminants 11-12 at a weight of 0.3 / dna_conc, then renormalised
+  P[, contam] <- 0.3 / dna
   P / rowSums(P)
 }
 

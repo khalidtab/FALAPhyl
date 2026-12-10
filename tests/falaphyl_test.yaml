@@ -308,9 +308,9 @@ qc:
 decontam:
      enabled: true
      method: frequency         # prevalence | frequency | combined
-     neg_column: neg_control   # used by prevalence
+     neg_column: neg_control   # used by prevalence and combined; frequency leaves these samples out
      neg_value: "yes"
-     conc_column: dna_conc     # used by frequency
+     conc_column: dna_conc     # used by frequency and combined
      threshold: 0.1
 
 # === Clinical association ===

@@ -283,12 +283,15 @@ run_custom_DA <- function(df, vec, code, paired = NULL) {
 # raw p <= 0.05, FDR and Power at pval.adj <= 0.1, where pval.adj is the BH adjustment DA.zzz applies
 # to every zzz method.
 #
-# kru runs alongside the custom method, as it does for the built-in codes. DAtest turns an error in
-# one run of one test into a NULL result and drops it, but a run with no surviving test at all makes
-# testDA itself abort ("task N failed - non-numeric argument to binary operator"). With kru present,
-# a run where the custom method failed simply has no row for it. The kru rows are then removed, so the
-# output holds only the custom method. Each failure is reported on stderr with the method's own
-# error, since DAtest discards it.
+# kru runs alongside the custom method. testDA() skips its pruneTests() step when "zzz" is among the
+# tests, so kru stays even for a two-level predictor (every pairwise comparison FALAPhyl makes). The
+# built-in codes are not like this: for them DA_effectsize.R and DApair_effectsize.R call
+# testDA(tests = c("kru", code)), and pruneTests() drops kru for a two-level predictor, so they run alone.
+# DAtest turns an error in one run of one test into a NULL result and drops it, but a run with no
+# surviving test at all makes testDA itself abort ("task N failed - non-numeric argument to binary
+# operator"). With kru present, a run where the custom method failed simply has no row for it. The kru
+# rows are then removed, so the output holds only the custom method. Each failure is reported on
+# stderr with the method's own error, since DAtest discards it.
 #
 # cores = 1 is required, so never pass a `cores` argument through. It keeps every call of the method
 # in this R process, where the wrapper's `<<-` updates land: the failure reports, and `labels`, the

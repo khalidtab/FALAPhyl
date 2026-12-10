@@ -244,7 +244,7 @@ run_smk <- function(d, cfg, args) {   # targets before --configfile, which takes
   cf <- file.path(d, "config.yaml"); writeLines(cfg, cf); out <- file.path(d, "snakemake.out")
   status <- system2(smk, c("-s", shQuote(file.path(d, "workflow", "snakefile")), "-d", shQuote(d), "--cores", "1", args,
                            "--configfile", shQuote(cf)), stdout = out, stderr = out,
-                    env = c(paste0("R_LIBS=", shQuote(test_lib)), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
+                    env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
   list(status = status, out = readLines(out, warn = FALSE))
 }
 job_counts <- function(out) {   # the "Job stats" table of a dry run
