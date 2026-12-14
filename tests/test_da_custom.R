@@ -95,7 +95,7 @@ expect(isTRUE(all.equal(as.data.frame(ref_t), s2, check.attributes = FALSE)), "r
 tmp <- tempfile("dacustom"); dir.create(tmp)
 tsv <- file.path(tmp, "A!B.tsv"); txt <- file.path(tmp, "A!B.txt")
 write.table(t(ct), tsv, quote = FALSE, sep = "\t", col.names = NA)
-write.table(map[, -1], txt, quote = FALSE, sep = "\t", row.names = FALSE)
+write.table(map, txt, quote = FALSE, sep = "\t", row.names = FALSE)   # sample IDs first, as pairwise_biom.R writes it
 da_args <- function(test, out, extra = character()) c("-i", shQuote(tsv), "-m", shQuote(txt), "-c", "condition",
   "-s", "0", "-r", "0", "-a", "0", "-t", test, "-o", shQuote(out), extra)
 
@@ -120,6 +120,8 @@ out <- file.path(tmp, "lin_paired.tsv")
 r <- run_script(file.path(scripts, "DApair_test.R"), da_args("lin", out, c("-u", "subject_ID")))
 expect(r$status == 0, paste("DApair_test.R -t lin failed:", paste(tail(r$stderr, 5), collapse = " ")))
 expect(nrow(read.delim(out, check.names = FALSE)) == nrow(ct), "DApair_test.R -t lin output rows")
+expect(paste0("Paired design of A!B (subject column subject_ID): 40 of 40 samples, from the 20 of 20 subjects with samples ",
+              "in both A and B; one sample per subject in each group.") %in% r$stderr, "DApair_test.R -t lin should print the paired design")
 
 # 6d. effect-size table for a custom code has the columns DA_plot.R reads
 out <- file.path(tmp, "lin_es.tsv")
@@ -170,18 +172,156 @@ write_results <- function(output, features) {
 if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   CPLM <- falaphyl_custom_methods$CPLM
 
-  # 8a. a paired fit that errors falls back to unpaired, with a WARNING and a labelled Method
+  # 8. Paired: FALAPhyl fits CPLM, ZICP, ZSCP and ZACP itself with glmmTMB (subject as random effect), because
+  #    Tweedieverse's own paired fit fails; Tweedieverse fits them unpaired, and is the fallback.
+  rel <- apply(ct, 2, function(x) x / sum(x))
+  with_binding <- function(name, value, env, expr) {   # swaps a binding for the time of expr, then puts it back
+    locked <- bindingIsLocked(name, env); old <- get(name, envir = env)
+    if (locked) unlockBinding(name, env)
+    assign(name, value, envir = env)
+    on.exit({ assign(name, old, envir = env); if (locked) lockBinding(name, env) }, add = TRUE)
+    expr
+  }
+  tw_env <- environment(.da_tweedie)                    # where da_custom_methods.R defines .tweedie_paired
+  tw_ns <- asNamespace("Tweedieverse")
   fake_calls <- 0
-  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...) {
+  fake_tw <- function(input_features, input_metadata, output, ...) {
     fake_calls <<- fake_calls + 1
-    if (!is.null(random_effects)) stop("simulated random-effect failure")
     write_results(output, rownames(input_features))
-  }, CPLM(ct, pred, paired = subj))
-  expect(is.null(r$error), paste("fallback should succeed:", r$error))
-  expect(fake_calls == 2, "paired failure should trigger exactly one unpaired refit")
-  expect(all(r$value$Method == "CPLM (unpaired fallback)"), "fallback Method label missing")
-  expect(any(grepl("^WARNING: .*simulated random-effect failure", r$messages)), "fallback WARNING should carry the real error")
-  expect(nrow(r$value) == nrow(ct), "fallback output rows")
+  }
+  paired_fails <- function(reason) function(x, base_model) list(table = NULL, error = reason)
+  fallback_warning <- function(reason) paste0("WARNING: the paired CPLM fit (glmmTMB, subject as random effect) failed (",
+    reason, "); refitting with Tweedieverse without the random effect. Method is labelled 'CPLM (unpaired fallback)'.\n")
+
+  # 8a. a paired fit that fails falls back to one unpaired Tweedieverse fit, with a WARNING and a labelled Method
+  r <- capture_run(with_binding(".tweedie_paired", paired_fails("simulated glmmTMB failure"), tw_env,
+                                with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(rel, pred, paired = subj))))
+  expect(is.null(r$error) && fake_calls == 1, paste("a failed paired fit should be refitted once, unpaired:", r$error))
+  expect(nrow(r$value) == nrow(ct) && all(r$value$Method == "CPLM (unpaired fallback)"), "fallback rows and Method label")
+  expect(fallback_warning("simulated glmmTMB failure") %in% r$messages, "the fallback WARNING should carry the reason")
+  # 8c. an unforeseen error in the paired fit falls back too, with a reason even when its message is empty
+  for (case in list(list(function(x, base_model) stop(), "unexpected error: no error message"),
+                    list(function(x, base_model) stop("boom"), "unexpected error: boom"))) {
+    r <- capture_run(with_binding(".tweedie_paired", case[[1]], tw_env,
+                                  with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(rel, pred, paired = subj))))
+    expect(is.null(r$error) && fallback_warning(case[[2]]) %in% r$messages, paste("unforeseen paired error:", case[[2]]))
+  }
+  # 8d. when the unpaired refit fails as well, the job stops with both reasons
+  r <- capture_run(with_binding(".tweedie_paired", paired_fails("simulated glmmTMB failure"), tw_env,
+                                with_binding("Tweedieverse", function(...) stop("simulated total failure"), tw_ns,
+                                             CPLM(rel, pred, paired = subj))))
+  expect(identical(r$error, paste0("Tweedieverse CPLM failed: simulated total failure (the paired fit had failed first: ",
+                                   "simulated glmmTMB failure)")), paste("both fits failing, got:", r$error))
+  if (requireNamespace("glmmTMB", quietly = TRUE)) {
+    gl_ns <- asNamespace("glmmTMB")
+    small <- rel[1:12, ]
+    orig <- glmmTMB::glmmTMB
+    # The per-feature fits, recorded: glmmTMB::glmmTMB is swapped for a wrapper that fits as usual and keeps, for each
+    # call with a control argument (the per-feature fits; the probe that names the parameters has none), the model and
+    # zero-inflation formulas, the parameter names, their bounds, the fitted Tweedie power, the share of zeros, the BIC
+    # and the Wald p-value of predictorB.
+    fits <- list()
+    recorder <- function(...) {
+      fit <- orig(...)
+      a <- list(...)
+      if (!is.null(a$control)) {
+        cf <- tryCatch(coef(summary(fit))$cond, error = function(e) NULL)
+        fits[[length(fits) + 1]] <<- list(formula = paste(deparse(a[[1]]), collapse = " "), zi = paste(deparse(a$ziformula), collapse = " "),
+          par = names(fit$fit$par), lower = a$control$optArgs$lower, upper = a$control$optArgs$upper,
+          power = 1 + stats::plogis(unname(fit$fit$par[names(fit$fit$par) == "psi"])), zeros = mean(a$data$expr == 0),
+          bic = tryCatch(stats::BIC(fit), error = function(e) NA_real_),
+          p = if (is.null(cf) || !"predictorB" %in% rownames(cf)) NA_real_ else cf["predictorB", "Pr(>|z|)"])
+      }
+      fit
+    }
+    # recorded(expr) runs expr with the recorder; with identity = TRUE, Tweedieverse's median comparison is replaced by
+    # the identity, so the p-values the method returns are the Wald p-values of the fits it kept.
+    identity_mc <- function(x, ...) data.frame(taxon = x$taxon, coef_median = x$effect_size, pval_median = x$pval)
+    recorded <- function(expr, identity = TRUE) {
+      fits <<- list()
+      r <- capture_run(with_binding("glmmTMB", recorder, gl_ns,
+                                    if (identity) with_binding("median_comparison_tweedie", identity_mc, tw_ns, expr) else expr))
+      c(r, list(fits = fits))
+    }
+    # A fit is the paired model: the subject as random effect, Tweedieverse's offset, the given zero-inflation formula,
+    # and the Tweedie power bounded to [1.01, 1.99] (psi = qlogis(power - 1)), with every other parameter free.
+    paired_model <- function(f, zi) {
+      psi <- f$par == "psi"
+      grepl("(1 | paired)", f$formula, fixed = TRUE) && grepl("offset(log(offset))", f$formula, fixed = TRUE) && identical(f$zi, zi) &&
+        sum(psi) == 1 && length(f$lower) == length(f$par) && length(f$upper) == length(f$par) &&
+        isTRUE(all.equal(c(f$lower[psi], f$upper[psi]), stats::qlogis(c(0.01, 0.99)))) &&
+        all(f$lower[!psi] == -Inf) && all(f$upper[!psi] == Inf) && f$power >= 1.01 - 1e-8 && f$power <= 1.99 + 1e-8
+    }
+    # 8e. the real paired fit: every feature, the contract, the planted signal, no fallback, and every feature fitted
+    #     as the paired model without zero inflation
+    r <- recorded(CPLM(rel, pred, paired = subj), identity = FALSE)
+    expect(is.null(r$error) && nrow(r$value) == nrow(ct) && identical(colnames(r$value), cols) && all(r$value$Method == "CPLM") &&
+           !any(grepl("WARNING", r$messages, fixed = TRUE)), paste("paired CPLM:", r$error, paste(r$messages, collapse = " ")))
+    hits <- sum(r$value$pval.adj[match(enriched, r$value$Feature)] < 0.05)
+    expect(hits >= 8, paste("paired CPLM found only", hits, "of 10 enriched features at pval.adj < 0.05"))
+    expect(length(r$fits) == nrow(ct) && all(vapply(r$fits, paired_model, logical(1), zi = "~0")),
+           paste("paired CPLM: every feature must be fitted with (1 | paired), the offset, no zero inflation and the power bounded;",
+                 length(r$fits), "fits recorded"))
+    # 8f. ZICP, ZSCP and ZACP, on features with no zeros, with zeros in 2.5%, 35% and 45% of the samples, and feature 1
+    #     with every third sample set to zero (zero-inflated, so ZACP keeps the zero-inflated fit for it). ZICP fits every
+    #     feature with zero inflation, ZSCP those with over 30% zeros, and ZACP fits both and keeps the one with the
+    #     lower BIC (an NA BIC loses); each returns the Wald p-value of the fit it kept.
+    zi1 <- rel[1, ]; zi1[seq(1, ncol(rel), 3)] <- 0
+    zset <- rbind(rel[c(1:3, 16, 109), ], zi1 = zi1)
+    zeros <- unname(rowMeans(zset == 0))
+    for (code in c("ZICP", "ZSCP", "ZACP")) {
+      r <- recorded(falaphyl_custom_methods[[code]](zset, pred, paired = subj))
+      expect(is.null(r$error) && nrow(r$value) == nrow(zset) && all(r$value$Method == code) && !any(grepl("WARNING", r$messages, fixed = TRUE)),
+             paste("paired", code, ":", r$error, paste(r$messages, collapse = " ")))
+      zi <- vapply(r$fits, `[[`, "", "zi")
+      want <- switch(code, ZICP = rep("~1", nrow(zset)), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
+      expect(identical(zi, want) && all(mapply(paired_model, r$fits, zi)), paste("paired", code, "fits:", paste(zi, collapse = " ")))
+      kept <- seq_along(r$fits)
+      if (code == "ZACP") {
+        kept <- vapply(seq_len(nrow(zset)), function(k) {
+          w <- which.min(c(r$fits[[2 * k - 1]]$bic, r$fits[[2 * k]]$bic))
+          if (length(w) == 1 && w == 2) 2L * k else 2L * k - 1L
+        }, integer(1))
+        expect(identical(zi[kept], c(rep("~0", 5), "~1")), paste("paired ZACP kept:", paste(zi[kept], collapse = " ")))
+      }
+      p_kept <- vapply(r$fits[kept], `[[`, 0, "p")
+      got <- r$value$pval[match(rownames(zset), r$value$Feature)]
+      expect(!anyNA(p_kept) && isTRUE(max(abs(got - p_kept)) < 1e-12),
+             paste("paired", code, "p-values:", paste(signif(got, 4), collapse = " "), "but the kept fits give", paste(signif(p_kept, 4), collapse = " ")))
+    }
+    # 8g. glmmTMB and median-comparison failures fall back, each with its reason in the WARNING
+    reason_of <- function(name, value, env = gl_ns) {
+      r <- capture_run(with_binding(name, value, env, with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(small, pred, paired = subj))))
+      w <- sub("\n$", "", grep("^WARNING: the paired CPLM fit", r$messages, value = TRUE))
+      sub("^WARNING: the paired CPLM fit \\(glmmTMB, subject as random effect\\) failed \\((.*)\\); refitting with Tweedieverse .*$", "\\1", w)
+    }
+    expect(identical(reason_of("glmmTMB", function(...) stop("simulated setup failure")),
+                     "glmmTMB could not set up the model: simulated setup failure"), "glmmTMB setup failure")
+    expect(identical(reason_of("glmmTMB", function(..., control) if (!missing(control)) stop("simulated fit failure") else orig(...)),
+                     "the mixed model failed for every feature"), "every per-feature fit failing")   # the probe has no control
+    expect(identical(glmmTMB::glmmTMB, orig) && bindingIsLocked("glmmTMB", gl_ns), "the swapped glmmTMB must be restored and locked")
+    expect(identical(reason_of("fitTMB", function(obj, doOptim = TRUE, ...) list(par = c(beta = 0))),
+                     paste0("glmmTMB ", utils::packageVersion("glmmTMB"), " has no Tweedie power parameter named 'psi'")), "no psi")
+    expect(identical(reason_of("median_comparison_tweedie", function(...) stop("simulated"), tw_ns),
+                     "Tweedieverse's median comparison failed: simulated"), "median comparison failing")
+    expect(identical(reason_of("median_comparison_tweedie", function(...) data.frame(), tw_ns),
+                     "Tweedieverse's median comparison did not return coef_median and pval_median for each feature in order"),
+           "median comparison output")
+    # 8h. known answer: paired CPLM's p-values for features 72 and 88 (with the identity median comparison) are those of
+    #     a direct glmmTMB fit with the subject as random effect, which differ from those of a fit without it. Both
+    #     fitted Tweedie powers (1.80 and 1.84) are inside the bounds, so the bounded fit finds the same optimum.
+    two <- rel[c(72, 88), ]
+    md <- data.frame(predictor = as.character(pred), paired = subj, offset = colSums(two))  # Tweedieverse's offset
+    wald <- function(f, fml) coef(summary(suppressWarnings(glmmTMB::glmmTMB(fml, data = cbind(expr = two[f, ], md),
+                                                                            family = glmmTMB::tweedie(link = "log")))))$cond["predictorB", "Pr(>|z|)"]
+    direct <- vapply(rownames(two), wald, 0, fml = expr ~ predictor + offset(log(offset)) + (1 | paired))
+    unpaired <- vapply(rownames(two), wald, 0, fml = expr ~ predictor + offset(log(offset)))
+    r <- recorded(CPLM(two, pred, paired = subj))
+    got <- r$value$pval[match(rownames(two), r$value$Feature)]
+    expect(min(abs(direct - unpaired)) > 0.05 && is.null(r$error) && isTRUE(max(abs(got - direct)) < 1e-4),
+           paste("paired CPLM, features 72 and 88: p", paste(signif(got, 6), collapse = " "), "but the direct paired fit gives",
+                 paste(signif(direct, 6), collapse = " "), "and the unpaired fit", paste(signif(unpaired, 6), collapse = " ")))
+  }
 
   # 8b. a failing unpaired fit stops with the real Tweedieverse error
   r <- with_fake_tweedie(function(...) stop("simulated total failure"), CPLM(ct, pred))
@@ -199,25 +339,11 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   expect(grepl("Tweedieverse CPLM failed: Tweedieverse returned no results (every feature failed)", r$error, fixed = TRUE),
          paste("0-row branch, got:", r$error))
 
-  # 9c. (M1) ... so a 0-row paired fit triggers the unpaired fallback
-  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...)
-    write_results(output, if (is.null(random_effects)) rownames(input_features) else character()),
-    CPLM(ct, pred, paired = subj))
-  expect(is.null(r$error), paste("0-row paired fit should fall back, got:", r$error))
-  expect(all(r$value$Method == "CPLM (unpaired fallback)"), "0-row paired fit: fallback label missing")
-  expect(any(grepl("WARNING: .*\\(Tweedieverse returned no results \\(every feature failed\\)\\)", r$messages)),
-         "0-row paired fit: WARNING should give the reason")
 
   # 9d. (M3) a bare stop() gets a reason that says where to look, never a dangling "failed: "
   r <- with_fake_tweedie(function(...) stop(), CPLM(ct, pred))
   expect(grepl("Tweedieverse CPLM failed: no error message (see Tweedieverse log above)", r$error, fixed = TRUE),
          paste("empty error message, got:", r$error))
-  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...) {
-    if (!is.null(random_effects)) stop()
-    write_results(output, rownames(input_features))
-  }, CPLM(ct, pred, paired = subj))
-  expect(any(grepl("failed (no error message (see Tweedieverse log above))", r$messages, fixed = TRUE)),
-         "empty paired error: WARNING should say where to look")
 
   # 9e. (M4, M5) an unreadable all_results.tsv, one without feature/pval columns and one with no rows
   #     are failures that give the reason; an error Tweedieverse also raised is added to each of them.
@@ -239,15 +365,6 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     expect(isTRUE(startsWith(r$error, paste0("Tweedieverse CPLM failed: ", reasons[[w]]))) && endsWith(r$error, also),
            paste0(w, " with an error raised as well: got ", r$error))
   }
-  # ... and a paired fit failing this way falls back, with the whole reason in the WARNING
-  r <- with_fake_tweedie(function(input_features, input_metadata, output, random_effects = NULL, ...) {
-    if (is.null(random_effects)) return(write_results(output, rownames(input_features)))
-    writers$unreadable(output); stop("simulated late error")
-  }, CPLM(ct, pred, paired = subj))
-  expect(is.null(r$error) && all(r$value$Method == "CPLM (unpaired fallback)"),
-         paste("unreadable paired fit should fall back, got:", r$error))
-  expect(any(grepl("failed \\(could not read all_results\\.tsv: .*; it also raised: simulated late error\\); refitting", r$messages)),
-         paste("unreadable paired fit: the WARNING should carry the reason and the error, got:", paste(r$messages, collapse = " ")))
 }
 
 # 10. A custom method that fails in some spike-in runs does not abort the effect-size job: kru runs
@@ -372,5 +489,13 @@ expect(is.null(r$error) && identical(colnames(r$value), spikein_cols) &&
 # the comparison does see a shift: one extra draw per call changes the table
 expect(!isTRUE(all.equal(ref, zzz_table(11, function(...) { runif(1); rnd(...) }), check.attributes = FALSE)),
        "the random fake should be sensitive to a shifted random-number stream")
+
+# 11f. run_custom_testDA passes R (paired_DA_runs) to testDA
+m <- custom_module(pfake = pfake)
+seen$paired <- list()
+set.seed(5); r <- capture_run(m$run_custom_testDA(df_ct, pred, "pfake", effectSize = 4, paired = subj, R = 2))
+expect(is.null(r$error) && nrow(r$value) == 2 && identical(as.integer(r$value$Run), 1:2) && length(seen$paired) == 2 &&
+       all(vapply(seen$paired, function(p) identical(as.character(p), as.character(subj)), logical(1))),
+       paste("run_custom_testDA(R = 2) should give 2 spike-in runs, each with the subject factor:", r$error))
 
 unlink(tmp, recursive = TRUE)

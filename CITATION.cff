@@ -359,6 +359,35 @@ references:
     doi: "10.18637/jss.v067.i01"
     notes: "lme4: linear mixed models of the alpha_lmm target (fitted through lmerTest)"
   - type: article
+    title: "glmmTMB Balances Speed and Flexibility Among Packages for Zero-inflated Generalized Linear Mixed Modeling"
+    authors:
+      - family-names: "Brooks"
+        given-names: "Mollie E."
+      - family-names: "Kristensen"
+        given-names: "Kasper"
+      - family-names: "van Benthem"
+        given-names: "Koen J."
+      - family-names: "Magnusson"
+        given-names: "Arni"
+      - family-names: "Berg"
+        given-names: "Casper W."
+      - family-names: "Nielsen"
+        given-names: "Anders"
+      - family-names: "Skaug"
+        given-names: "Hans J."
+      - family-names: "Mächler"
+        given-names: "Martin"
+      - family-names: "Bolker"
+        given-names: "Benjamin M."
+    journal: "The R Journal"
+    year: 2017
+    volume: 9
+    issue: "2"
+    start: 378
+    end: 400
+    doi: "10.32614/RJ-2017-066"
+    notes: "glmmTMB: the paired CPLM, ZICP, ZSCP and ZACP fits of paired_diff (subject as random effect)"
+  - type: article
     title: "lmerTest Package: Tests in Linear Mixed Effects Models"
     authors:
       - family-names: "Kuznetsova"

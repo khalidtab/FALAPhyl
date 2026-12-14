@@ -1,7 +1,10 @@
 # Differential-abundance methods that FALAPhyl runs inside DAtest (as DAtest "zzz" methods).
 #
 # Sourced by DA_test.R, DA_effectsize.R, DApair_test.R, DApair_effectsize.R, DApaired_test.R
-# and testDA_subject.R. Built-in DAtest codes do not use this file.
+# and testDA_subject.R. Built-in DAtest codes do not use this file. DApair_design.R sources it too, in the
+# checkpoint makeBiomForEffectSizePaired, which runs on R 3.6.3 (the phyloseq_vegan_tidyverse environment):
+# this file must parse there, so no native pipe, backslash lambda or raw string (see da_paired.R's header;
+# tests/test_da_paired.R part 4a checks it).
 #
 # falaphyl_custom_methods: named list of functions with DAtest's FUN signature
 #   function(count_table, predictor, paired = NULL, covars = NULL)
@@ -10,7 +13,7 @@
 # test get pval = 1 and pval.adj = 1.
 #
 # run_custom_DA(df, vec, code, paired)              -> the per-feature table for one method
-# run_custom_testDA(df, vec, code, effectSize, paired) -> AUC/FPR/FDR/Power per spike-in run
+# run_custom_testDA(df, vec, code, effectSize, paired, R) -> AUC/FPR/FDR/Power per spike-in run (R runs, default 20)
 #
 # Method packages are loaded only when their method runs, so built-in-only runs do not need them.
 
@@ -177,20 +180,104 @@ check_da_method <- function(code) {
 }
 
 # ---- CPLM / ZICP / ZSCP / ZACP: Tweedieverse models (input is relative abundance) ---------------
+# Paired fit (subject as random intercept), done here because Tweedieverse 5b45cd7 cannot do it: its
+# fit.CPLM/ZICP/ZSCP/ZACP rebuild the mixed-model formula from all.vars() (fit_CPLM.R:54-56), which turns
+# the offset(log(offset)) term into a plain covariate called "offset", and the results step then stops
+# at `if (x == y)` (fit_CPLM.R:227). This fits the model Tweedieverse means to fit, per feature:
+#   glmmTMB(expr ~ predictor + offset(log(offset)) + (1 | paired), family = tweedie(link = "log"))
+# with zero inflation ~0 (CPLM), ~1 (ZICP), ~1 only above 30% zeros (ZSCP), or the lower-BIC fit of the
+# two (ZACP). Then a Wald test per predictor level, BH, and Tweedieverse's median comparison, with
+# Tweedieverse 5b45cd7's defaults. The Tweedie power is held in [1.01, 1.99], the range cpglm uses in
+# the unpaired fit. Never raises: a failure returns list(table = NULL, error = <reason>).
+.tweedie_bound_p <- c(1.01, 1.99)
+.tweedie_paired <- function(x, base_model) {
+  fail <- function(reason) list(table = NULL, error = reason)
+  if (!requireNamespace("glmmTMB", quietly = TRUE)) return(fail("glmmTMB is not installed"))
+  if (utils::packageVersion("glmmTMB") < "1.1.5") {
+    return(fail("glmmTMB >= 1.1.5 is needed (it names the Tweedie power 'psi')"))
+  }
+  if (!is.function(get0("median_comparison_tweedie", envir = asNamespace("Tweedieverse"), inherits = FALSE))) {
+    return(fail(paste0("Tweedieverse ", utils::packageVersion("Tweedieverse"), " has no median_comparison_tweedie()")))
+  }
+  feats <- t(x$counts)                                            # samples x features
+  feats <- feats[, colSums(feats > 0) > 0, drop = FALSE]          # Tweedieverse's filters at the thresholds
+  feats <- feats[, apply(feats, 2, stats::sd) > 0, drop = FALSE]  # FALAPhyl passes (abd, prev, var = 0)
+  if (ncol(feats) == 0) return(fail("no feature varies across samples"))
+  md <- data.frame(predictor = as.character(x$meta$predictor), paired = x$meta$paired,
+                   offset = rowSums(feats))                       # Tweedieverse's default offset
+  fml <- expr ~ predictor + offset(log(offset)) + (1 | paired)
+  probe <- tryCatch(glmmTMB::fitTMB(glmmTMB::glmmTMB(fml, data = cbind(expr = feats[, 1], md),
+                                                     family = glmmTMB::tweedie(link = "log"), doFit = FALSE),
+                                    doOptim = FALSE), error = function(e) e)
+  if (inherits(probe, "error")) return(fail(paste("glmmTMB could not set up the model:", conditionMessage(probe))))
+  if (sum(names(probe$par) == "psi") != 1) {
+    return(fail(paste0("glmmTMB ", utils::packageVersion("glmmTMB"), " has no Tweedie power parameter named 'psi'")))
+  }
+  fit_one <- function(dat, zi) {
+    tryCatch({
+      fam <- glmmTMB::tweedie(link = "log")
+      obj <- glmmTMB::fitTMB(glmmTMB::glmmTMB(fml, data = dat, family = fam, ziformula = zi, doFit = FALSE),
+                             doOptim = FALSE)
+      is_psi <- names(obj$par) == "psi"                           # power = 1 + plogis(psi)
+      ctrl <- glmmTMB::glmmTMBControl(optArgs = list(
+        lower = ifelse(is_psi, stats::qlogis(.tweedie_bound_p[1] - 1), -Inf),
+        upper = ifelse(is_psi, stats::qlogis(.tweedie_bound_p[2] - 1), Inf)))
+      suppressWarnings(glmmTMB::glmmTMB(fml, data = dat, family = fam, ziformula = zi, control = ctrl))
+    }, error = function(e) NULL)
+  }
+  rows <- lapply(colnames(feats), function(j) {
+    dat <- cbind(expr = feats[, j], md)
+    fit <- switch(base_model,
+      CPLM = fit_one(dat, ~0),
+      ZICP = fit_one(dat, ~1),
+      ZSCP = fit_one(dat, if (mean(dat$expr == 0) <= 0.3) ~0 else ~1),
+      ZACP = {
+        a <- fit_one(dat, ~0); b <- fit_one(dat, ~1)
+        # as Tweedieverse: a failed fit loses, else which.min(BIC), so an NA BIC loses too
+        w <- if (is.null(a) || is.null(b)) integer(0) else which.min(c(stats::BIC(a), stats::BIC(b)))
+        if (is.null(a) || (length(w) == 1 && w == 2)) b else a
+      })
+    if (is.null(fit)) return(NULL)
+    cf <- tryCatch(suppressWarnings(coef(summary(fit))$cond), error = function(e) NULL)
+    if (is.null(cf)) return(NULL)
+    cf <- cf[startsWith(rownames(cf), "predictor"), , drop = FALSE]
+    data.frame(feature = j, metadata = "predictor", value = sub("^predictor", "", rownames(cf)),
+               coef = cf[, 1], stderr = cf[, 2], pval = cf[, 4], stringsAsFactors = FALSE)
+  })
+  tab <- do.call(rbind, rows)
+  if (is.null(tab)) return(fail("the mixed model failed for every feature"))
+  tab$qval <- stats::p.adjust(tab$pval, method = "BH")
+  tab <- tab[!is.na(tab$qval), , drop = FALSE]
+  if (nrow(tab) == 0) return(fail("no feature gave a p-value"))
+  tab <- tab[order(tab$qval), , drop = FALSE]
+  mc <- tryCatch(Tweedieverse::median_comparison_tweedie(
+    data.frame(taxon = tab$feature, metadata = tab$metadata, effect_size = tab$coef, stderr = tab$stderr,
+               pval = tab$pval, qval = tab$qval),
+    p_cutoff = 0.95, subtract_median = FALSE, n_sims = 10000, median_threshold = 0), error = function(e) e)
+  if (inherits(mc, "error")) return(fail(paste("Tweedieverse's median comparison failed:", conditionMessage(mc))))
+  if (!is.data.frame(mc) || nrow(mc) != nrow(tab) || !all(c("coef_median", "pval_median") %in% names(mc)) ||
+      !identical(as.character(mc$taxon), as.character(tab$feature))) {
+    return(fail("Tweedieverse's median comparison did not return coef_median and pval_median for each feature in order"))
+  }
+  tab$coef <- mc$coef_median
+  tab$pval <- mc$pval_median
+  tab$qval <- stats::p.adjust(tab$pval, method = "BH")
+  list(table = tab[order(tab$qval), , drop = FALSE], error = NULL)
+}
+
 .da_tweedie <- function(base_model) {
   function(count_table, predictor, paired = NULL, covars = NULL) {
     x <- .da_prep(count_table, predictor, paired)
     predictor_df <- data.frame(metadata = as.character(x$meta$predictor), row.names = rownames(x$meta))
     # One Tweedieverse run in a fresh temp folder. Returns list(table, error): table is NULL when the
     # run failed, and error is then a non-empty reason.
-    run_once <- function(metadata, random_effects = NULL) {
+    run_once <- function(metadata) {
       output_dir <- tempfile(paste0("tweedieverse_", base_model, "_"))
       dir.create(output_dir, recursive = TRUE)
       on.exit(unlink(output_dir, recursive = TRUE), add = TRUE)
       args <- list(input_features = as.data.frame(x$counts), input_metadata = metadata,
                    output = output_dir, base_model = base_model,
                    abd_threshold = 0, prev_threshold = 0.0, var_threshold = 0, entropy_threshold = 0)
-      if (!is.null(random_effects)) args$random_effects <- random_effects
       err <- NULL
       tryCatch(do.call(Tweedieverse::Tweedieverse, args),
                error = function(e) err <<- conditionMessage(e))
@@ -210,21 +297,22 @@ check_da_method <- function(code) {
       list(table = tab, error = err)
     }
     label <- base_model
-    print(paste("Running Tweedieverse", base_model))
     paired_error <- NULL
     if (x$paired) {
-      paired_df <- predictor_df
-      paired_df$paired <- as.character(x$meta$paired)
-      run <- run_once(paired_df, "paired")
+      print(paste("Running", base_model, "with the subject as random effect (glmmTMB)"))
+      run <- tryCatch(.tweedie_paired(x, base_model),   # an unforeseen error falls back too, with its reason
+                      error = function(e) list(table = NULL, error = paste0("unexpected error: ",
+                        if (nzchar(trimws(conditionMessage(e)))) conditionMessage(e) else "no error message")))
       if (is.null(run$table)) {
         paired_error <- run$error
-        message("WARNING: Tweedieverse ", base_model, " with the subject as random effect failed (",
-                paired_error, "); refitting without the random effect. Method is labelled '",
+        message("WARNING: the paired ", base_model, " fit (glmmTMB, subject as random effect) failed (",
+                paired_error, "); refitting with Tweedieverse without the random effect. Method is labelled '",
                 base_model, " (unpaired fallback)'.")
         label <- paste0(base_model, " (unpaired fallback)")
         run <- run_once(predictor_df)
       }
     } else {
+      print(paste("Running Tweedieverse", base_model))
       run <- run_once(predictor_df)
     }
     if (is.null(run$table)) {
@@ -298,7 +386,7 @@ run_custom_DA <- function(df, vec, code, paired = NULL) {
 # method's own Method labels, which decide the rows that are kept. Under a parallel backend those
 # updates would happen in the workers: failures would go unreported, `labels` would stay empty, and
 # every row would be dropped (the job would then stop with "failed in all 0 spike-in runs").
-run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL) {
+run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL, R = 20) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
   fun <- falaphyl_custom_methods[[code]]
@@ -325,7 +413,7 @@ run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL) {
   }
   res <- DAtest::testDA(data = .custom_input(df, code), predictor = vec, paired = paired,
                         tests = c("kru", "zzz"), args = list(zzz = list(FUN = logged)),
-                        relative = !(code %in% .tweedie_codes), cores = 1, effectSize = effectSize)
+                        relative = !(code %in% .tweedie_codes), cores = 1, effectSize = effectSize, R = R)
   # The method's rows are told apart from kru's by their Method label alone
   if (.kru_label %in% labels) {
     stop(code, " labels its results '", .kru_label, "', which is DAtest's own label for kru (run alongside it), ",

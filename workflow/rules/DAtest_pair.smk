@@ -1,9 +1,26 @@
-rule testDApair with:
+# paired_diff. PAIRED_SUBJECT (config key subjectID) is set in make_tsv.smk, which the snakefile includes first.
+# paired_DA_runs: spike-in runs per method, effect size and comparison (DAtest's R) for paired_diff; 20 when absent.
+def _paired_da_runs(value):
+    given = value
+    if value is None or value == []:
+        return 20
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
+    if isinstance(value, str) and value.strip().isdigit():  # --config paired_DA_runs=5 arrives as text in some versions
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise WorkflowError("Config key paired_DA_runs must be one whole number of at least 1, for example "
+                            "paired_DA_runs: [20] (DAtest's default); it is %r." % (given,))
+    return value
+
+PAIRED_DA_RUNS = _paired_da_runs(config.get("paired_DA_runs"))
+
+rule testDApair:
    conda:
       "../../workflow/envs/DAtest.yaml"
-   input:  # Input is from makeBiomForDAtest
-      tsv="data/tmp/diff/DAtest–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.tsv",
-      map="data/tmp/diff/DAtest–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt"
+   input:  # Input from makeBiomForEffectSizePaired, as for EffSizePowerTestPaired
+      tsv="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.tsv",
+      map="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt"
    output:
       testfile=report("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/diffPaired–{pairwiseCats}–{theTest}.tsv",
       caption="../report/DAtest_subject_test.rst",
@@ -12,18 +29,21 @@ rule testDApair with:
               "Description": "{theTest} – Differential abundance for paired samples",
               "Data type": "Text file"})
    params:
-      subject=config["subjectID"][0]
+      subjectID=PAIRED_SUBJECT
    log: 
       "data/logs/testDAPair–{sample}–{group}–{pairwiseCats}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Differential abundance Paired: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subject} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subjectID} > {log} 2>&1
       '''
 
 
 def ids_testDApair(wildcards):
-    biom_pairwise_checkpoint_output = checkpoints.makeBiomForDAtest.get(**wildcards).output[0]    
+    # The comparisons that makeBiomForEffectSizePaired kept (it leaves out the ones it does not analyse, see
+    # paired_design.txt). testDApair reads that checkpoint's copy of them, not makeBiomForDAtest's: Snakemake deletes
+    # those as temporary once diff's jobs have read them, so a later paired run would not find them.
+    biom_pairwise_checkpoint_output = checkpoints.makeBiomForEffectSizePaired.get(sample=wildcards.sample, group=wildcards.group, minabund=wildcards.minabund, minread=wildcards.minread, minsample=wildcards.minsample).output[0]
     file_names = expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/diffPaired–{pairwiseCats}–{theTest}.tsv", sample=wildcards.sample, group=wildcards.group, theTest=wildcards.theTest, minabund=wildcards.minabund, minread=wildcards.minread, minsample=wildcards.minsample, pairwiseCats = glob_wildcards(os.path.join(biom_pairwise_checkpoint_output, "{pairwiseCats}.tsv")).pairwiseCats)
     return file_names
 
@@ -43,13 +63,14 @@ rule EffSizePowerTestPaired:
    output:
       thefile="data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/AUC_FDR_Power/effectSize–{effectSize}–{theTest}/{pairwiseCats}.tsv"
    params:
-      subjectID=config["subjectID"][0]
+      subjectID=PAIRED_SUBJECT,
+      runs=PAIRED_DA_RUNS
    log:
       "data/logs/EffectSizePair–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–effectSize–{effectSize}–{theTest}–{pairwiseCats}.log"
    message: "Effect size power testing for {wildcards.sample} – {wildcards.pairwiseCats} – test {wildcards.theTest} – Effect size {wildcards.effectSize}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -u {params.subjectID} -p data/tmp/ -o {output} > {log} 2>&1 
+      Rscript --vanilla workflow/scripts/DApair_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -u {params.subjectID} -p data/tmp/ --runs {params.runs} -o {output} > {log} 2>&1 
       '''
 
 
@@ -129,3 +150,8 @@ rule paired_diff:
       expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/nonparam_test_for_scores.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"],effectSize=config["DA_effectSize"]),
       expand("data/tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"])
 
+
+
+rule paired_diff_design: # paired_design.txt of every sample, group and filter: the samples paired_diff uses and the methods that will stop, without the DA jobs
+   input:
+      expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/paired_design.txt", sample=config["mysample"],group=config["group"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"])

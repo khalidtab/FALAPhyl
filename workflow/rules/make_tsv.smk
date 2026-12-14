@@ -78,19 +78,39 @@ checkpoint makeBiomForEffectSize: # EffectSize
       unset IFS
       '''
 
+# paired_diff's subject column (config key subjectID) as one shell word for the paired rules here and in DAtest_pair.smk:
+# a one-item list or a plain value; '' when it is empty or absent, so that the workflow still parses and the paired
+# design check (DApair_design.R) stops paired_diff with the reason.
+import shlex
+def _paired_subject(value):
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return shlex.quote("" if value is None else str(value))
+
+PAIRED_SUBJECT = _paired_subject(config.get("subjectID"))
+
 checkpoint makeBiomForEffectSizePaired: # EffectSize
    conda:
       "../../workflow/envs/phyloseq_vegan_tidyverse.yaml"
    input:
       "data/tsv/{sample}.tsv"
    output:
-      temporary(directory(expand("data/tmp/diffPaired/EffectSize–{{sample}}–{{group}}–minAbd{{minabund}}minR{{minread}}minS{{minsample}}–{theTest}/",theTest=config["paired_DA_tests"])))
-   params: theTest=config['paired_DA_tests']
+      dirs=temporary(directory(expand("data/tmp/diffPaired/EffectSize–{{sample}}–{{group}}–minAbd{{minabund}}minR{{minread}}minS{{minsample}}–{theTest}/",theTest=config["paired_DA_tests"]))),
+      design="data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/paired_design.txt"
+   params:
+      theTest=config['paired_DA_tests'],
+      tests=",".join(expand("{theTest}", theTest=config["paired_DA_tests"])),
+      subjectID=PAIRED_SUBJECT
+   log:
+      "data/logs/pairedDesign–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Filtering biom files of {wildcards.sample} as pairwise comparisons of the variables of {wildcards.group}, and creating temporary files for each test to avoid any file access clashes"
    shell:
       '''
-      mkdir -p {output} data/tmp/diffPairedtmp/{wildcards.sample}–{wildcards.group}–minAbd{wildcards.minabund}minR{wildcards.minread}minS{wildcards.minsample}
+      mkdir -p {output.dirs} data/tmp/diffPairedtmp/{wildcards.sample}–{wildcards.group}–minAbd{wildcards.minabund}minR{wildcards.minread}minS{wildcards.minsample}
       Rscript --vanilla workflow/scripts/pairwise_biom.R -i {input} -m data/{wildcards.sample}.txt -g {wildcards.group} -o data/tmp/diffPairedtmp/{wildcards.sample}–{wildcards.group}–minAbd{wildcards.minabund}minR{wildcards.minread}minS{wildcards.minsample}
+      # Paired design: writes paired_design.txt (also shown here and in the log), removes the comparisons it does not
+      # analyse (see that file), and stops when the subject column is unusable or no comparison is left
+      Rscript --vanilla workflow/scripts/DApair_design.R -d data/tmp/diffPairedtmp/{wildcards.sample}–{wildcards.group}–minAbd{wildcards.minabund}minR{wildcards.minread}minS{wildcards.minsample} -c {wildcards.group} -u {params.subjectID} --tests={params.tests:q} -o {output.design} 2>&1 | tee {log}
       IFS=$"\n"  # Newline-separated list, in case test names contain spaces
       
       items=({params.theTest})

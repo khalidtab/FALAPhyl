@@ -11,3 +11,5 @@ Details of the methods can be found in the official DAtest page (https://github.
 - poi: GLM - Poisson
 - vli: LIMMA voom. Gaussian. Data normalized with Total sum scaling, and transformed with Voom
 - zig: MetagenomeSeq ZIG. Zero-inflated Gaussian. Data normalized with CSS and transformed with Log	
+
+In paired_diff, the spike-in shuffles the group labels within subjects (subjectID), and each method tests the real data with the subject taken into account in the way the method allows: a paired test, a random effect, a block, a fixed term or a permutation stratum. paired_design.txt lists the samples each comparison uses.

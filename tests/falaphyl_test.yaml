@@ -55,6 +55,10 @@ alpha:
 #     - Fisher
 
 # If you want to look at patient level analysis, such as in case you have repeated measures, there should be a column in the mapping file that has this information.
+# paired_diff pairs the samples by this column: give the column that names the
+# subject sampled in each group (usually the patient). Samples with no value
+# there are left out of paired_diff. If you have no repeated measures you can
+# leave it empty; paired_diff then stops and says so.
 subjectID: 
      - subject_ID
 
@@ -104,12 +108,14 @@ betapart_permutations: # How many permutations to create?
 #
 # --- T-tests & Wilcoxon ---
 #   ttt  = Welch's t-test                                     [stats]
-#   ttc  = t-test, equal variance                              [stats]
+#   ttc  = t-test on CLR-transformed data                      [stats]
 #   ltt  = t-test on log-transformed data                      [stats]
 #   ltt2 = t-test on log-transformed data (pseudocount 0.001)  [stats]
 #   ttr  = t-test with rank normalization                      [stats]
 #   tta  = t-test on ALR-transformed data                      [stats]
 #   wil  = Wilcoxon rank-sum test                              [stats]
+#   In paired_DA_tests, ttt, ltt, ltt2, ttr, tta and ttc are paired t-tests and
+#   wil is the Wilcoxon signed-rank test (DAtest's paired versions).
 #
 # --- LIMMA variants ---
 #   lia  = LIMMA on ALR-transformed data                       [limma]
@@ -160,10 +166,11 @@ betapart_permutations: # How many permutations to create?
 #   zic  = ZicoSeq, permutation-based                          [GUniFrac]
 #   adxs = ALDEx2 with a scale model (gamma = 0.5)             [ALDEx2]
 # abc2 and the methods above also accept paired_DA_tests (subject as random
-# effect, permutation stratum or paired t-test). abc (ANCOM-BC 1) was removed.
-# In the Method column, "(unpaired fallback)" after a Tweedieverse code (e.g.
-# "CPLM (unpaired fallback)") means the paired random-effect fit failed and that
-# test ran unpaired; the job log has a WARNING line with the reason.
+# effect, permutation stratum or paired t-test), and so do CPLM, ZICP, ZSCP and
+# ZACP (subject as random effect, fitted by FALAPhyl with glmmTMB). abc
+# (ANCOM-BC 1) was removed. In the Method column, "(unpaired fallback)" after a
+# Tweedieverse code (e.g. "CPLM (unpaired fallback)") means its paired fit failed
+# and that test ran unpaired; the job log has a WARNING line with the reason.
 # DAtest scores every method from its spike-in runs: AUC on raw p-values, FPR
 # as the share of non-spiked features with raw p <= 0.05, and FDR and Power at
 # adjusted p <= 0.1. Built-in methods use their own adjustment (BH for most of
@@ -216,6 +223,21 @@ DA_tests:
      - CPLM
 
 
+# paired_diff ranks these methods with the group labels shuffled within each
+# subject (subjectID), and tests the real data with the subject pairing. Each
+# comparison uses only the subjects with samples in both of its groups; one with
+# fewer than 2 such subjects is not analysed. A subject's samples in one group
+# (for example several sites at one visit) are summed into one sample. The
+# design of each comparison, and the methods that cannot run on it (with why),
+# are written to data/diffpaired/<sample>–<group>–.../paired_design.txt before
+# the DA jobs ("snakemake paired_diff_design" writes only that). Not every
+# method fits every design:
+#   - lli, lli2, vli, neb, poi, zig, lia and lic need at least 5 such subjects;
+#   - adx, bay, ere, ere2, msf, qpo, znb and zpo have no paired version (keep
+#     them in DA_tests), and the multi-group, correlation and mva codes cannot
+#     be used here.
+# Paired fits take longer than unpaired ones (neb about 100x, lin about 20x,
+# poi about 8x): see paired_DA_runs below.
 paired_DA_tests:
      - ds2
      - ds2x
@@ -243,7 +265,8 @@ paired_DA_tests:
 # Spike-in effect sizes for DA method evaluation.
 # For each effect size, DAtest multiplies counts of k randomly selected
 # features by this factor in one group, then checks if the method detects
-# them. Each effect size is repeated 20 times per run.
+# them. Each effect size is repeated 20 times for diff, and paired_DA_runs
+# times for paired_diff.
 # Larger values = easier to detect; a good method should work even at
 # small effect sizes (e.g., 2x). Each method x effectSize combination
 # runs as a separate Snakemake job for parallelism.
@@ -253,6 +276,16 @@ DA_effectSize:
      - 8
      - 16
      - 32
+
+# Spike-in runs per method, effect size and comparison for paired_diff
+# (DAtest's R; 20, DAtest's default, when absent). Fewer runs are faster but make
+# the ranking noisier, and a different number redraws every run (5 runs are not
+# the first 5 of 20): use fewer (for example 5) for a first look or for slow
+# methods, and 20 for results you report. Changing it reruns the paired spike-in
+# jobs. diff always uses 20.
+# 2 here keeps the test runs short.
+paired_DA_runs:
+     - 2
 
 
 
