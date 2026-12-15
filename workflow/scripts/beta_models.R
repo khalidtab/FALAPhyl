@@ -11,44 +11,113 @@ option_list = list(
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
   make_option(c("-f", "--formula"), type="character", default=NULL, help="Right-hand side of the model, e.g. 'condition + age'"),
   make_option(c("-b", "--by"), type="character", default="margin", help="terms | margin | onedf | none [default %default]"),
-  make_option(c("-k", "--blocks"), type="character", default="", help="Mapping column for restricted permutations (how(blocks=))"),
-  make_option(c("-p", "--permutations"), type="integer", default=999, help="Number of permutations [default %default]"),
+  make_option(c("-k", "--blocks"), type="character", default="", help="Mapping column of subjects (blocks) for the permutations; empty = free permutations [default free]"),
+  make_option(c("-K", "--blocks_key"), type="character", default="beta_models", help="Where -k came from, for messages: beta_models (the model's own blocks), beta_blocks, or unset (neither is set) [default %default]"),
+  make_option(c("-u", "--subject"), type="character", default="", help="Mapping column of subjects (config key subjectID) for the warning on free permutations; empty = no check [default none]"),
+  make_option(c("-p", "--permutations"), type="integer", default=999, help="Number of permutations, at least 2 [default %default]"),
   make_option(c("-n", "--name"), type="character", default="", help="Model name (used in messages)"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Output text file")
 )
 opt = parse_args(OptionParser(option_list=option_list))
 if (is.null(opt$input) || is.null(opt$mapping) || is.null(opt$output)) stop("-i, -m and -o are required.", call.=FALSE)
 if (!opt$by %in% c("terms", "margin", "onedf", "none")) stop("by must be terms, margin, onedf or none (config key beta_models: by), got '", opt$by, "'.", call.=FALSE)
-blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else opt$blocks
+if (is.na(opt$permutations) || opt$permutations < 2) stop("permutations must be a whole number of at least 2 (config key beta_models: permutations).", call.=FALSE)
+if (!opt$blocks_key %in% c("beta_models", "beta_blocks", "unset")) stop("-K must be beta_models, beta_blocks or unset, got '", opt$blocks_key, "'.", call.=FALSE)
+blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else trimws(opt$blocks)
 
 D = as.matrix(read.table(opt$input, sep="\t", header=TRUE, row.names=1, check.names=FALSE))
-mod = prepare_model(read_mapping(opt$mapping), rownames(D), opt$formula, blocks, opt$name, "beta_models")
+map0 = read_mapping(opt$mapping)
+blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
+mod = prepare_model(map0, rownames(D), opt$formula, name = opt$name)
+check_block_values(mod$map, blocks, opt$name, opt$blocks_key)
 D = as.dist(D[mod$ids, mod$ids])
-map = mod$map
+map = mod$map; nperm = opt$permutations
+fml = as.formula(paste("D ~", opt$formula))
 
-perm = perm_design(map, blocks, opt$permutations)
+b = block_vector(map, blocks)                  # NULL: free permutations
+sch = term_schemes(map, opt$formula, b)        # free / within / whole, per term (from its model-matrix columns)
+W = names(sch)[sch == "within"]; S = names(sch)[sch == "whole"]
+der = derived_terms(map, sch, b)               # subject-level terms whose variables vary within blocks: NA
+P = perm_matrix(nrow(map), b, nperm)           # one matrix for the free / within tests
+few = !is.null(b) && nrow(P) < 2              # one rearrangement only: no within p-value (vegan_perms)
+g = if (length(S)) gram("adonis2", D = D)     # the response, once, for the whole-block tests
+
 by = if (opt$by == "none") NULL else opt$by
-res = adonis2(as.formula(paste("D ~", opt$formula)), data = map, by = by, permutations = perm)
+# Runs in envs/vegan.yaml (vegan 2.7_5): by = "onedf" needs vegan >= 2.6-4. Do not pass add = before conda-forge has
+# vegan >= 2.7-8, which fixed it.
+res = adonis2(fml, data = map, by = by, permutations = vegan_perms(P))
 tb = data.frame(Term = rownames(res), as.data.frame(res), check.names = FALSE, row.names = NULL)
+pcol = "Pr(>F)"
+Fperm = attr(res, "F.perm")
+scheme = rep(if (is.null(b)) "free" else "within", nrow(tb))   # the scheme of each row, for the Permutation column
 
-header = mod$header
-between = between_block_terms(map, opt$formula, blocks)
-if (length(between)) {
-  if (is.null(by)) {
-    if (setequal(between, attr(terms(as.formula(paste("~", opt$formula))), "term.labels")))
-      header = c(header, paste("#", between_warning("all model terms", blocks)))
-  } else {
-    pcol = grep("^Pr\\(", colnames(tb))
-    for (t in between) {
-      tb[tb$Term == t, pcol] = NA
-      header = c(header, paste("#", between_warning(t, blocks)))
+header = c(mod$header, sprintf("# model: D ~ %s | by = %s | blocks = %s | permutations = %d", opt$formula, opt$by, blocks_text(blocks, opt$blocks_key), nperm))
+notes = character()
+within_why = sprintf("permutations within blocks of %s", blocks)
+nl = if (!is.null(b)) noint_line(opt$formula, map)          # no intercept: adonis2 drops a term's column, so with blocks every p is NA
+
+if (is.null(b)) {
+  header = c(header, scheme_line("free", P, blocks), floor_line(n_groupings(map, mod$vars, NULL, "free")))
+  if (nzchar(blocks)) notes = c(notes, sprintf("# NOTE: every block of %s has one sample, so the permutations are free.", blocks))
+  if (opt$blocks_key == "unset") notes = c(notes, free_warning(map, opt$formula, opt$subject))
+} else if (length(nl)) {
+  tb[!tb$Term %in% c("Residual", "Total"), pcol] = NA; notes = c(notes, nl)
+} else {
+  notes = c(notes, mixed_warnings(map, opt$formula, b, blocks))
+  rterm = row_terms(tb$Term, opt$formula, map)
+  tested = if (is.null(by)) names(sch) else unique(rterm[!is.na(rterm)])
+  Wt = intersect(W, tested)
+  wvars = mod$vars[!vapply(mod$vars, constant_within, logical(1), map = map, b = b)]
+  within_line = if (length(wvars)) c(scheme_line("within", P, blocks, Wt, all_terms = !length(S)), floor_line(n_groupings(map, wvars, b, "within")))
+  if (is.null(by)) {                                         # one overall test
+    if (length(W)) {                                         # vegan's test within blocks: of the within terms, given any subject-level ones
+      header = c(header, within_line)
+      cr = if (!few) constant_rows(Fperm[, 1, drop = FALSE], tb$F[1], "Model", within_why)
+      if (few) { tb[1, pcol] = NA; notes = c(notes, few_line(blocks)) }
+      else if (cr$dead) { tb[1, pcol] = NA; notes = c(notes, cr$lines) }
+      else if (length(S)) notes = c(notes, overall_note(blocks, W, S))
+    } else if (length(der)) {                                # a derived term: whole blocks cannot be relabelled
+      tb[1, pcol] = NA; scheme[1] = "whole"
+      notes = c(notes, unlist(Map(derived_line, names(der), der, blocks, overall = TRUE), use.names = FALSE))
+    } else {                                                 # subject-level terms only: whole blocks relabelled
+      sv = unique(unlist(lapply(S, term_vars)))
+      wt = whole_test(g, opt$formula, map, "none", "Model", tb$F[1], sv, b, nperm, why = sprintf("relabellings of whole blocks of %s", blocks))
+      tb[1, pcol] = wt$p; scheme[1] = "whole"
+      header = c(header, whole_line(and_list(sv), sv, map, blocks, wt$R), floor_line(n_groupings(map, sv, b, "whole")))
+      notes = c(notes, wt$lines)
     }
+  } else {
+    un = which(is.na(rterm) & !tb$Term %in% c("Residual", "Total"))   # a row no term claims never keeps vegan's p
+    tb[un, pcol] = NA; notes = c(notes, sprintf("# WARNING: %s is not a column of any term of the formula, so its p-value is NA.", tb$Term[un]))
+    hid = hidden_terms(map, opt$formula, b, sch, opt$by)   # varies within blocks but holds a subject-level part of its own: NA
+    if (length(Wt)) {
+      header = c(header, within_line)
+      wr = which(rterm %in% Wt); hr = rterm[wr] %in% hid
+      if (few) { tb[wr, pcol] = NA; notes = c(notes, few_line(blocks)) } else {
+        cr = constant_rows(Fperm[, wr, drop = FALSE], tb$F[wr], tb$Term[wr], within_why, skip = hr)
+        tb[wr[cr$dead | hr], pcol] = NA
+        notes = c(notes, cr$lines, vapply(intersect(Wt, hid), hidden_line, "", hid = hid, blocks = blocks, USE.NAMES = FALSE))
+      }
+    }
+    ent = entangled_terms(sch, der)                        # shares a variable with a within-block or derived term: NA, under every by
+    for (t in intersect(S, tested)) {
+      rows = which(rterm == t); scheme[rows] = "whole"
+      if (!is.null(der[[t]])) { tb[rows, pcol] = NA; notes = c(notes, derived_line(t, der[[t]], blocks)); next }
+      if (!is.null(ent[[t]])) { tb[rows, pcol] = NA; notes = c(notes, entangled_line(t, ent[[t]], blocks)); next }
+      tv = term_vars(t)
+      wt = whole_test(g, opt$formula, map, opt$by, tb$Term[rows], tb$F[rows], tv, b, nperm, why = sprintf("relabellings of whole blocks of %s", blocks))
+      tb[rows, pcol] = wt$p
+      header = c(header, whole_line(t, tv, map, blocks, wt$R), floor_line(n_groupings(map, tv, b, "whole")))
+      notes = c(notes, wt$lines)
+    }
+    notes = c(notes, scheme_notes(map, b, sch, setdiff(tested, c(names(ent), names(der), hid))))
   }
 }
-header = c(header, sprintf("# model: D ~ %s | by = %s | blocks = %s | permutations = %d", opt$formula, opt$by, if (nzchar(blocks)) blocks else "none", opt$permutations))
+tb$Permutation = perm_column(tb$Term, scheme, tb[[pcol]])
+header = c(header, notes)
 for (h in header[grepl("WARNING", header)]) message(sub("^# ", "", h))
 
 con = file(opt$output, "w")
 writeLines(header, con)
-write.table(tb, con, sep="\t", quote=FALSE, row.names=FALSE)
+write.table(tb, con, sep="\t", quote=FALSE, row.names=FALSE, na="NA")
 close(con)

@@ -1,0 +1,12 @@
+channels:
+    - conda-forge
+dependencies:
+    # R 4.5 and vegan 2.7_5 for the beta models (adonis2 by = "onedf" needs vegan >= 2.6-4), constrained ordination
+    # (vegan 2.6-6 redesigned the cca permutation tests and 2.7-2 fixed partial CCA) and the QC report.
+    # vegan 2.7-8 fixed adonis2(add =), but it is not on conda-forge yet: do not pass add = until it is.
+    - r-base=4.5
+    - r-vegan=2.7_5
+    - r-permute
+    - r-optparse
+    - r-ggplot2
+    - r-svglite

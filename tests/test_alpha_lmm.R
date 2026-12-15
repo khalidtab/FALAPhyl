@@ -272,4 +272,11 @@ if (nzchar(smk) && file.exists(smk)) {
          paste("a model name with a space must stop Snakemake at parse time, naming alpha_models and the name:", s$out))
 } else message("test_alpha_lmm.R: snakemake not found (set FALAPHYL_SNAKEMAKE); block 12, the model-name check, was skipped")
 
+# 13. (Task 11c) prepare_model() in model_utils.R is shared with the beta models, which check their blocks column on their
+#     own: an alpha model's sample with a blank random-effect value is still dropped and reported, not a stop
+mb <- read.delim(map, check.names = FALSE, colClasses = "character"); mb$subject_ID[mb[[1]] %in% c("S05", "S07")] <- ""
+r <- run_lmm(shannon, mapping = write_tab(mb, file.path(tmp, "blank_subject.txt")))
+ok(r, "lmer with two blank subject_ID values")
+expect("# n = 55 (5 dropped: missing age, subject_ID)" %in% r$out, "blank random-effect values must still be dropped and reported")
+
 unlink(tmp, recursive = TRUE)

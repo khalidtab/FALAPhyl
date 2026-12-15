@@ -12,8 +12,10 @@ option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="dbrda: distance matrix; rda/cca: feature table tsv (features x samples), or the PhILR coordinates (samples x balances) for rda"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
   make_option(c("-f", "--formula"), type="character", default=NULL, help="Right-hand side of the model, e.g. 'condition + age'"),
-  make_option(c("-k", "--blocks"), type="character", default="", help="Mapping column for restricted permutations"),
-  make_option(c("-p", "--permutations"), type="integer", default=999, help="Number of permutations [default %default]"),
+  make_option(c("-k", "--blocks"), type="character", default="", help="Mapping column of subjects (blocks) for the permutations; empty = free permutations [default free]"),
+  make_option(c("-K", "--blocks_key"), type="character", default="beta_models", help="Where -k came from, for messages: beta_models (the model's own blocks), beta_blocks, or unset (neither is set) [default %default]"),
+  make_option(c("-u", "--subject"), type="character", default="", help="Mapping column of subjects (config key subjectID) for the warning on free permutations; empty = no check [default none]"),
+  make_option(c("-p", "--permutations"), type="integer", default=999, help="Number of permutations, at least 2 [default %default]"),
   make_option(c("-n", "--name"), type="character", default="", help="Model name (used in messages)"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Output text file"),
   make_option(c("-s", "--svg"), type="character", default=NULL, help="Output triplot (svg)"),
@@ -23,13 +25,16 @@ option_list = list(
 opt = parse_args(OptionParser(option_list=option_list))
 if (is.null(opt$type) || !opt$type %in% c("dbrda", "rda", "cca")) stop("-t must be dbrda, rda or cca.", call.=FALSE)
 if (is.null(opt$input) || is.null(opt$mapping) || is.null(opt$output)) stop("-i, -m and -o are required.", call.=FALSE)
-blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else opt$blocks
+if (is.na(opt$permutations) || opt$permutations < 2) stop("permutations must be a whole number of at least 2 (config key beta_models: permutations).", call.=FALSE)
+if (!opt$blocks_key %in% c("beta_models", "beta_blocks", "unset")) stop("-K must be beta_models, beta_blocks or unset, got '", opt$blocks_key, "'.", call.=FALSE)
+blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else trimws(opt$blocks)
 method = opt$type
 notes = character()
 
 # ---- load the response -------------------------------------------------------
 first_line = (function(l) l[!grepl("^# ", l)][1])(readLines(opt$input, n = 3, warn = FALSE))
 is_coords = grepl("PhILR_coords", basename(opt$input)) || (method != "dbrda" && startsWith(first_line, "\t"))  # coordinates file: blank corner cell
+balance_arrows = FALSE   # philr-tree (its Task 4) sets this when the coordinates come from a supplied or taxonomy tree
 read_features = function(f) {   # `biom convert --to-tsv` layout: comment line(s), "#OTU ID" header, features x samples
   l = readLines(f, warn = FALSE)
   l = l[!grepl("^# ", l)]
@@ -47,7 +52,10 @@ if (method == "dbrda") {
   ids = rownames(Y)
 }
 
-mod = prepare_model(read_mapping(opt$mapping), ids, opt$formula, blocks, opt$name, "beta_models")
+map0 = read_mapping(opt$mapping)
+blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
+mod = prepare_model(map0, ids, opt$formula, name = opt$name)
+check_block_values(mod$map, blocks, opt$name, opt$blocks_key)
 Y = if (method == "dbrda") as.dist(Y[mod$ids, mod$ids]) else Y[mod$ids, , drop = FALSE]
 map = mod$map
 
@@ -56,7 +64,8 @@ if (method == "rda" && !is_coords) {            # centred log-ratio, pseudocount
   Y = L - rowMeans(L)
   notes = c(notes, "rda on CLR-transformed counts (pseudocount 0.5)")
 } else if (method == "rda") {
-  notes = c(notes, "rda on PhILR coordinates (euclidean)")
+  notes = c(notes, "rda on PhILR coordinates (euclidean)",
+            if (!balance_arrows) "PhILR coordinates come from a random tree: balance arrows are not drawn")
 } else if (method == "cca") {
   empty = rowSums(Y) == 0
   if (any(empty)) {
@@ -72,26 +81,93 @@ if (method == "rda" && !is_coords) {            # centred log-ratio, pseudocount
   notes = c(notes, "dbrda on the supplied dissimilarity matrix")
 }
 header = c(mod$header, paste("#", notes),
-           sprintf("# model: %s ~ %s | method = %s | blocks = %s | permutations = %d", if (method == "dbrda") "D" else "Y", opt$formula, method, if (nzchar(blocks)) blocks else "none", opt$permutations))
+           sprintf("# model: %s ~ %s | method = %s | blocks = %s | permutations = %d", if (method == "dbrda") "D" else "Y", opt$formula, method, blocks_text(blocks, opt$blocks_key), opt$permutations))
 
 # ---- fit ---------------------------------------------------------------------
 fml = as.formula(paste("Y ~", opt$formula))
 fit = switch(method, dbrda = dbrda(fml, data = map), rda = rda(fml, data = map), cca = cca(fml, data = map))
-perm = perm_design(map, blocks, opt$permutations)
-between = between_block_terms(map, opt$formula, blocks)
-for (t in between) header = c(header, paste("#", between_warning(t, blocks)))
-for (h in header[grepl("WARNING", header)]) message(sub("^# ", "", h))
-
-tab = function(by) {
-  a = tryCatch(anova(fit, by = by, permutations = perm), error = function(e) e)
-  if (inherits(a, "error")) return(paste("not available:", conditionMessage(a)))
-  if (by %in% c("terms", "margin")) { pc = grep("^Pr\\(", colnames(a)); a[rownames(a) %in% between, pc] = NA }
-  c(attr(a, "heading"), capture.output(print(as.data.frame(a))))
+nperm = opt$permutations
+b = block_vector(map, blocks); sch = term_schemes(map, opt$formula, b)
+W = names(sch)[sch == "within"]; S = names(sch)[sch == "whole"]
+der = derived_terms(map, sch, b)               # subject-level terms whose variables vary within blocks: NA
+hid = list(terms = hidden_terms(map, opt$formula, b, sch, "terms"), margin = hidden_terms(map, opt$formula, b, sch, "margin"))
+P = perm_matrix(nrow(map), b, nperm)
+few = !is.null(b) && nrow(P) < 2              # one rearrangement only: no within p-value (vegan_perms)
+g = if (length(S)) gram(method, Y = if (method != "dbrda") Y, D = if (method == "dbrda") Y)
+ent = entangled_terms(sch, der)                # shares a variable with a within-block or derived term: NA, by terms and margin
+within_why = sprintf("permutations within blocks of %s", blocks); whole_why = sprintf("relabellings of whole blocks of %s", blocks)
+plines = character(); notes = character()
+if (is.null(b)) {
+  plines = c(scheme_line("free", P, blocks), floor_line(n_groupings(map, mod$vars, NULL, "free")))
+  if (nzchar(blocks)) notes = sprintf("# NOTE: every block of %s has one sample, so the permutations are free.", blocks)
+  if (opt$blocks_key == "unset") notes = c(notes, free_warning(map, opt$formula, opt$subject))
+} else {
+  notes = c(mixed_warnings(map, opt$formula, b, blocks), scheme_notes(map, b, sch, setdiff(names(sch), c(names(ent), names(der), unlist(hid)))))
+  wvars = mod$vars[!vapply(mod$vars, constant_within, logical(1), map = map, b = b)]
+  if (length(W) && length(wvars)) plines = c(scheme_line("within", P, blocks, W, all_terms = !length(S)), floor_line(n_groupings(map, wvars, b, "within")))
 }
-overall = tryCatch({ a = anova(fit, permutations = perm); c(attr(a, "heading"), capture.output(print(as.data.frame(a)))) }, error = function(e) paste("not available:", conditionMessage(e)))
+whole_rows = list(); plines_whole = list()   # each subject-level term: its relabellings (shared by terms and margin) and header lines
+tab = function(by) {
+  a = tryCatch(anova(fit, by = by, permutations = vegan_perms(P)), error = function(e) e)
+  if (inherits(a, "error")) return(paste("not available:", conditionMessage(a)))
+  h = keep_heading(a); pc = grep("^Pr\\(", colnames(a)); vp = a[[pc]]   # vp: vegan's own p-values
+  scheme = rep(if (is.null(b)) "free" else "within", nrow(a))
+  if (!is.null(b) && by == "axis" && (length(S) || length(hid$terms))) {
+    a[, pc] = NA
+    notes <<- c(notes, if (length(S)) sprintf(paste("# WARNING: the p-values by axis are NA: the model has subject-level terms (%s), which permutations",
+                                                    "within blocks of %s cannot test, and the axis tests have no whole-block version."), paste(S, collapse = ", "), blocks)
+                       else sprintf(paste("# WARNING: the p-values by axis are NA: %s %s a subject-level part, which permutations within blocks of %s",
+                                          "cannot test, and the axis tests have no whole-block version."), and_list(hid$terms), if (length(hid$terms) > 1) "hold" else "holds", blocks))
+  } else if (few && by == "axis") {
+    a[, pc] = NA; notes <<- unique(c(notes, few_line(blocks)))
+  } else if (!is.null(b) && by %in% c("terms", "margin")) {
+    wr = which(rownames(a) %in% W); hr = rownames(a)[wr] %in% hid[[by]]
+    if (length(wr) && few) { a[wr, pc] = NA; notes <<- unique(c(notes, few_line(blocks))) }
+    else if (length(wr)) { cr = constant_rows(attr(a, "F.perm")[, wr, drop = FALSE], a$F[wr], rownames(a)[wr], within_why, skip = hr)
+                           a[wr[cr$dead | hr], pc] = NA
+                           notes <<- unique(c(notes, cr$lines, vapply(rownames(a)[wr][hr], hidden_line, "", hid = hid[[by]], blocks = blocks, USE.NAMES = FALSE))) }
+    for (t in intersect(S, rownames(a))) {
+      scheme[rownames(a) == t] = "whole"
+      if (!is.null(der[[t]])) { a[t, pc] = NA; notes <<- unique(c(notes, derived_line(t, der[[t]], blocks))); next }
+      if (!is.null(ent[[t]])) { a[t, pc] = NA; notes <<- unique(c(notes, entangled_line(t, ent[[t]], blocks))); next }
+      tv = term_vars(t)
+      if (is.null(whole_rows[[t]])) whole_rows[[t]] <<- whole_relabellings(map, tv, b, nperm)   # shared by terms and margin
+      wt = whole_test(g, opt$formula, map, by, t, a[t, "F"], tv, b, nperm, whole_rows[[t]], why = whole_why)
+      a[t, pc] = wt$p; notes <<- unique(c(notes, wt$lines))
+      if (!t %in% names(plines_whole)) plines_whole[[t]] <<- c(whole_line(t, tv, map, blocks, wt$R), floor_line(n_groupings(map, tv, b, "whole")))
+    }
+  }
+  if (by == "axis") notes <<- unique(c(notes, axis_note(a[[pc]]), axis_F_note(vp, shown = any(!is.na(a[[pc]])))))
+  a$Permutation = perm_column(rownames(a), scheme, a[[pc]])
+  c(h, capture.output(print(as.data.frame(a))))
+}
+overall = tryCatch({
+  a = anova(fit, permutations = vegan_perms(P))
+  scheme = rep(if (is.null(b)) "free" else "within", nrow(a))
+  if (!is.null(b) && !length(W) && length(der)) {   # a derived term: whole blocks cannot be relabelled
+    a[1, "Pr(>F)"] = NA; scheme[1] = "whole"
+    notes = c(notes, unlist(Map(derived_line, names(der), der, blocks, overall = TRUE), use.names = FALSE))
+  } else if (!is.null(b) && !length(W)) {        # subject-level terms only: whole blocks relabelled
+    sv = unique(unlist(lapply(S, term_vars)))
+    wt = whole_test(g, opt$formula, map, "none", "Model", a[1, "F"], sv, b, nperm, why = whole_why)
+    a[1, "Pr(>F)"] = wt$p; scheme[1] = "whole"; notes = c(notes, wt$lines)
+    plines = c(plines, whole_line(and_list(sv), sv, map, blocks, wt$R), floor_line(n_groupings(map, sv, b, "whole")))
+  } else if (few) {
+    a[1, "Pr(>F)"] = NA; notes = unique(c(notes, few_line(blocks)))
+  } else if (!is.null(b) && (cr <- constant_rows(attr(a, "F.perm"), a[1, "F"], "Model", within_why))$dead) {   # nothing moves it
+    a[1, "Pr(>F)"] = NA; notes = c(notes, cr$lines)
+  } else if (!is.null(b) && length(S)) {          # vegan's test within blocks: of the within terms, given the subject-level ones
+    notes = c(notes, overall_note(blocks, W, S))
+  }
+  a$Permutation = perm_column(rownames(a), scheme, a[["Pr(>F)"]])
+  capture.output(print(as.data.frame(a)))
+}, error = function(e) paste("not available:", conditionMessage(e)))
 r2 = tryCatch(RsquareAdj(fit), error = function(e) list(r.squared = NA, adj.r.squared = NA))
-body = c("## anova overall", overall, "", "## anova by terms", tab("terms"), "", "## anova by margin", tab("margin"), "", "## anova by axis", tab("axis"), "",
-        "## R2", sprintf("R2 = %s; adjusted R2 = %s", format(r2$r.squared, digits = 4), format(r2$adj.r.squared, digits = 4)))
+t_terms = tab("terms"); t_margin = tab("margin"); t_axis = tab("axis")
+header = c(header, plines, unlist(plines_whole), unique(notes))
+for (h in header[grepl("WARNING", header)]) message(sub("^# ", "", h))
+body = c("## anova overall", overall, "", "## anova by terms", t_terms, "", "## anova by margin", t_margin, "", "## anova by axis", t_axis, "",
+         "## R2", sprintf("R2 = %s; adjusted R2 = %s", format(r2$r.squared, digits = 4), format(r2$adj.r.squared, digits = 4)))
 writeLines(c(header, "", body), opt$output)
 
 # ---- triplot -----------------------------------------------------------------
@@ -117,7 +193,7 @@ if (!is.null(opt$svg)) {
     p = p + geom_segment(data = bp, aes(x = 0, y = 0, xend = A1, yend = A2), arrow = arrow(length = unit(0.2, "cm")), colour = "firebrick", inherit.aes = FALSE) +
       geom_text(data = bp, aes(A1, A2, label = lab), colour = "firebrick", vjust = -0.5, size = 3, inherit.aes = FALSE)
   }
-  if (method != "dbrda" && !is.null(sc$species)) {
+  if (method != "dbrda" && (!is_coords || balance_arrows) && !is.null(sc$species)) {   # PhILR balances of a random tree have no meaning: no arrows
     sp = as.data.frame(sc$species[, 1:2, drop = FALSE]); colnames(sp) = c("A1", "A2")
     sp = sp[order(-(sp$A1^2 + sp$A2^2)), , drop = FALSE][seq_len(min(10, nrow(sp))), , drop = FALSE]
     k = mul(as.matrix(sp)); sp$A1 = sp$A1 * k; sp$A2 = sp$A2 * k

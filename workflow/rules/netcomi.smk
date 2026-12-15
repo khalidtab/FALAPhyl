@@ -5,7 +5,7 @@ import itertools
 import os
 import shlex
 
-NETCOMI = {"enabled": False, "method": "spieceasi", "compare": True, "permutations": 100, "top_features": 50, "min_samples": 10}
+NETCOMI = {"enabled": False, "method": "spieceasi", "compare": True, "permutations": 0, "top_features": 50, "min_samples": 10}
 NETCOMI.update(config.get("netcomi") or {})
 if NETCOMI["method"] not in ("spieceasi", "sparcc", "spring", "pearson"):
     raise WorkflowError("Config key netcomi: method is '%s'; use spieceasi, sparcc, spring or pearson." % NETCOMI["method"])
@@ -101,7 +101,7 @@ rule netcomi_compare: # netCompare of two levels: global measures, Jaccard index
       mem_mb=get_mem_mb
    log:
       "data/logs/netcomi–{sample}–{group}–{levelA}_vs_{levelB}.txt"
-   message: "NetCoMi: comparing the {params.method} networks of {wildcards.group} = {wildcards.levelA} and {wildcards.levelB} in {wildcards.sample}"
+   message: "NetCoMi: comparing the {params.method} networks of {wildcards.group} = {wildcards.levelA} and {wildcards.levelB} in {wildcards.sample}; permutation tests: {params.perms} (0 = none; each permutation re-estimates both networks, see the README's NetCoMi section for run times)"
    shell:
       "Rscript --vanilla ./workflow/scripts/netcomi.R -i {input.tsv} -m {input.map} -g {wildcards.group:q} -a {wildcards.levelA:q} -b {wildcards.levelB:q} -t {params.method} -n {params.top} -k {params.min_samples} {params.subject} -p {params.perms} -c {threads} -o {output.txt:q} -s {output.svg:q} -x {params.width} -y {params.height} > {log:q} 2>&1"
 

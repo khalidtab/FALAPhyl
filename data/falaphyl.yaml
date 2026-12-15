@@ -35,13 +35,13 @@ distances:
 #   name: a different one for each model; it becomes part of the output file names, so no '/' or en dash.
 #   formula: right-hand side only; columns of the mapping file. Interactions (a*b) work as in R. Samples with a missing value in any used column are dropped (stated in the output).
 #   by: terms (sequential) | margin (each term adjusted for all the others; the default) | onedf (one degree of freedom at a time) | none (one omnibus test)
-#   blocks: mapping column for restricted permutations (e.g. subject_ID for repeated measures). For now every model needs one: with blocks empty ("") or left out, the adonis2 and constrained ordination jobs stop with 'short flag "k" requires an argument', so free permutations are not available yet. Terms that do not vary within a block (e.g. a subject-level variable) get NA and a warning, as their permutation p-value is not valid.
-#   permutations: number of permutations (default 999)
+#   blocks: mapping column of subjects for the permutations (e.g. subject_ID for repeated measures). Empty ("") or left out: the top-level beta_blocks, if it is set; none: free permutations. With blocks, a term that varies within subjects is permuted within them, and a subject-level term (constant within every subject) by relabelling whole subjects; the output header says which, and so does the Permutation column of each row. A sample with no value in the column stops the job. With neither set, the permutations are free, and the output warns when the subjectID column has subjects with several samples and the model has subject-level terms.
+#   permutations: number of permutations, at least 2 (default 999)
 beta_models: []
 #     - name: main
 #       formula: "condition + age + smoking"
 #       by: margin
-#       blocks: subject_ID
+#       blocks: subject_ID     # optional: without it, the top-level beta_blocks if it is set, else free permutations
 #       permutations: 999
 
 # Constrained ordination of each beta_models formula. Run with the target "constrained_ordination". Everything off by default.
@@ -438,13 +438,13 @@ source_tracking:
 # Run with the target "netcomi". Off by default.
 #   method: spieceasi | sparcc | spring | pearson (Pearson correlation of CLR-transformed counts, pseudocount 0.5)
 #   compare: netCompare between each pair of levels (global network measures, Jaccard index of the most central nodes and of the putative hubs, adjusted Rand index of the clusterings) and a plot of both networks
-#   permutations: permutation tests of the netCompare differences; 0 = no tests (fast), otherwise at least 2 (100 or more for p-values below 0.01). Every permutation re-estimates both networks, so spieceasi and spring take long. Paired by subject (config key subjectID) when two levels have one sample of each subject
+#   permutations: permutation tests of the netCompare differences; 0 = no tests (the default, fast), otherwise at least 2. The smallest p-value is 1/(permutations + 1), so use 1000 for p-values that can survive the adjustment across nodes (100 cannot go below 0.0099). Every permutation re-estimates both networks: 1000 take about 8 min with pearson on the test data (50 nodes, 20 samples per level) on 4 cores, but 1-1.6 h with spieceasi and 4.3-6.4 h with spring, and a day or more at 200 nodes (see the README). Paired by subject (config key subjectID) when two levels have one sample of each subject
 #   top_features: number of nodes (at least 2): the most abundant features (mean relative abundance over all samples with a value in the column), the same for every level
 #   min_samples: fewest samples with counts a level needs for a network (at least 3); spieceasi and spring cannot judge edge stability with fewer than about 10
 netcomi:
      enabled: false
      method: spieceasi
      compare: true
-     permutations: 100
+     permutations: 0
      top_features: 50
      min_samples: 10

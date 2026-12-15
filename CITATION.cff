@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use FALAPhyl, please cite it as below."
-title: "FALAPhyl: Fast Amplicon-Level Analysis of Phylogeny"
+title: "FALAPhyl: Forays into Automating Laborious Analyses of Phylogeny"
 type: software
 license: GPL-3.0
 url: "https://github.com/khalidtab/FALAPhyl"

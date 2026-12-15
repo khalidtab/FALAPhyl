@@ -235,4 +235,17 @@ np <- readLines(txt_np, warn = FALSE)
 expect(has(np, "19 subjects ('subject_ID') have more than one sample") && has(np, "p-values are not valid"),
        "levels sharing subjects without a 1:1 match must be flagged")
 
+# 13. (Task 11c) permutation tests are opt-in, as NetCoMi's own netCompare(permTest = FALSE): netcomi.R, the netcomi.smk
+#     fallback and data/falaphyl.yaml default to 0, and the job message gives the count
+rl <- function(f) readLines(file.path(root, f), warn = FALSE)
+expect(any(grepl('make_option(c("-p", "--permutations"), type="integer", default=0,', rl("workflow/scripts/netcomi.R"), fixed = TRUE)), "netcomi.R must default to 0 permutations")
+expect(any(grepl('"permutations": 0,', rl("workflow/rules/netcomi.smk"), fixed = TRUE)), "the netcomi.smk fallback must be 0 permutations")
+expect(any(grepl("; permutation tests: {params.perms} (0 = none;", rl("workflow/rules/netcomi.smk"), fixed = TRUE)), "the netcomi_compare message must give the permutations")
+cfg <- rl("data/falaphyl.yaml"); i <- grep("^netcomi:", cfg); blk <- cfg[(i + 1):length(cfg)]
+blk <- blk[seq_len(match(TRUE, !grepl("^\\s", blk) & nzchar(blk), nomatch = length(blk) + 1) - 1)]
+expect(any(grepl("^\\s+permutations:\\s*0\\b", blk)), "data/falaphyl.yaml must set netcomi permutations to 0")
+txt0 <- file.path(tmp, "A_vs_B_default.txt")
+r <- run_nc(nc, c(base(), "-a", "A", "-b", "B", "-t", "pearson", "-n", "50", "-o", shQuote(txt0), "-s", shQuote(file.path(tmp, "default.svg"))))
+expect(r$status == 0 && has(readLines(txt0, warn = FALSE), "# permutation tests: none (permutations: 0)"), "without -p, netcomi.R must run no permutation tests")
+
 unlink(tmp, recursive = TRUE)

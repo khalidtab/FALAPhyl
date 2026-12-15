@@ -19,7 +19,7 @@ option_list = list(
               help="Fewest samples with counts a level needs for a network [default %default]"),
   make_option(c("-u", "--subject"), type="character", default="",
               help="Mapping column with subject IDs (config key subjectID): pairs the permutation tests when the two levels are matched 1:1 on it"),
-  make_option(c("-p", "--permutations"), type="integer", default=100, help="Permutations for the netCompare tests; 0 = no tests [default %default]"),
+  make_option(c("-p", "--permutations"), type="integer", default=0, help="Permutations for the netCompare tests; 0 = no tests, 1000 for p-values that can survive the adjustment (slow) [default %default]"),
   make_option(c("-c", "--cores"), type="integer", default=1, help="Cores for the permutation tests [default %default]"),
   make_option(c("-e", "--edges"), type="character", default=NULL, help="Output edge table (one level)"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Output netCompare text file (two levels)"),

@@ -193,6 +193,17 @@ rule netcomi:
    shell:
       "touch {output}"
 
+rule vegan:
+   conda:
+      "./workflow/envs/vegan.yaml"
+   message: "Creating vegan"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}vegan"))
+   shell:
+      "touch {output}"
+
 rule results:
    version: "1.0"
    input:
@@ -206,6 +217,7 @@ rule results:
       rules.feast.output,
       rules.sourcetracker2.output,
       rules.netcomi.output,
+      rules.vegan.output,
       rules.csvkit.output,
       rules.fastspar.output,
       rules.ggpubr.output,

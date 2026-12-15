@@ -41,7 +41,7 @@ def _qc_join(values):
 
 rule qc_report_: # Reads, observed features and Good's coverage per sample, depth histogram, rarefaction curves, and what the DA prefilter keeps
    conda:
-      "../../workflow/envs/phyloseq_vegan_tidyverse.yaml"
+      "../../workflow/envs/vegan.yaml"
    input:
       tsv="data/tsv/{sample}.tsv",
       map="data/{sample}.txt"
