@@ -299,10 +299,10 @@ expect(r$status == 0 && const_txt %in% readLines(file.path(tmp, "two_co.txt"), w
 #     adonis2 names conditionA:smokingyes; a margin written another way (relevel(smoking, ref = "yes")) is a margin. With
 #     its margins, an interaction with a numeric within-block variable keeps its within-block p-value with the
 #     approximate NOTE; a subject-level interaction gets its whole-block p by onedf however it is written; a derived
-#     subject-level main effect gets the main-effect NOTE; a variable only in offset() gets no mixed warning; a
+#     subject-level main effect gets the main-effect NOTE; offset() stops, as vegan ignores offsets (Task 11d); a
 #     continuous within-block covariate in the unbalanced 57 samples is tested within blocks; poly() of a subject-level
 #     variable is subject-level although poly() rounds; a subject-level term that shares a variable with a derived term
-#     is entangled; without intercept, adonis2 (vegan drops model-matrix column 1) gets NA, not a reduced model; an
+#     is entangled; without intercept, the model is fitted with one, with a NOTE (vegan centres; Task 11d); an
 #     overall test that permutations within blocks cannot move is NA
 dm <- m0; dm$pd <- as.numeric(sub("subj", "", dm$subject_ID)) + as.numeric(dm$visit) / 10; dm$bnum <- as.numeric(dm$batch == "run2")
 dm_map <- file.path(tmp, "derived.txt"); write.table(dm, dm_map, sep = "\t", quote = FALSE, row.names = FALSE)
@@ -347,7 +347,8 @@ r <- run_bm('condition + I(age > 50 | smoking == "yes")', blocks = "subject_ID",
 expect(r$status == 0 && any(startsWith(r$out, '# NOTE: I(age > 50 | smoking == "yes") is tested by relabelling whole blocks with the other variables held fixed')) &&
        !any(grepl("an interaction of subject-level variables", r$out)), "a derived subject-level main effect: the main-effect NOTE")
 r <- run_bm("condition + offset(bnum)", blocks = "subject_ID", mapping = dm_map, perms = "19")
-expect(r$status == 0 && !any(grepl("bnum is constant within", r$out, fixed = TRUE)), "a variable only in offset() gets no mixed warning")
+expect(r$status != 0 && any(grepl("offset(bnum) has no effect in adonis2, dbRDA, RDA or CCA (vegan ignores offsets); remove it from the formula", r$stderr, fixed = TRUE)),
+       "offset() stops: vegan ignores offsets")
 r <- run_bm("condition + age + probing_depth", by = "terms", blocks = "subject_ID", perms = "19")
 expect(r$status == 0 && !any(grepl("cannot be tested", r$out)) && all(!is.na(table_of(r$out)[c("condition", "probing_depth"), "Pr(>F)"])),
        "a continuous within-block covariate, unbalanced design: tested within blocks")
@@ -358,16 +359,17 @@ r <- run_bm("age + I(age > 50 & pd > 10.5)", blocks = "subject_ID", mapping = dm
 expect(r$status == 0 && is.na(p_of(r, "age")) && is.na(p_of(r, "I(age > 50 & pd > 10.5)")) &&
        any(startsWith(r$out, "# WARNING: age has no p-value (NA): relabelling age among the blocks of subject_ID would also scramble I(age > 50 & pd > 10.5)")),
        "a subject-level term that shares a variable with a derived term: NA (entangled)")
-noint_txt <- function(col) paste0("# WARNING: adonis2 drops the first model-matrix column (", col, ") of a formula without an intercept (- 1 or + 0), as if it ",
-                                  "were the intercept, which can change the model and, by terms, the columns of each term; every p-value is NA. Remove - 1 ",
-                                  "(or + 0) from the formula.")
-r <- run_bm("age + smoking - 1", by = "none", blocks = "subject_ID", perms = "19")
-expect(r$status == 0 && is.na(p_of(r, "Model")) && noint_txt("age") %in% r$out, "adonis2 without intercept: NA")
-r <- run_bm("probing_depth + smoking - 1", by = "none", blocks = "subject_ID", perms = "19")   # adonis2 fits smoking alone, subject-level
-expect(r$status == 0 && is.na(p_of(r, "Model")) && noint_txt("probing_depth") %in% r$out && any(grepl("drops the first model-matrix column", r$stderr)) &&
-       !any(grepl("# NOTE: the overall test", r$out, fixed = TRUE)), "adonis2 without intercept, a within-block term first: NA, never p = 1")
-r <- run_bm("smoking + condition - 1", by = "terms", blocks = "subject_ID", perms = "19")   # the same span, but the columns go to the wrong terms
-expect(r$status == 0 && all(is.na(table_of(r$out)[c("smoking", "condition"), "Pr(>F)"])) && noint_txt("smokingno") %in% r$out, "adonis2 without intercept, by terms: NA")
+noint_txt <- function(rhs) paste0("# NOTE: '- 1' was removed: vegan centres the response, so the model always has an intercept, and adonis2 ",
+                                  "(vegan 2.7-5) would drop the first column of a term in its place; fitted as D ~ ", rhs, ".")
+r <- run_bm("age + smoking - 1", by = "none", blocks = "subject_ID", perms = "19"); r0 <- run_bm("age + smoking", by = "none", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && noint_txt("age + smoking") %in% r$out && !is.na(p_of(r, "Model")) && identical(p_of(r, "Model"), p_of(r0, "Model")),
+       "adonis2 without intercept: fitted with one, with a NOTE, the p-value of age + smoking")
+r <- run_bm("probing_depth + smoking - 1", by = "none", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && noint_txt("probing_depth + smoking") %in% r$out && !any(grepl("drops the first model-matrix column", r$stderr)),
+       "adonis2 without intercept, a within-block term first: fitted with the intercept")
+r <- run_bm("smoking + condition - 1", by = "terms", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && all(!is.na(table_of(r$out)[c("smoking", "condition"), "Pr(>F)"])) && noint_txt("smoking + condition") %in% r$out,
+       "adonis2 without intercept, by terms: each term keeps its columns")
 # subjects whose samples are all alike (no distance within a subject): permutations within blocks never move the overall
 # statistic, so the overall within-block test is NA with a warning (adonis2 and dbrda), never p = 1
 Dsame <- as.matrix(read.table(dist_file, sep = "\t", header = TRUE, row.names = 1, check.names = FALSE)); ms <- m0[match(rownames(Dsame), m0[[1]]), ]
@@ -663,22 +665,57 @@ if (!nzchar(smk) || !file.exists(smk)) {
   }
   r <- smk_run(dry, model_cfg(NULL, "true"), c("-n", "alpha"))
   expect(r$status == 0, "a malformed beta_blocks must stop only the beta-model jobs, not alpha")
-  r <- smk_run(dry, sub('       formula: "condition + age + smoking"', '       formula: "condition + Condition(age)"', model_cfg(), fixed = TRUE), c("-n", "alpha"))
-  expect(r$status != 0 && any(grepl("Config key beta_models: model 'main' has Condition() or '|' in its formula; partial models are not supported (adonis2 has no Condition()). Put the covariate in the formula as a term.", r$out, fixed = TRUE)),
-         "Condition() must stop at parse time")
+  # Task 11d: Condition(), strata() and the functions of base R, stats and splines pass the parse-time scan
+  # (formula_scan.py); what the text alone shows cannot work stops Snakemake before any job, naming the model
   set_formula <- function(f) { l <- model_cfg(); l[l == '       formula: "condition + age + smoking"'] <- paste("       formula:", f); l }   # f as YAML
-  for (f in c('"condition + Condition (age)"', '"condition + Condition\\n(age)"', '"condition + `Condition`(age)"', '"condition + vegan::Condition(age)"',
-              "'condition + \"Condition\"(age)'", "'condition + `Cond\\x69tion`(age)'", '"(1 | subject_ID) + condition"', '"condition + I(age) | smoking"',
-              '"condition + age || smoking"', '"(condition # it\'s\\n + Condition(age))"', "'relevel(smoking, ref = r\"(a\")\") + Condition(age)'",
-              '"(condition # it\'s\\n + (1 | subject_ID))"', '"condition + age %\'% smoking + Condition(age)"')) {   # a quote in a comment, a raw string or %op%
-    r <- smk_run(dry, set_formula(f), c("-n", "alpha"))
-    expect(r$status != 0 && any(grepl("Config key beta_models: model 'main' has Condition() or '|' in its formula", r$out, fixed = TRUE)), paste("must stop at parse time:", f))
+  passes <- function(f, what = f) {
+    r <- smk_run(dry, set_formula(f), c("-n", "-p", "beta_models", "constrained_ordination"))
+    expect(r$status == 0 && length(grep("scripts/(beta_models|constrained_ordination)\\.R ", r$out)) == 5, paste("must pass at parse time:", what, paste(tail(r$out, 3), collapse = " ")))
+    r
   }
+  r <- passes('"condition + Condition(age)"')
+  expect(sum(grepl("--formula='condition + Condition(age)'", r$out, fixed = TRUE)) == 5, "the formula reaches every script as --formula=...")
+  for (f in c('"condition + Condition (age)"', '"condition + Condition\\n(age)"', '"condition + `Condition`(age)"', "'condition + \"Condition\"(age)'",
+              "'relevel(smoking, ref = r\"(a\")\") + Condition(age)'", '"condition + strata(subject_ID) + splines::ns(age, 3) + C(condition, contr.sum)"',
+              '"-1 + condition"', '"condition + age %\'% smoking"', '"condition + I(offset(age))"')) passes(f)   # offset() inside a call is a function
   f <- paste('condition + I(age > 50 | smoking == "yes") + relevel(smoking, ref = "a|b") + relevel(smoking, ref = "a\\"|b") + `odd|name` +',
-             'relevel(smoking, ref = "Condition(x)") + `Condition (old)` + relevel(smoking, ref = r"(a|b)") # Condition(x) | y')
-  r <- smk_run(dry, set_formula(paste0("'", f, "'")), c("-n", "-p", "beta_models", "constrained_ordination"))
-  expect(r$status == 0 && length(grep("scripts/(beta_models|constrained_ordination)\\.R ", r$out)) == 5,
-         "a | inside I(), backticks, quotes, a raw string or a comment, and Condition( inside quotes, backticks or a comment, must pass")
+             'relevel(smoking, ref = "Condition(x)") + `Condition (old)` + relevel(smoking, ref = r"(a|b)") + relevel(smoking, ref = "#")')
+  passes(paste0("'", f, "'"), "a | inside I(), quotes, backticks or a raw string, and # inside quotes")
+  stops <- function(f, msg) {
+    r <- smk_run(dry, set_formula(f), c("-n", "alpha"))
+    expect(r$status != 0 && any(grepl(msg, r$out, fixed = TRUE)), paste("must stop at parse time:", f, "with:", msg, "got:", paste(tail(r$out, 3), collapse = " ")))
+  }
+  km <- "Config key beta_models: model 'main'"
+  stops('"(1 | subject_ID) + condition"', paste0(km, ": '(1 | subject_ID)' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
+                                                  "For repeated measures set blocks: subject_ID instead; for the logical 'or' of two conditions write I(a | b)."))
+  stops('"condition + I(age) | smoking"', paste0(km, ": 'condition + I(age) | smoking' is a random effect (lme4 syntax)"))
+  stops('"condition + age || smoking"', paste0(km, ": 'condition + age || smoking' is a random effect (lme4 syntax)"))
+  # (fix round 3) blocks takes one mapping column: the scan names the grouping only when it is one column, and its advice
+  # is the validator's (validate_formula() in model_utils.R) for every grouping, the last '|' of a chain included
+  stops('"condition + (1 | subject_ID + batch)"', paste0(km, ": '(1 | subject_ID + batch)' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
+                                                         "For repeated measures set blocks instead, which takes one mapping column: e.g. a column that combines subject_ID and batch, made in the mapping file; ",
+                                                         "for the logical 'or' of two conditions write I(a | b)."))
+  # (fix round 4) a '|' in { } but in no ( ), which lme4 also reads as a random effect: the refusal names the whole
+  # formula (7c80147 raised a Python IndexError while Snakemake parsed the Snakefile)
+  stops('"condition + {1 | subject_ID}"', paste0(km, ": 'condition + {1 | subject_ID}' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
+                                                 "For repeated measures set blocks: subject_ID instead; for the logical 'or' of two conditions write I(a | b)."))
+  advice <- function(m) regmatches(m, regexpr("For repeated measures set blocks[^;]*?(?=;| \\(W\\)\\.$)", m, perl = TRUE))
+  for (f in c("condition + (1 | subject_ID + batch)", "condition + (1|subject_ID:batch)", "(1 | subject_ID/visit) + condition", "condition + (1 | `subject_ID`)",
+              "condition + (1 | factor(visit))", "condition + age | subject_ID * batch", "condition | smoking | subject_ID")) {
+    r <- smk_run(dry, set_formula(paste0("'", f, "'")), c("-n", "alpha"))
+    scan <- unique(grep("is a random effect (lme4 syntax)", r$out, value = TRUE, fixed = TRUE))
+    val <- tryCatch({ validate_formula(f, read_mapping(map), "adonis2", "W"); "" }, error = conditionMessage)
+    expect(r$status != 0 && length(scan) == 1 && length(advice(scan)) == 1 && identical(advice(scan), advice(val)),
+           sprintf("the scan and the validator must give the same blocks advice for %s; scan: %s; validator: %s", f, paste(scan, collapse = " | "), val))
+  }
+  stops('"(condition # it\'s\\n + Condition(age))"', paste0(km, ": the formula contains '#', and R ignores everything after it"))
+  stops("'condition + `Cond\\x69tion`(age)'", paste0(km, ": `Cond\\x69tion`(...) names a function with an escape; write the function's name without escapes, e.g. log(age)."))
+  stops('"condition + s(age)"', paste0(km, ": s(age) is a smooth term of mgcv, which adonis2 and the constrained ordinations cannot fit; use a spline basis such as splines::ns(age, 3), or poly(age, 2)."))
+  stops('"condition + offset(age)"', paste0(km, ": offset(age) has no effect in adonis2, dbRDA, RDA or CCA (vegan ignores offsets); remove it from the formula."))
+  stops('"y ~ condition"', paste0(km, ": give only the right-hand side of the formula, without '~' or a response, e.g. condition + age."))
+  stops('"condition + ."', paste0(km, ": '.' would stand for every other column of the mapping file"))
+  stops("5", paste0(km, " has formula 5, which YAML read as a number; write the formula in double quotes, e.g. formula: \"condition + age\"."))
+  stops('"   "', "Config key beta_models: model 'main' has no formula.")   # spaces only, as alpha_models
   for (pv in c("1", "0", "2.5", "true")) {
     r <- smk_run(dry, sub("       permutations: 199", paste("       permutations:", pv), model_cfg(), fixed = TRUE), c("-n", "beta_models"))
     expect(r$status != 0 && any(grepl(sprintf("Config key beta_models: model 'main' has permutations: %s; use a whole number of at least 2 (999 by default).",
@@ -729,5 +766,180 @@ r <- run_script(co, c("-t", "dbrda", "-i", shQuote(small(11)), "-m", shQuote(map
 txt <- readLines(o11, warn = FALSE)
 expect(r$status == 0 && "# permutations: 999, restricted within blocks of subject_ID" %in% txt && !any(grepl("2047", txt, fixed = TRUE)),
        "11 pairs: the header must give the 999 permutations used, never the 2047 of the full set")
+
+# 13. (Task 11d) adonis2 formulas: splines and pi need no prefix, C()'s contrasts span what the factor does, strata()
+#     sets the blocks (the same p-values as blocks: subject_ID) with a NOTE, and '- 1' is removed with a NOTE
+r <- run_bm("condition + ns(probing_depth, 3) + I(2 * pi * age)")
+expect(r$status == 0 && all(c("ns(probing_depth, 3)", "I(2 * pi * age)") %in% rownames(table_of(r$out))), "13: ns() and pi inside I()")
+r1 <- run_bm("C(condition, contr.sum) + age"); r2 <- run_bm("condition + age")
+expect(r1$status == 0 && isTRUE(all.equal(table_of(r1$out)["C(condition, contr.sum)", "SumOfSqs"], table_of(r2$out)["condition", "SumOfSqs"])),
+       "13: C(condition, contr.sum) spans what condition does")
+r1 <- run_bm("condition + age + strata(subject_ID)", key = "unset", perms = "99"); r2 <- run_bm("condition + age", blocks = "subject_ID", perms = "99")
+expect(r1$status == 0 && identical(table_of(r1$out)[, "Pr(>F)"], table_of(r2$out)[, "Pr(>F)"]) &&
+       any(grepl("| blocks = subject_ID (from strata(subject_ID) in the formula) |", r1$out, fixed = TRUE)) &&
+       any(startsWith(r1$out, "# NOTE: strata(subject_ID) is read as blocks: subject_ID")), "13: strata(subject_ID) is blocks: subject_ID")
+r <- run_bm("condition + strata(batch)", blocks = "subject_ID")
+expect(r$status != 0 && any(grepl("strata(batch) asks for blocks: batch, but the model's blocks are subject_ID (config key beta_models (model 'main'): blocks); keep one blocks column", r$stderr, fixed = TRUE)),
+       "13: strata() and other blocks stop")
+r <- run_bm("condition + strata(subject_ID)")   # blocks: none in the model
+expect(r$status != 0 && any(grepl("strata(subject_ID) asks for blocks: subject_ID, but the model sets blocks: none (config key beta_models (model 'main'): blocks); keep one", r$stderr, fixed = TRUE)),
+       "13: strata() and blocks: none stop")
+r <- run_bm("condition + age^2")
+expect(r$status == 0 && any(startsWith(r$out, "# WARNING: age^2 in a formula means age")), "13: age^2 gets the WARNING")
+
+# 14. (Task 11d) Condition() in adonis2: a partial db-RDA on the same distances, laid out as adonis2's table with an
+#     untested Condition() row; its sums of squares and F equal adonis2's with the conditions entered first, and a
+#     condition that varies within the blocks leaves the within-block p-values NA (vegan's test would reject far too often)
+D <- as.dist(as.matrix(read.table(dist_file, sep = "\t", header = TRUE, row.names = 1, check.names = FALSE)))
+fx <- read.delim(map, check.names = FALSE, stringsAsFactors = TRUE); rownames(fx) <- fx[[1]]
+r <- run_bm("condition + age + Condition(smoking)", perms = "99"); tb <- table_of(r$out)
+ok <- complete.cases(fx$age); Dk <- as.dist(as.matrix(D)[ok, ok])
+ad <- adonis2(Dk ~ smoking + condition + age, data = fx[ok, ], by = "margin", permutations = 9)
+expect(r$status == 0 && identical(rownames(tb)[1:3], c("Condition(smoking)", "condition", "age")) && tb["Condition(smoking)", "Permutation"] == "none" &&
+       is.na(tb["Condition(smoking)", "Pr(>F)"]) && all(!is.na(tb[c("condition", "age"), "Pr(>F)"])) &&
+       isTRUE(all.equal(tb[c("condition", "age"), "SumOfSqs"], ad[c("condition", "age"), "SumOfSqs"], tolerance = 1e-8)) &&
+       isTRUE(all.equal(tb[c("condition", "age"), "F"], ad[c("condition", "age"), "F"], tolerance = 1e-8)) &&
+       any(startsWith(r$out, "# NOTE: Condition(smoking) makes this a partial model, which adonis2 cannot fit")), "14: the partial model's SS and F are adonis2's with smoking first")
+# (fix round 1) the same on Euclidean distances whose largest is above 4 (PhILR's and Aitchison's kind), which dbrda
+# divides by sqrt(n - 1): every sum of squares of the table (the terms, Residual, Total and the condition's row) is still
+# adonis2's, the condition's that of smoking entered first
+clr <- t(apply(as.matrix(counts) + 0.5, 2, function(v) log(v) - mean(log(v))))
+Ee <- as.matrix(dist(clr)); eu_file <- file.path(tmp, "test_euclid.tsv"); write.table(Ee, eu_file, sep = "\t", col.names = NA, quote = FALSE)
+r <- run_bm("condition + age + Condition(smoking)", perms = "9", dist = eu_file); tb <- table_of(r$out)
+ids <- as.character(fx[[1]][ok]); De <- as.dist(Ee[ids, ids])
+am <- adonis2(De ~ smoking + condition + age, data = fx[ok, ], by = "margin", permutations = 9)
+at <- adonis2(De ~ smoking + condition + age, data = fx[ok, ], by = "terms", permutations = 9)
+expect(r$status == 0 && max(Ee) > 4 &&
+       isTRUE(all.equal(tb[c("condition", "age", "Residual", "Total"), "SumOfSqs"], am[c("condition", "age", "Residual", "Total"), "SumOfSqs"], tolerance = 1e-8)) &&
+       isTRUE(all.equal(tb["Condition(smoking)", "SumOfSqs"], at["smoking", "SumOfSqs"], tolerance = 1e-8)) &&
+       isTRUE(all.equal(tb[c("Condition(smoking)", "condition", "age"), "R2"], c(at["smoking", "R2"], am[c("condition", "age"), "R2"]), tolerance = 1e-8)) &&
+       isTRUE(all.equal(tb[c("condition", "age"), "F"], am[c("condition", "age"), "F"], tolerance = 1e-8)),
+       "14: Euclidean distances above 4 (dbrda divides them by sqrt(n - 1)): the partial table's sums of squares are still adonis2's")
+r <- run_bm("condition + Condition(probing_depth)", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && is.na(p_of(r, "condition")) && any(startsWith(r$out, "# WARNING: the within-block p-values are NA: Condition(probing_depth) varies within the blocks of subject_ID")),
+       "14: a condition that varies within blocks: NA with the WARNING")
+r <- run_bm("condition + Condition(subject_ID)", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && !is.na(p_of(r, "condition")) && !any(grepl("WARNING", r$out)), "14: Condition(subject_ID) with blocks of subject_ID: tested within blocks")
+r <- run_bm("condition + Condition(probing_depth + subject_ID)", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && !is.na(p_of(r, "condition")) && !any(grepl("WARNING", r$out)), "14: conditions that hold the blocks: no WZ rule, condition tested within blocks")
+r <- run_bm("condition + age + Condition(smoking)", blocks = "subject_ID", perms = "19"); tb <- table_of(r$out)
+expect(r$status == 0 && !is.na(tb["age", "Pr(>F)"]) && tb["age", "Permutation"] == "whole" && tb["condition", "Permutation"] == "within" &&
+       any(grepl("those of the subject-level terms from relabelling whole blocks with smoking in every fit", r$out, fixed = TRUE)),
+       "14: a subject-level term next to a subject-level condition: relabelled whole blocks, with the condition in every fit")
+r <- run_bm("condition + age + Condition(smoking)", by = "none", perms = "19")
+expect(r$status == 0 && any(grepl("Its Model row tests the terms together, given smoking (adonis2 by = \"none\" would test smoking with them)", r$out, fixed = TRUE)),
+       "14: by none, the NOTE says what the Model row tests")
+
+# 15. (Task 11d) crosscheck item 18: a covariate tested within blocks that varies mostly between them, next to another
+#     term that varies within blocks, has no p-value (NA) when at least half its variance lies between blocks
+mb <- fx; mb$between <- as.numeric(factor(mb$subject_ID)) + rep(c(-0.05, 0, 0.05), length.out = nrow(mb))
+mb_map <- file.path(tmp, "mostly_between.txt"); write.table(mb, mb_map, sep = "\t", quote = FALSE, row.names = FALSE)
+r <- run_bm("condition + between", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r$status == 0 && is.na(p_of(r, "between")) && !is.na(p_of(r, "condition")) &&
+       any(grepl("^# WARNING: between has no p-value \\(NA\\): an estimated (99|100)% of its variance after condition lies between the blocks of subject_ID", r$out)),
+       "15: a covariate with almost all its variance between blocks: NA with the WARNING")
+r <- run_bm("between + condition", by = "terms", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r$status == 0 && is.na(p_of(r, "between")) && !is.na(p_of(r, "condition")), "15: written first, by terms: NA too (vegan divides by the full model's residual)")
+r <- run_bm("condition + between + Condition(subject_ID)", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r$status == 0 && !is.na(p_of(r, "between")) && !any(grepl("has no p-value", r$out)), "15: Condition(subject_ID) holds the blocks: no NA")
+s15 <- as.integer(factor(mb$subject_ID)); mb$x4 <- (s15 %% 5) * 0.7 + rep(c(-1.1, 0.2, 0.9), length.out = nrow(mb))   # 40% of its variance between subjects
+write.table(mb, mb_map, sep = "\t", quote = FALSE, row.names = FALSE)
+r <- run_bm("condition + x4", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r$status == 0 && !is.na(p_of(r, "x4")) && any(startsWith(r$out, "# NOTE: x4 varies between the blocks of subject_ID as well as within them (an estimated 40% of its variance after condition lies between blocks)")),
+       "15: a share from 0.3 to 0.5: the p-value with a NOTE")
+# (revision 2) shares are taken after the Condition() columns: z7, constant within subjects, holds the part of x6 that
+# lies between them, so x6 is NA without Condition(z7) and tested with it; a factor's verdict is the same for its codings;
+# a formula with nothing to test stops
+mb$z7 <- s15 %% 7; mb$x6 <- mb$z7 + rep(c(-1.2, 0, 1.2), length.out = nrow(mb)) * c(1, 0.6)[s15 %% 2 + 1]   # 79% of x6 between subjects
+lv <- c("a", "b", "c"); sg <- seq(2, nrow(mb), by = 6); mb$g <- lv[s15 %% 3 + 1]; mb$g[sg] <- lv[(s15[sg] + 1) %% 3 + 1]   # 60% taken together after condition
+write.table(mb, mb_map, sep = "\t", quote = FALSE, row.names = FALSE)
+r1 <- run_bm("condition + x6", blocks = "subject_ID", perms = "19", mapping = mb_map); r2 <- run_bm("condition + x6 + Condition(z7)", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r1$status == 0 && is.na(p_of(r1, "x6")) && r2$status == 0 && !is.na(p_of(r2, "x6")) && !any(grepl("x6 has no p-value|x6 varies between", r2$out)),
+       "15: Condition(z7) holds the part of x6 between subjects: x6 is NA without it and tested with it")
+r1 <- run_bm("condition + g", blocks = "subject_ID", perms = "19", mapping = mb_map); r2 <- run_bm("condition + C(g, contr.sum)", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r1$status == 0 && r2$status == 0 && is.na(p_of(r1, "g")) && is.na(p_of(r2, "C(g, contr.sum)")) &&
+       any(grepl("^# WARNING: g has no p-value \\(NA\\): an estimated 60% of the variance of its 2 columns taken together after condition", r1$out)) &&
+       any(grepl("^# WARNING: C\\(g, contr.sum\\) has no p-value \\(NA\\): an estimated 60% of the variance of its 2 columns taken together after condition", r2$out)),
+       "15: a factor of 2 columns: the same share and verdict under contr.treatment and contr.sum")
+# (fix round 1, finding 5) by onedf each row is a column, with a verdict of its own: k6's level L6 is held by 3 whole
+# subjects and by 1 sample of a 4th (so 11c's check of levels held only by blocks with no other level, which would make
+# all of k6 NA, does not apply); k6 taken together is not between subjects (no line by margin), but its column k6L6,
+# given condition and the columns before it, mostly is: that row alone is NA, the other columns of k6 keep their p-values
+mb$k6 <- ifelse((s15 %% 5 == 0 & s15 != 20) | (s15 == 20 & mb$visit == 1), "L6", paste0("L", (s15 + mb$visit) %% 5 + 1))
+write.table(mb, mb_map, sep = "\t", quote = FALSE, row.names = FALSE)
+r1 <- run_bm("condition + k6", blocks = "subject_ID", perms = "19", mapping = mb_map); r2 <- run_bm("condition + k6", by = "onedf", blocks = "subject_ID", perms = "19", mapping = mb_map)
+expect(r1$status == 0 && !is.na(p_of(r1, "k6")) && !any(grepl("k6 has no p-value|k6 varies between", r1$out)) && r2$status == 0 && is.na(p_of(r2, "k6L6")) &&
+       all(!is.na(vapply(paste0("k6L", 2:5), p_of, 0, r = r2))) && !is.na(p_of(r2, "conditionB")) &&
+       sum(grepl("^# WARNING: k6L6 \\(a column of k6\\) has no p-value \\(NA\\): an estimated [0-9]+% of its variance after condition, k6L2, k6L3, k6L4 and k6L5 lies between the blocks of subject_ID", r2$out)) == 1,
+       "15: by onedf, the column k6L6 alone is NA, with the WARNING; k6 by margin and its other columns keep their p-values")
+r <- run_bm("1")
+expect(r$status != 0 && length(r$out) == 0 && any(grepl("The formula '1' has no terms to test, e.g. condition + age (config key beta_models (model 'main'): formula)", r$stderr, fixed = TRUE)),
+       "15: '1' has no terms to test")
+
+# 16. (Task 11d) constrained ordinations: Condition() is vegan's own partial model (the same sums of squares as vegan's
+#     fit of the formula), and for cca the WZ rule makes the within-block p-values NA
+pv16 <- function(lines, row) { f <- fields(lines, row); suppressWarnings(as.numeric(f[length(f) - 1])) }   # pv(), which section 10's loop variable masks
+r <- co_run("condition + age + Condition(smoking)", file.path(tmp, "dbrda_cond.txt"), perms = "19"); txt <- readLines(file.path(tmp, "dbrda_cond.txt"), warn = FALSE)
+vf <- anova(dbrda(Dk ~ condition + age + Condition(smoking), data = fx[ok, ]), by = "margin", permutations = 9)
+expect(r$status == 0 && any(grepl("# model: D ~ condition + age + Condition(smoking) | method = dbrda", txt, fixed = TRUE)) &&
+       isTRUE(all.equal(as.numeric(fields(sec("## anova by margin"), "condition")[3]), vf["condition", "SumOfSqs"], tolerance = 1e-6)), "16: dbrda with Condition(): vegan's sums of squares")
+fa <- fields(sec("## anova by margin"), "age")
+expect(!is.na(pv16(sec("## anova by margin"), "age")) && fa[length(fa)] == "whole", "16: dbrda: age next to Condition(smoking) is relabelled in whole blocks, with a p-value")
+r <- run_script(co, c("-t", "cca", "-i", shQuote(tsv), "-m", shQuote(map), paste0("--formula=", shQuote("condition + probing_depth + Condition(visit)")), "-k", "subject_ID", "-p", "19",
+                      "-o", shQuote(file.path(tmp, "cca_wz.txt")), "-s", shQuote(file.path(tmp, "cca_wz.svg"))))
+txt <- readLines(file.path(tmp, "cca_wz.txt"), warn = FALSE)
+expect(r$status == 0 && is.na(pv16(sec("## anova by margin"), "probing_depth")) && any(startsWith(txt, "# WARNING: the within-block p-values are NA: Condition(visit) varies within the blocks")),
+       "16: cca with a condition that varies within blocks: NA with the WARNING")
+r <- co_run("1", file.path(tmp, "dbrda_one.txt"))
+expect(r$status != 0 && !file.exists(file.path(tmp, "dbrda_one.txt")) && any(grepl("The formula '1' has no terms to test, e.g. condition + age (config key", r$stderr, fixed = TRUE)),
+       "16: '1' has no terms to test")
+
+# 17. (Task 11d, fix round 4) a comparison in brackets: R writes the label of (age > 50) without them, as age > 50, which
+#     adonis2 (it rebuilds its formula from the labels) and the scripts' joins of labels then read as a comparison of
+#     everything around it. The scripts give vegan I((age > 50)) and print the label as R writes it; the sums of squares
+#     are those of I(age > 50), by every 'by', with blocks, and for dbrda (whose output equals 0671b00's)
+for (by in c("terms", "margin", "onedf", "none")) {
+  r <- run_bm("(age > 50) + condition", by = by, perms = "9"); tb <- table_of(r$out)
+  ad <- adonis2(Dk ~ I(age > 50) + condition, data = fx[ok, ], by = if (by == "none") NULL else by, permutations = 9)
+  expect(r$status == 0 && identical(rownames(tb), sub("I(age > 50)", "age > 50", rownames(ad), fixed = TRUE)) &&
+         isTRUE(all.equal(tb$SumOfSqs, ad$SumOfSqs, tolerance = 1e-8)) && isTRUE(all.equal(tb$F, ad$F, tolerance = 1e-8)),
+         paste("17: (age > 50) + condition by", by, "runs, with the rows, sums of squares and F of I(age > 50) + condition"))
+}
+r <- run_bm("(age > 50) * condition", by = "terms", blocks = "subject_ID", perms = "19"); tb <- table_of(r$out)
+at <- adonis2(Dk ~ I(age > 50) * condition, data = fx[ok, ], by = "terms", permutations = 9)
+expect(r$status == 0 && identical(rownames(tb)[1:3], c("age > 50", "condition", "age > 50:condition")) &&
+       isTRUE(all.equal(tb$SumOfSqs, at$SumOfSqs, tolerance = 1e-8)) && is.na(p_of(r, "age > 50")) && tb["age > 50:condition", "Permutation"] == "within" &&
+       any(startsWith(r$out, "# WARNING: age > 50 has no p-value (NA): relabelling age among the blocks of subject_ID would also scramble age > 50:condition")),
+       "17: (age > 50) * condition with blocks: the interaction is tested within blocks, and the subject-level main effect is NA with the WARNING")
+r <- co_run("(age > 50) * condition", file.path(tmp, "dbrda_loose.txt")); txt <- readLines(file.path(tmp, "dbrda_loose.txt"), warn = FALSE)
+vt <- anova(dbrda(Dk ~ I(age > 50) * condition, data = fx[ok, ]), by = "terms", permutations = 9)
+ss_of <- function(lines, row) { f <- fields(lines, row); as.numeric(f[length(f) - 3]) }   # Df, SumOfSqs, F, Pr(>F), Permutation
+expect(r$status == 0 && isTRUE(all.equal(sapply(c("age > 50", "condition", "age > 50:condition"), ss_of, lines = sec("## anova by terms")),
+                                         vt[c("I(age > 50)", "condition", "I(age > 50):condition"), "SumOfSqs"], tolerance = 1e-6, check.attributes = FALSE)) &&
+       !is.na(pv16(sec("## anova by margin"), "age > 50:condition")),
+       "17: dbrda, (age > 50) * condition: the rows by terms as R writes them, with vegan's sums of squares of I(age > 50) * condition")
+
+# 18. (Task 11d, fix round 4) item 19: by none with blocks, the overall test of a model whose columns hold a part that is
+#     constant within every block, although no term is (condition + condition:smoking), tests only the part that varies
+#     within blocks: the NOTE names that part's subject-level variables (smoking, not condition); nothing when the model
+#     has no such part (probing_depth + probing_depth:age) or the conditions hold it (Condition(age)). adonis2 and dbrda
+i19 <- paste("# NOTE: the overall test, with permutations within blocks of subject_ID, tests only the part of the model that varies within blocks, given its",
+             "subject-level part (smoking): permutations within blocks never move a subject-level part.")
+for (f in c("condition + condition:smoking", "probing_depth + probing_depth:age", "condition + age:condition + Condition(age)")) {
+  ra <- run_bm(f, by = "none", blocks = "subject_ID", perms = "19")
+  rc <- co_run(f, file.path(tmp, "dbrda_i19.txt")); tc <- readLines(file.path(tmp, "dbrda_i19.txt"), warn = FALSE)
+  want <- if (f == "condition + condition:smoking") i19 else character()
+  expect(ra$status == 0 && rc$status == 0 && identical(grep("^# NOTE: the overall test", ra$out, value = TRUE), want) &&
+         identical(grep("^# NOTE: the overall test", tc, value = TRUE), want), paste("18: item 19, the overall test's NOTE for", f, "(adonis2 by none and dbrda)"))
+}
+
+# 19. (Task 11d, fix round 4) by margin, a partial model keeps adonis2's rows: condition * age + Condition(smoking) tests
+#     only condition:age (vegan's anova of the partial fit by margin would add condition and age, tested given their own
+#     interaction), with adonis2's sum of squares and F for smoking + condition * age by margin
+r <- run_bm("condition * age + Condition(smoking)", perms = "9"); tb <- table_of(r$out)
+am <- adonis2(Dk ~ smoking + condition * age, data = fx[ok, ], by = "margin", permutations = 9)
+expect(r$status == 0 && identical(rownames(tb), c("Condition(smoking)", "condition:age", "Residual", "Total")) &&
+       isTRUE(all.equal(unlist(tb["condition:age", c("SumOfSqs", "F")]), unlist(am["condition:age", c("SumOfSqs", "F")]), tolerance = 1e-8, check.attributes = FALSE)),
+       "19: condition * age + Condition(smoking) by margin: only condition:age, with adonis2's sum of squares and F")
 
 unlink(tmp, recursive = TRUE)

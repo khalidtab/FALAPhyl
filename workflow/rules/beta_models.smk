@@ -36,69 +36,20 @@ def _blocks_setting(value, key):
         raise WorkflowError("Config key %s: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations." % key)
     return text
 
-def _refused_formula(formula):
-    r"""True when a beta_models formula calls Condition() (also spelled `Condition`(x), "Condition"(x) or vegan::Condition(x),
-    or with a space or a line break before the bracket; a quoted or backticked name with an escape counts too, as R decodes
-    it: `Cond\x69tion`(x) is Condition(x)), or has a '|' outside I(...), backticks and quotes: (1 | subject) would be
-    evaluated as a logical OR, while I(age > 50 | smoking == "yes") is one. It reads the formula as R's parser does:
-    strings, raw strings (r"(...)"), backticked names, %op% operators and comments (from # to the end of the line)."""
-    s, i, word, depth, in_I = str(formula), 0, None, 0, []
-    while i < len(s):
-        c = s[i]
-        if c in "\"'`":                              # a string or a backticked name: skip it, keep its text as the word
-            j = i + 1
-            while j < len(s) and s[j] != c:
-                j += 2 if s[j] == "\\" else 1
-            word, i = s[i + 1:j], j + 1
-            continue
-        if c.isspace():
-            i += 1
-            continue
-        if c == "#":                                 # a comment, which R reads as a space
-            i = s.find("\n", i) % (len(s) + 1)
-            continue
-        if c == "%":                                 # an operator such as %in%: one token, to the next %
-            i = s.find("%", i + 1) % (len(s) + 1) + 1
-            word = None
-            continue
-        m = re.match(r"[\w.]+", s[i:])
-        raw = m and m.group() in ("r", "R") and re.match(r"""(["'])(-*)([(\[{])""", s[i + 1:])
-        if raw:                                      # a raw string, r"(...)" or R'--[...]--': skip it to its closing delimiter
-            end = {"(": ")", "[": "]", "{": "}"}[raw.group(3)] + raw.group(2) + raw.group(1)
-            j = s.find(end, i + 1 + raw.end()) % (len(s) + 1)
-            word, i = s[i + 1 + raw.end():j], j + len(end)
-            continue
-        if m:
-            word, i = m.group(), i + m.end()
-            continue
-        if c == "(":
-            if word == "Condition" or "\\" in (word or ""):
-                return True
-            depth += 1
-            if word == "I":
-                in_I.append(depth)
-        elif c == ")":
-            if in_I and in_I[-1] == depth:
-                in_I.pop()
-            depth -= 1
-        elif c == "|" and not in_I:
-            return True
-        word, i = None, i + 1
-    return False
-
 BETA_MODELS = {m["name"]: m for m in (config.get("beta_models") or [])}
 if len(BETA_MODELS) != len(config.get("beta_models") or []):
     raise WorkflowError("Config key beta_models: every model needs a unique name.")
 for _name, _m in BETA_MODELS.items():
     for _key in ("formula",):
-        if not _m.get(_key):
+        if _m.get(_key) is None or _m.get(_key) == "":
             raise WorkflowError("Config key beta_models: model '%s' has no %s." % (_name, _key))
     if _m.get("by", "margin") not in ("terms", "margin", "onedf", "none"):
         raise WorkflowError("Config key beta_models: model '%s' has by='%s'; use terms, margin, onedf or none." % (_name, _m.get("by")))
     if "–" in _name or "/" in _name:
         raise WorkflowError("Config key beta_models: model name '%s' must not contain '/' or an en dash." % _name)
-    if _refused_formula(_m["formula"]):
-        raise WorkflowError("Config key beta_models: model '%s' has Condition() or '|' in its formula; partial models are not supported (adonis2 has no Condition()). Put the covariate in the formula as a term." % _name)
+    _m["formula"] = formula_check(_m["formula"], "Config key beta_models: model '%s'" % _name, "beta")   # formula_scan.py: one line, or stop
+    if not _m["formula"]:                                    # spaces or line breaks only
+        raise WorkflowError("Config key beta_models: model '%s' has no formula." % _name)
     _perms = _permutations(_m)   # vegan 2.7-5 cannot test with fewer than 2
     if isinstance(_perms, bool) or not isinstance(_perms, int) or _perms < 2:
         raise WorkflowError("Config key beta_models: model '%s' has permutations: %s; use a whole number of at least 2 (999 by default)." % (_name, _perms))
@@ -187,7 +138,7 @@ rule adonis2_model: # PERMANOVA with several variables in one model (adonis2); o
       "data/logs/ADONIS2–{sample}–{dist}–{model}.txt"
    message: "Beta diversity - {wildcards.dist}: Calculating the adonis2 model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/beta_models.R -i {input} -o {output} -m data/{wildcards.sample}.txt -f {params.formula:q} -b {params.by} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} > {log} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/beta_models.R -i {input} -o {output} -m data/{wildcards.sample}.txt --formula={params.formula:q} -b {params.by} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} > {log} 2>&1"
 
 def _ordination_input(wildcards):
     if wildcards.method == "dbrda":
@@ -238,7 +189,7 @@ rule constrained_ordination_: # dbRDA on a distance matrix, RDA on CLR counts or
       "data/logs/ORDINATION–{sample}–{method}–{dist}–{model}.txt"
    message: "Beta diversity - {wildcards.dist}: Constrained ordination ({wildcards.method}) for model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/constrained_ordination.R -t {wildcards.method} -i {input} -o {output.txt} -s {output.svg} -m data/{wildcards.sample}.txt -f {params.formula:q} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} -x {params.width} -y {params.height} > {log} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/constrained_ordination.R -t {wildcards.method} -i {input} -o {output.txt} -s {output.svg} -m data/{wildcards.sample}.txt --formula={params.formula:q} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} -x {params.width} -y {params.height} > {log} 2>&1"
 
 rule beta_models:
    input:

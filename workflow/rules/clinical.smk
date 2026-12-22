@@ -2,9 +2,9 @@
 # Off unless "variables" lists at least one mapping column; with the block absent or the list empty the target
 # "clinical" resolves to nothing.
 
-CLINICAL = {"variables": [], "covariates": [], "random_effect": "", "min_prevalence": 0.1}
+CLINICAL = {"variables": [], "covariates": [], "formula": "", "random_effect": "", "min_prevalence": 0.1}
 if not isinstance(config.get("clinical_association") or {}, dict):
-    raise WorkflowError("Config key clinical_association must be a block with variables, covariates, random_effect and min_prevalence.")
+    raise WorkflowError("Config key clinical_association must be a block with variables, formula (or covariates and random_effect) and min_prevalence.")
 CLINICAL.update(config.get("clinical_association") or {})
 
 def _clinical_columns(key):
@@ -23,8 +23,15 @@ for _v in CLINICAL_VARS:
 for _c in CLINICAL_COVS:
     if "," in _c:
         raise WorkflowError("Config key clinical_association: covariate '%s' must not contain a comma." % _c)
+# formula: the covariates as a model formula (formula_scan.py); the legacy keys covariates and random_effect are that
+# formula too, so only one of the two styles may be set
+CLINICAL_FORMULA = formula_text(CLINICAL.get("formula"), "Config key clinical_association")
+if CLINICAL_FORMULA and (CLINICAL_COVS or str(CLINICAL.get("random_effect") or "").strip()):
+    raise WorkflowError('Config key clinical_association: set either formula, or covariates and random_effect, not both; e.g. formula: "age + smoking + (1 | subject_ID)".')
+if CLINICAL_FORMULA:
+    CLINICAL_FORMULA = formula_check(CLINICAL_FORMULA, "Config key clinical_association", "clinical")
 
-rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adjusted for the covariates, with an optional random intercept
+rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adjusted for the terms of the formula (or the covariates and random intercept)
    conda:
       "../../workflow/envs/maaslin3.yaml"
    wildcard_constraints:
@@ -50,6 +57,7 @@ rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adju
               "Variable": "{variable}"})
    params:
       covariates=lambda w: ",".join(c for c in CLINICAL_COVS if c != w.variable),
+      formula=CLINICAL_FORMULA,
       random_effect=str(CLINICAL.get("random_effect") or ""),
       min_prevalence=CLINICAL.get("min_prevalence"),
       width=config["width"][0],
@@ -59,10 +67,10 @@ rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adju
    log:
       "data/logs/clinical–{sample}–{variable}.txt"
    message: "Clinical association: MaAsLin 3 for {wildcards.variable} in {wildcards.sample}"
-   # covariates and random_effect are often empty, and Snakemake's :q leaves an empty value unquoted, so "-c " would
-   # swallow the next flag. The --option=value form keeps an empty value attached to its option.
+   # formula, covariates and random_effect are often empty, and Snakemake's :q leaves an empty value unquoted, so "-c "
+   # would swallow the next flag. The --option=value form keeps an empty value attached to its option.
    shell:
-      "Rscript --vanilla ./workflow/scripts/clinical_association.R -i {input.tsv:q} -m {input.map:q} -v {wildcards.variable:q} --covariates={params.covariates:q} --random_effect={params.random_effect:q} -p {params.min_prevalence:q} -o {output.tsv:q} -s {output.svg:q} -x {params.width} -y {params.height} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/clinical_association.R -i {input.tsv:q} -m {input.map:q} -v {wildcards.variable:q} --formula={params.formula:q} --covariates={params.covariates:q} --random_effect={params.random_effect:q} -p {params.min_prevalence:q} -o {output.tsv:q} -s {output.svg:q} -x {params.width} -y {params.height} > {log:q} 2>&1"
 
 rule clinical:
    input:

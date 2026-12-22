@@ -62,12 +62,14 @@ pd <- r$tab
 
 # 1b. Numeric subject IDs (1..20) are a grouping label too: same fits as the text IDs. maaslin3 z-scores numeric
 #     metadata, and a numeric random effect used to crash in fitting_wrap_up ("only 0's may be mixed with negative subscripts").
+#     (fix round 3) Their groups are in numeric order, as factor() and 0671b00 put them, which is the order of the text IDs
+#     subj01 ... subj20: the same table byte for byte in columns 1-10 (those of 0671b00); lme4's last digits depend on it
 num <- fixture
 num$subject_ID <- as.integer(sub("subj", "", num$subject_ID))
 r <- run_ca("probing_depth", random = "subject_ID", name = "pd_num", mapping = write_map(num, "num_ids.txt"))
 expect(r$status == 0, failed("numeric subject IDs", r))
-same <- function(t) { t <- t[order(t$model, t$Feature), c("Feature", "model", "coef", "pval", "qval", "N")]; rownames(t) <- NULL; t }
-expect(isTRUE(all.equal(same(pd), same(r$tab), tolerance = 1e-6)), "numeric subject IDs must give the same results as text IDs")
+cols10 <- function(name) vapply(strsplit(readLines(file.path(tmp, paste0(name, ".tsv"))), "\t", fixed = TRUE), function(f) paste(f[1:10], collapse = "\t"), "")
+expect(identical(cols10("pd_num"), cols10("pd")), "numeric subject IDs must give the table of the text IDs, byte for byte in columns 1-10")
 
 # 2. Review Focus 2: NA in a covariate (3 missing ages) -> complete cases, and the log says how many were dropped
 r <- run_ca("probing_depth", covariates = "age,smoking", random = "subject_ID", name = "cov")
@@ -221,6 +223,131 @@ if (!nzchar(smk)) {
   }
   # visit is adjusted for age (3 missing): the covariate reached the script
   expect(any(grepl("n = 57 (3 dropped: missing age)", rule_log("visit"), fixed = TRUE)), "visit must be adjusted for the covariate age")
+  # (Task 11d) the formula reaches the script as --formula=...; formula next to covariates stops at parse time
+  dry <- function(cfg) {
+    o <- suppressWarnings(system2(smk, c("-s", shQuote(file.path(wd, "workflow", "snakefile")), "-d", shQuote(wd), "--cores", "1", "-n", "-p", "-F", "clinical",
+                                       "--allowed-rules", "clinical_association", "clinical",
+                                       "--configfile", shQuote(file.path(root, "tests", "falaphyl_test.yaml")), "--config", shQuote(cfg)),
+                                  stdout = TRUE, stderr = TRUE, env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":"))))))
+    list(status = if (is.null(attr(o, "status"))) 0 else attr(o, "status"), out = o)
+  }
+  d <- dry('clinical_association={variables: [visit], covariates: [], random_effect: "", formula: "age + (1 | subject_ID)"}')   # --config merges into the test config's block
+  expect(d$status == 0 && any(grepl("-v visit --formula='age + (1 | subject_ID)' --covariates= --random_effect= -p", d$out, fixed = TRUE)),
+         paste("the formula must reach the script:", paste(tail(d$out, 5), collapse = " | ")))
+  d <- dry('clinical_association={variables: [visit], covariates: [age], formula: "smoking"}')
+  expect(d$status != 0 && any(grepl('Config key clinical_association: set either formula, or covariates and random_effect, not both; e.g. formula: "age + smoking + (1 | subject_ID)".', d$out, fixed = TRUE)),
+         paste("formula next to covariates must stop at parse time:", paste(tail(d$out, 5), collapse = " | ")))
+  d <- dry('clinical_association={variables: [visit], covariates: [], random_effect: "", formula: "log(age) + s(age)"}')
+  expect(d$status != 0 && any(grepl("Config key clinical_association: s(age) is a smooth term of mgcv, which MaAsLin 3 cannot fit", d$out, fixed = TRUE)),
+         paste("s() must stop at parse time:", paste(tail(d$out, 5), collapse = " | ")))
 }
+
+# 10. (Task 11d) the formula: the legacy keys are read as the formula `age` + `smoking` + (1 | `subject_ID`), so the
+#     same formula gives the same table; the table gains a last column, term
+run_cf <- function(variable, formula, name = "f", mapping = map, covariates = "", table = tsv) {
+  out <- file.path(tmp, paste0(name, ".tsv")); svg <- file.path(tmp, paste0(name, ".svg")); unlink(c(out, svg))
+  r <- run_script(ca, c("-i", shQuote(table), "-m", shQuote(mapping), "-v", shQuote(variable), paste0("--formula=", shQuote(formula)),
+                        "-c", shQuote(covariates), "-o", shQuote(out), "-s", shQuote(svg), "-x", "8", "-y", "6"))
+  r$log <- c(r$stdout, r$stderr)
+  r$tab <- if (file.exists(out)) read.delim(out, check.names = FALSE, quote = "", stringsAsFactors = FALSE) else NULL
+  r$svg <- if (file.exists(svg)) paste(readLines(svg, warn = FALSE), collapse = "\n") else NULL
+  r
+}
+r1 <- run_ca("probing_depth", covariates = "age,smoking", random = "subject_ID", name = "leg")
+r2 <- run_cf("probing_depth", "age + smoking + (1 | subject_ID)", name = "frm")
+expect(r1$status == 0 && r2$status == 0, failed("10: the legacy keys and the formula", if (r1$status) r1 else r2))
+expect(identical(colnames(r2$tab), c(cols, "contrast", "error", "term")) && all(r2$tab$term == "probing_depth"), "10: 11 columns, term last")
+expect(identical(r1$tab[, 1:10], r2$tab[, 1:10]), "10: the formula age + smoking + (1 | subject_ID) must give the legacy table, to the last bit")
+
+# 11. an interaction with the variable is a term of its own: its rows, contrasts and q-values (BH within each term)
+r <- run_cf("probing_depth", "smoking + probing_depth:smoking + (1 | subject_ID)", name = "ix")
+expect(r$status == 0, failed("11: probing_depth:smoking", r))
+expect(identical(unique(r$tab$term[r$tab$model == "abundance"]), c("probing_depth", "probing_depth:smoking")), "11: the main effect first, then the interaction")
+expect(all(grepl("^per SD \\([0-9.]+\\) at smoking = no \\(reference\\)$", r$tab$contrast[r$tab$term == "probing_depth"])) &&
+       all(grepl("^per SD \\([0-9.]+\\), by smoking \\(yes vs no\\)$", r$tab$contrast[r$tab$term == "probing_depth:smoking"])), "11: the contrasts name the reference and the partner")
+expect(all(vapply(unique(r$tab$term), function(t) bh_within(r$tab[r$tab$term == t, ]), logical(1))), "11: q-values are BH within each term")
+expect(any(startsWith(r$log, "probing_depth:smoking, abundance model: 120 features tested")), "11: the log counts the interaction's associations")
+
+# 12. group() is MaAsLin 3's joint test of the levels (no coefficient); ordered() compares successive levels
+r <- run_cf("condition", "group(condition) + age", name = "grp")
+expect(r$status == 0 && all(r$tab$term == "group(condition)") && all(is.na(r$tab$coef)) && all(r$tab$contrast == "joint test of A, B, C") &&
+       grepl("joint tests of its levels", r$svg, fixed = TRUE), failed("12: group(condition)", r))
+r <- run_cf("condition", "ordered(condition)", name = "ord")
+expect(r$status == 0 && setequal(r$tab$contrast, c("B vs A", "C vs B")) && all(r$tab$term == "ordered(condition)"), failed("12: ordered(condition)", r))
+
+# 13. refusals: the variable inside a function (M45), formula next to the legacy keys (M47), offset(), the variable's
+#     term removed, and the variable's terms aliased with the formula's (M46); none of them runs MaAsLin 3
+refused <- function(r, msg, what) expect(r$status != 0 && any(grepl(msg, r$stderr, fixed = TRUE)) && is.null(r$tab), paste(what, "must stop with:", msg, "got:", paste(tail(r$stderr, 3), collapse = " ")))
+refused(run_cf("probing_depth", "log(probing_depth)"), "The clinical variable probing_depth is used inside 'log(probing_depth)' in the formula.", "13: M45")
+refused(run_cf("probing_depth", "smoking", covariates = "age"), "Set either formula, or covariates and random_effect, not both; e.g. formula: \"age + smoking + (1 | subject_ID)\" (config key clinical_association: formula).", "13: M47")
+refused(run_cf("probing_depth", "offset(log(age))"), "offset(log(age)) cannot be used in a clinical_association formula: MaAsLin 3 adds the same offset to its abundance model (log2 scale) and its prevalence model (log-odds scale)", "13: offset()")
+refused(run_cf("probing_depth", "age - probing_depth"), "The formula removes the term of clinical variable probing_depth, which is always a term of its own; remove '- probing_depth' from the formula (config key clinical_association: formula).", "13: '- variable'")
+refused(run_cf("condition", "visit + condition:visit"), "The terms of clinical variable condition are aliased with other terms of the formula (conditionB:visit, conditionC:visit): MaAsLin 3 cannot estimate them.", "13: M46")
+
+# 14. two random-effect terms with fewer than 4 samples per group: MaAsLin 3 1.2.0 stops on small_random_effects, so the
+#     prevalence rows come from a second run with the groupings as fixed effects; (x || g) is (1 | g) + (0 + x | g)
+r <- run_cf("probing_depth", "(1 | subject_ID) + (1 | batch)", name = "two")
+expect(r$status == 0 && any(startsWith(r$log, "MaAsLin 3 1.2.0 cannot use small_random_effects with more than one random-effect term, so the prevalence model was fitted in a second MaAsLin 3 run with subject_ID and batch as fixed effects")) &&
+       !any(grepl("random slope", r$log, fixed = TRUE)) && setequal(r$tab$model, c("abundance", "prevalence")), failed("14: two random intercepts", r))
+# (fix round 3) with a random slope, the log says that the prevalence model has none, as it does for one random-effect term
+r <- run_cf("probing_depth", "(probing_depth || subject_ID)", name = "dbar")
+expect(r$status == 0 && paste("MaAsLin 3 1.2.0 cannot use small_random_effects with more than one random-effect term, so the prevalence model was fitted in a second MaAsLin 3 run with",
+                              "subject_ID as a fixed effect, as small_random_effects does for one; the abundance rows come from the first run, with the random effects; the prevalence",
+                              "model has no random slope of probing_depth. The flag 'Prevalence association possibly induced by stronger abundance association' on a prevalence row comes",
+                              "from the second run: MaAsLin 3 sets it from an abundance re-fit of that run, which has subject_ID as a fixed effect too.") %in% r$log, failed("14: ||", r))
+
+# 15. '- 1' is removed with a NOTE when a factor holds the intercept (the same model); strata() runs
+r <- run_cf("condition", "age - 1", name = "noint")
+expect(r$status == 0 && any(r$log == "NOTE: '- 1' was removed: MaAsLin 3 needs an intercept, and condition already holds it, so the fitted model is the same.") &&
+       setequal(r$tab$contrast, c("B vs A", "C vs A")), failed("15: - 1", r))
+r <- run_cf("probing_depth", "smoking + strata(subject_ID)", name = "strata")
+expect(r$status == 0 && nrow(r$tab) == 240 && all(r$tab$term == "probing_depth"), failed("15: strata(subject_ID)", r))
+
+# 16. (Task 11d, revision 1) centring follows validate_formula() (C7): age in age + age:condition is divided by its SD but
+#     not centred, with the NOTE; TRUE/FALSE columns stay logical inside functions; a formula of comparisons is joined to
+#     the variable in brackets; a grouping with one sample per group stops before MaAsLin 3 runs
+r <- run_cf("age", "age:condition", name = "span")
+expect(r$status == 0 && any(r$log == "NOTE: age is not centred, because centring it would change the model (the columns of age, age:condition would span a different space); its effects are at age = 0.") &&
+       all(grepl("^per SD \\([0-9.]+\\) at condition = A \\(reference\\)$", r$tab$contrast[r$tab$term == "age"])), failed("16: age + age:condition", r))
+mlg <- fixture; mlg$smoker <- mlg$smoking == "yes"; lg_map <- write_map(mlg, "map_lgl.txt")
+r <- run_cf("probing_depth", "I(as.numeric(smoker) * age) + smoker", name = "lgl", mapping = lg_map)
+expect(r$status == 0 && all(r$tab$term == "probing_depth") && nrow(r$tab) > 0, failed("16: functions of a TRUE/FALSE column", r))
+r <- run_cf("probing_depth", "age > 50", name = "loose")
+expect(r$status == 0 && all(r$tab$term == "probing_depth") && nrow(r$tab) > 0, failed("16: a comparison as the whole formula", r))
+refused(run_cf("probing_depth", "(1 | subject_ID:visit)"),
+        "has a different value for each of the 60 samples used, so its random effect cannot be told apart from the residual; remove the random effect (config key clinical_association: formula).",
+        "16: one sample per group")
+
+# 17. (Task 11d, revision 2) C7 decides what MaAsLin 3 fits, checked on the values, with copies of age centred beforehand
+#     (age_c) and named with a space (`age yrs`): age + age:condition does not centre age, so its age rows differ from
+#     age_c's; with condition + age:condition the age rows are age_c's (the span is the same, and the slope and the
+#     interaction do not depend on centring); smoking + age + smoking:age centres age, which only the smoking rows show
+#     (they are at the mean age only if age is centred), also for `age yrs`, whose name needs backticks
+mc <- fixture; mc$age_c <- mc$age - mean(mc$age, na.rm = TRUE); mc[["age yrs"]] <- mc$age; c_map <- write_map(mc, "map_centred.txt")
+rows <- function(r, term) { t <- r$tab[r$tab$term == term, c("Feature", "model", "coef", "stderr", "pval", "qval")]; t[order(t$model, t$Feature), -(1:2)] }
+same <- function(a, b) nrow(a) > 0 && isTRUE(all.equal(a, b, tolerance = 1e-6, check.attributes = FALSE))
+ra <- run_cf("age", "age:condition", name = "c7a", mapping = c_map); rc <- run_cf("age_c", "age_c:condition", name = "c7c", mapping = c_map)
+expect(ra$status == 0 && rc$status == 0 && nrow(rows(ra, "age")) == nrow(rows(rc, "age_c")) && nrow(rows(ra, "age")) > 0 &&
+       !isTRUE(all.equal(rows(ra, "age")$coef, rows(rc, "age_c")$coef, tolerance = 1e-6)),
+       "17: age + age:condition does not centre age (C7): its age rows must differ from those of age centred beforehand")
+ra <- run_cf("age", "condition + age:condition", name = "c7b", mapping = c_map); rc <- run_cf("age_c", "condition + age_c:condition", name = "c7d", mapping = c_map)
+expect(ra$status == 0 && rc$status == 0 && same(rows(ra, "age"), rows(rc, "age_c")),
+       "17: age + condition + age:condition: its age rows must equal those of age centred beforehand (the same span)")
+rs <- lapply(c("age", "age_c", "`age yrs`"), function(a) run_cf("smoking", sprintf("%s + smoking:%s", a, a), name = "c7s", mapping = c_map))
+expect(all(vapply(rs, `[[`, 0, "status") == 0) && same(rows(rs[[1]], "smoking"), rows(rs[[2]], "smoking")) && same(rows(rs[[1]], "smoking"), rows(rs[[3]], "smoking")),
+       "17: smoking + age + smoking:age centres age (C7): the smoking rows must be the same for age, age centred beforehand and `age yrs`")
+expect(all(rs[[3]]$tab$contrast[rs[[3]]$tab$term == "smoking"] == "yes vs no at `age yrs` = mean"), "17: a column whose name needs backticks is centred (C7), as a plain name is")
+
+# 18. (Task 11d, fix round 4) a numeric column that is a term and a grouping (vgrp + (1 | subject_ID/vgrp), vgrp 1, 1, 2
+#     over the visits of subjects 1-10 and 2, 3, 3 over those of subjects 11-20) stays a slope: the grouping gets a factor
+#     column of its own (R<k>_), so the fit is that of a copy of the column (vgrp2) as the term, differs from that of
+#     factor(vgrp), and log(vgrp) can be computed (7c80147 made vgrp a factor everywhere: the table of factor(vgrp), and
+#     'log' not meaningful for factors). 12 features keep it quick
+mv <- fixture; s18 <- as.integer(factor(mv$subject_ID)); mv$vgrp <- ifelse(s18 <= 10, c(1, 1, 2)[mv$visit], c(2, 3, 3)[mv$visit]); mv$vgrp2 <- mv$vgrp
+v_map <- write_map(mv, "map_vgrp.txt"); sub12 <- file.path(tmp, "sub12.tsv"); writeLines(head(readLines(tsv), 14), sub12)
+rv <- lapply(c("vgrp", "vgrp2", "factor(vgrp)", "log(vgrp)"), function(t) run_cf("probing_depth", paste(t, "+ (1 | subject_ID/vgrp)"), name = "vg", mapping = v_map, table = sub12))
+expect(all(vapply(rv, `[[`, 0, "status") == 0) && nrow(rv[[1]]$tab) > 0 && identical(rv[[1]]$tab, rv[[2]]$tab) && nrow(rv[[4]]$tab) > 0 &&
+       !isTRUE(all.equal(rv[[1]]$tab$coef, rv[[3]]$tab$coef, tolerance = 1e-6)),
+       "18: vgrp + (1 | subject_ID/vgrp): vgrp is a slope (the table of its copy vgrp2, not that of factor(vgrp)), and log(vgrp) runs")
 
 unlink(tmp, recursive = TRUE)

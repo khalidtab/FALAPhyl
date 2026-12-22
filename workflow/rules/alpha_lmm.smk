@@ -17,8 +17,9 @@ for _alpha_m in (config.get("alpha_models") or []):
                             "and must start with a letter, a digit or '_' (it becomes part of file names)." % _alpha_name)
     if _alpha_name in ALPHA_MODELS:
         raise WorkflowError("Config key alpha_models: the model name '%s' is used twice." % _alpha_name)
-    if not str(_alpha_m.get("formula") or "").strip():
+    if _alpha_m.get("formula") is None or not str(_alpha_m.get("formula")).strip():
         raise WorkflowError("Config key alpha_models: model '%s' has no formula." % _alpha_name)
+    _alpha_m["formula"] = formula_check(_alpha_m["formula"], "Config key alpha_models: model '%s'" % _alpha_name, "alpha")   # formula_scan.py
     if not isinstance(_alpha_m.get("random") or "", str):
         raise WorkflowError("Config key alpha_models: model '%s' needs one column name (or \"\") as random." % _alpha_name)
     ALPHA_MODELS[_alpha_name] = _alpha_m
@@ -49,7 +50,7 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
       "data/logs/alpha_lmm–{sample}–{alpha}–{model}.txt"
    message: "Alpha diversity - {wildcards.alpha}: Fitting the model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} -f {params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} > {log:q} 2>&1"
 
 rule alpha_lmm:
    input:

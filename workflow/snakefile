@@ -1,6 +1,7 @@
 report: "report/workflow.rst"
 
 configfile: "data/falaphyl.yaml"
+include: "rules/formula_scan.py"   # parse-time checks of the model formulas (beta_models, alpha_models, clinical_association)
 include: "rules/alpha_diversity.smk"
 include: "rules/beta_diversity.smk"
 include: "rules/beta_models.smk"
