@@ -7,6 +7,13 @@ mysample:
 group: 
      - condition
 
+# The reference (baseline, default) level of mapping-file columns: effects are relative to it in the model formulas
+# (alpha_models, beta_models, clinical_association), the DA tests (diff, paired_diff) and paired_alpha. One line per
+# column, the level in quotes as the mapping file has it; a column that is not listed keeps the usual order of its
+# levels (README, "Reference levels").
+reference_levels:
+#   condition: "healthy"
+
 # The suffix to the color column in your mapping file. Only one entry possible. Every column in your "group" variable below will have to have a corresponding column ending with the suffix you have written here, otherwise, you will get an error if you are trying to create plots with them
 color: 
      - _color

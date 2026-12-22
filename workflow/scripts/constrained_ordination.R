@@ -9,6 +9,7 @@ here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))
 
 option_list = list(
+  make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the columns of the formula, as the rule passes it: URL-encoded <column>=<level> pairs, each followed by '&' [default none]"),
   make_option(c("-t", "--type"), type="character", default=NULL, help="dbrda | rda | cca"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="dbrda: distance matrix; rda/cca: feature table tsv (features x samples), or the PhILR coordinates (samples x balances) for rda"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
@@ -56,7 +57,7 @@ if (method == "dbrda") {
 map0 = read_mapping(opt$mapping)
 blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
 where = paste0("config key beta_models", if (nzchar(opt$name)) paste0(" (model '", opt$name, "')"), ": formula")
-v = validate_formula(opt$formula, formula_samples(map0, ids), method, where)   # the shared validator (model_utils.R)
+v = validate_formula(opt$formula, formula_samples(map0, ids), method, where, refs = reference_levels_arg(opt$reference_levels))   # the shared validator (model_utils.R)
 if (!nzchar(v$fixed)) fml_stop(where, sprintf("The formula '%s' has no terms to test, e.g. condition + age", v$rhs))
 bf = formula_blocks(v, blocks, opt$blocks_key, opt$name, where)    # strata(g), Error(g) or cluster(g): the blocks g
 blocks = bf$blocks; blocks_key = bf$key
@@ -203,6 +204,8 @@ if (!is.null(opt$svg)) {
   o1 = model_terms(rhs)[attr(stats::terms(stats::as.formula(paste("~", rhs))), "order") == 1]   # colour by the first column of a main effect
   first = c(unlist(lapply(o1, term_vars, map = map)), mod$vars)[1]
   sites$grp = map[[first]]
+  if (first %in% names(reference_levels_arg(opt$reference_levels)) && is.factor(sites$grp))   # config key reference_levels (Task 11e): colours and legend in the usual order
+    sites$grp = factor(as.character(sites$grp), levels = formula_levels(sites$grp))
   mul = function(arr) {   # scale arrows to the site cloud; fall back to max(abs()) when an axis has no spread (e.g. one arrow)
     if (is.null(arr) || !nrow(arr)) return(1)
     r = c(diff(range(sites$A1)) / diff(range(arr[, 1])), diff(range(sites$A2)) / diff(range(arr[, 2])))
@@ -213,6 +216,8 @@ if (!is.null(opt$svg)) {
   }
   p = ggplot(sites, aes(A1, A2)) + geom_hline(yintercept = 0, colour = "grey85") + geom_vline(xintercept = 0, colour = "grey85") +
     geom_point(aes(colour = grp), size = 3, alpha = 0.85) + labs(x = xn, y = yn, colour = first, title = paste0(method, ": ", vegan_rhs(v))) + theme_bw()
+  if (length(v$references))   # the arrows of a listed column are its columns relative to the reference level, which the plot names
+    p = p + labs(subtitle = sprintf("Reference levels (config key reference_levels): %s", paste(names(v$references), v$references, collapse = ", ")))
   bp = sc$biplot
   if (!is.null(bp) && nrow(bp)) {
     bp = as.data.frame(bp[, 1:2, drop = FALSE]); colnames(bp) = c("A1", "A2"); k = mul(as.matrix(bp)); bp = bp * k

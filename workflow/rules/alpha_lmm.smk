@@ -45,12 +45,13 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
               "Model": "{model}"})
    params:
       formula=lambda w: ALPHA_MODELS[w.model]["formula"],
-      random=lambda w: ALPHA_MODELS[w.model].get("random") or ""
+      random=lambda w: ALPHA_MODELS[w.model].get("random") or "",
+      reference_levels=lambda w: reference_arg(formulas=[ALPHA_MODELS[w.model]["formula"]])   # reference_levels.py
    log:
       "data/logs/alpha_lmm–{sample}–{alpha}–{model}.txt"
    message: "Alpha diversity - {wildcards.alpha}: Fitting the model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 rule alpha_lmm:
    input:

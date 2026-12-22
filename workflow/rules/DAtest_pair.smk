@@ -29,13 +29,14 @@ rule testDApair:
               "Description": "{theTest} – Differential abundance for paired samples",
               "Data type": "Text file"})
    params:
-      subjectID=PAIRED_SUBJECT
+      subjectID=PAIRED_SUBJECT,
+      reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    log: 
       "data/logs/testDAPair–{sample}–{group}–{pairwiseCats}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Differential abundance Paired: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subjectID} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subjectID} --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
       '''
 
 

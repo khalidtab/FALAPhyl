@@ -11,6 +11,8 @@ source(file.path(scripts_dir, "da_custom_methods.R"))
 source(file.path(scripts_dir, "da_paired.R"))
 
 option_list = list(
+  make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the group column, as the rule passes it: URL-encoded <column>=<level>& [default none]"),
+  make_option("--reference_map", type="character", default="", help="The analysis' mapping file (data/<sample>.txt), in which the reference level must be a value of the group column"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="Biom file", metavar="Features input file formatted as biom"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file", metavar="Input mapping file"),
   make_option(c("-c", "--category"), type="character", default=NULL, help="Category", metavar="Name of category column to compare"),
@@ -49,7 +51,8 @@ df[] = lapply(df, as.numeric)
 df = t(df) %>% as.data.frame(.)
 if (ncol(df) != length(d$samples)) stop("The table ", opt$input, " gave ", ncol(df), " samples to readr and ", length(d$samples), " to base R.", call. = FALSE)
 df = paired_counts(df, d)   # the kept samples, with a subject's samples in a group summed
-vec = d$group
+ref = da_reference(d$group, opt$category, opt$reference_levels, opt$reference_map, scripts_dir, "paired_diff")
+vec = ref$vec   # config key reference_levels (Task 11e): the reference level first
 subject = d$subject
 
 # The same samples as the spike-in step, then the prefiltering (as diff does on the real data) on them
@@ -68,4 +71,4 @@ if (mymethod %in% names(falaphyl_custom_methods)) {
 if (mymethod %in% .paired_formula_codes && all(is.na(final$pval))) {
   stop("Paired ", mymethod, " gave no p-value for any feature: DAtest's paired t.test()/wilcox.test() calls failed (see da_paired.R).", call. = FALSE)
 }
-write_tsv(final,opt$output)
+write_tsv(da_name_reference(final, ref),opt$output)

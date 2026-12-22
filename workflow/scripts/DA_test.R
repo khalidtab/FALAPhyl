@@ -11,6 +11,8 @@ here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "da_custom_methods.R"))
 
 option_list = list(
+  make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the group column, as the rule passes it: URL-encoded <column>=<level>& [default none]"),
+  make_option("--reference_map", type="character", default="", help="The analysis' mapping file (data/<sample>.txt), in which the reference level must be a value of the group column"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="Biom file", metavar="Features input file formatted as biom"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file", metavar="Input mapping file"),
   make_option(c("-c", "--category"), type="character", default=NULL, help="Category", metavar="Name of category column to compare"),
@@ -52,6 +54,8 @@ catNum = which(colnames(map) == category)
 working_map = cbind(as.character(map[,1]), as.character(map[,catNum])) %>% as.data.frame(.)
 colnames(working_map) = c("SampleID","condition")
 vec = working_map$condition %>% as.factor(.)
+ref = da_reference(vec, category, opt$reference_levels, opt$reference_map, if (length(here)) dirname(normalizePath(here)) else "workflow/scripts")
+vec = ref$vec   # config key reference_levels (Task 11e): the reference level first
 
 log_file = opt$log
 
@@ -68,6 +72,7 @@ if (mymethod == "lia"){
    
 } else if (mymethod == "adx") {
   final=DA.adx(df, predictor = vec)
+  final = da_adx_sign(final, vec)
   
 } else if (mymethod == "aov") {
   final=DA.aov(df, predictor = vec)
@@ -190,5 +195,5 @@ if (mymethod == "lia"){
   final = run_custom_DA(df, vec, mymethod)
 }
 
-write_tsv(final,opt$output)
+write_tsv(da_name_reference(final, ref),opt$output)
 

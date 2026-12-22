@@ -933,6 +933,135 @@ formula_samples <- function(map, ids) {
   if (length(unknown)) stop("Samples not found in the mapping file: ", paste(head(unknown, 5), collapse = ", "), call. = FALSE)
   out <- map[match(ids, map$SampleID), , drop = FALSE]; rownames(out) <- out$SampleID; out
 }
+# ---- config key reference_levels (Task 11e) -----------------------------------------------------------------------
+# The rules pass the key as --reference_levels='<column>=<level>&...': each column and level URL-encoded (Python's
+# urllib.parse.quote(safe="")), every pair followed by '&' (optparse drops a trailing '='), only the listed columns the
+# job uses; "" passes none. Returns a named character vector: column -> level.
+reference_levels_arg <- function(text) {
+  if (is.null(text) || is.na(text) || !nzchar(text)) return(stats::setNames(character(), character()))
+  kv <- strsplit(strsplit(text, "&", fixed = TRUE)[[1]], "=", fixed = TRUE)
+  if (!all(lengths(kv) == 2)) stop("--reference_levels takes URL-encoded <column>=<level>& pairs, got '", text, "'.", call. = FALSE)
+  dec <- function(i) vapply(kv, function(p) utils::URLdecode(p[i]), "")   # URLdecode() is not vectorised in R <= 4.0.5
+  stats::setNames(dec(2), dec(1))
+}
+# The value of x that the reference level `ref` (text) names, as text; NA when x has none. Text matches exactly, a
+# number by value ("2" and "02" name 2), TRUE/FALSE as R reads it ("T", "true" and "TRUE" name TRUE), a factor by its
+# levels in use.
+reference_value <- function(x, ref) {
+  u <- if (is.factor(x)) levels(droplevels(x)) else unique(x[!is.na(x)])
+  hit <- if (is.numeric(u)) { r <- suppressWarnings(as.numeric(ref)); !is.na(r) & u == r }
+         else if (is.logical(u)) { r <- as.logical(ref); !is.na(r) & u == r }
+         else as.character(u) == ref
+  as.character(u[hit])[1]
+}
+# The levels of x (a column in the samples used) in the order the analyses use: formula_levels(), with the reference
+# level that refs (reference_levels_arg()) names for `column` first; formula_levels(x) when the column is not listed.
+# A reference that is not a value of x stops (absent = "stop": the message names the key, the column and its values in
+# `within`, then `why`; `where` ends it) or gives formula_levels(x) (absent = "skip").
+reference_order <- function(x, column, refs, where = "config key reference_levels", absent = c("stop", "skip"),
+                            within = sprintf("the %d samples used", sum(!is.na(x))), why = "") {
+  absent <- match.arg(absent)
+  lv <- formula_levels(x)
+  if (!column %in% names(refs)) return(lv)
+  ref <- refs[[column]]; hit <- reference_value(x, ref)
+  if (!is.na(hit)) return(c(hit, setdiff(lv, hit)))
+  if (absent == "skip") return(lv)
+  vals <- if (is.numeric(x)) as.character(sort(unique(x[!is.na(x)]))) else lv
+  near <- vals[tolower(trimws(vals)) == tolower(trimws(ref))]
+  fml_stop(where, sprintf("The reference level '%s' of column '%s' (config key reference_levels) is not among its values in %s: %s%s%s%s",
+                          ref, column, within, paste(utils::head(vals, 20), collapse = ", "), if (length(vals) > 20) ", ..." else "", why,
+                          if (length(near)) sprintf("; did you mean '%s'?", near[1]) else ""))
+}
+# The clause that reference_order()'s stop adds when every sample with the reference level was left out for missing
+# values ("" when none was): all, the column in every sample; keep, the samples used; map, the model's columns in every
+# sample (where the values are missing).
+reference_left_out <- function(all, ref, keep, map) {
+  r <- reference_value(all, ref)
+  sel <- !keep & !is.na(all) & as.character(all) %in% r
+  if (is.na(r) || !any(sel)) return("")
+  cols <- colnames(map)[vapply(map, function(m) any(is.na(m[sel])), logical(1))]
+  sprintf("; its %d sample%s left out for missing values in %s", sum(sel), if (sum(sel) == 1) " was" else "s were", paste(cols, collapse = ", "))
+}
+# The listed columns (refs) whose levels a model (pf: parse_formula()) takes in the key's order: the columns it uses
+# other than only as a grouping (of a random effect, or MaAsLin 3's strata()), and not inside ordered(), as.ordered() or
+# C(), which code the levels themselves, nor inside a function that reads the order of their levels: as.numeric(),
+# as.double(), as.integer(), unclass(), xtfrm(), rank(), order(), sort(), levels(), factor(x, labels = ...) without
+# levels, ifelse() with it as yes or no (its codes), as.vector() with mode "numeric", "double" or "integer", and an index
+# (c(0, 1, 5)[x]: the codes), of the column or of a factor in its order (factor(x), as.factor(), droplevels(), addNA(),
+# I(), relevel(), interaction()), also inside the first argument of relevel(). Rulings 3 and 8: such a column keeps the
+# usual order in the whole formula, with a NOTE. A comparison, %in%, paste(), nchar(), grepl(), as.vector() of the text
+# or an index by the text (as.character(x)) reads the text, not the order: no NOTE, and the key still applies to the
+# column's other uses. Other functions that read the codes are not seen. The order rule applies to the columns that are
+# text (or factors) in map, the samples used: a number has no levels (validate_formula() writes its NOTE), and a
+# TRUE/FALSE column is TRUE and FALSE inside a function. Without map, to every column. A column that the formula uses
+# only inside relevel() (own) is checked and named like the others, but keeps the usual order of its other levels, so
+# that the model is the one fitted without the key. Returns list(refs, notes, own).
+reference_in_formula <- function(pf, refs, map = NULL) {
+  refs <- refs[names(refs) %in% pf$vars]
+  if (!length(refs)) return(list(refs = refs, notes = character(), own = character()))
+  grp <- unique(c(unlist(lapply(pf$bars, `[[`, "group_vars")), unlist(lapply(Filter(function(x) x$name == "strata", pf$specials), `[[`, "vars"))))
+  own <- unique(c(if (nzchar(pf$fixed)) all.vars(str2lang(pf$fixed)), unlist(lapply(pf$bars, `[[`, "lhs_vars")),
+                  unlist(lapply(Filter(function(x) x$name != "strata", pf$specials), `[[`, "vars")),
+                  unlist(lapply(c(pf$conditions, pf$offsets), function(t) all.vars(str2lang(t))))))
+  refs <- refs[!names(refs) %in% setdiff(grp, own)]
+  notes <- character(); coded <- character(); relevelled <- character(); outside <- character()
+  levelled <- function(v) is.null(map) || !(is.numeric(map[[v]]) || is.logical(map[[v]]))
+  arg_x <- function(e) {                                         # the argument x of a call: named x, else the first one not named
+    a <- as.list(e)[-1]; nm <- names(a); if (is.null(nm)) nm <- rep("", length(a))
+    i <- c(which(nm == "x"), which(!nzchar(nm)))[1]
+    if (is.na(i)) NULL else a[[i]]
+  }
+  names2 <- function(x) if (is.null(names(x))) rep("", length(x)) else names(x)
+  args_of <- function(fun, e) tryCatch(as.list(match.call(fun, e))[-1], error = function(err) NULL)   # a call's arguments by name
+  in_order <- function(a) {                                      # the listed columns in whose level order the value of a is
+    if (is.name(a)) return(intersect(as.character(a), names(refs)))
+    if (!is.call(a)) return(character())
+    g <- sub("^(base|stats)::", "", fml_head(a))
+    if (is.na(g) || !g %in% c("(", "factor", "as.factor", "droplevels", "addNA", "I", "relevel", "interaction")) return(character())
+    if (g == "interaction") return(unique(unlist(lapply(as.list(a)[-1][!nzchar(names2(as.list(a)[-1]))], in_order))))
+    fa <- if (g == "factor") args_of(base::factor, a)
+    if ("levels" %in% names(fa)) return(character())             # factor(x, levels = ...): the formula's order
+    x <- if (!is.null(fa[["x"]])) fa[["x"]] else arg_x(a)
+    if (is.null(x)) character() else in_order(x)
+  }
+  walk <- function(e, out = TRUE) {                              # out: a column met here is used outside relevel()
+    if (is.name(e) && out) outside <<- c(outside, as.character(e))
+    if (!is.call(e)) return(invisible(NULL))
+    f <- sub("^(base|stats)::", "", fml_head(e))
+    if (identical(f, "relevel") && length(e) > 1 && length(all.vars(e[[2]])) == 1 && all.vars(e[[2]]) %in% names(refs)) {
+      relevelled <<- c(relevelled, all.vars(e[[2]]))             # its column is used inside relevel() only, but a function
+      walk(e[[2]], out = FALSE)                                    # there that reads the order of its levels still counts
+      lapply(as.list(e)[-(1:2)], function(a) if (!missing(a)) walk(a, out))
+      return(invisible(NULL))
+    }
+    if (!is.na(f) && f %in% c("ordered", "as.ordered", "C") && length(e) > 1) {
+      v <- all.vars(e[[2]])
+      if (length(v) == 1 && v %in% names(refs)) {
+        coded <<- c(coded, v)
+        notes <<- c(notes, sprintf(if (f == "C") "# NOTE: %s gives %s its own contrasts, so this model keeps the usual order of its levels (README \"Model formulas\") rather than putting %s first, as config key reference_levels does elsewhere."
+                                   else "# NOTE: %s treats the levels of %s as an order, so this model keeps their usual order (README \"Model formulas\") rather than putting %s first, as config key reference_levels does elsewhere.",
+                                   fml_dep(e), fml_dep(as.name(v)), refs[[v]]))
+      }
+    }
+    if (!is.na(f) && f %in% c("as.numeric", "as.double", "as.integer", "unclass", "xtfrm", "rank", "order", "sort", "levels", "factor", "ifelse", "as.vector", "[") && length(e) > 1) {
+      a <- switch(f, factor = { fa <- args_of(base::factor, e); if ("labels" %in% names(fa) && !"levels" %in% names(fa)) list(fa[["x"]]) },   # labels in the order of the levels
+                  ifelse = args_of(base::ifelse, e)[c("yes", "no")],   # ifelse() gives the codes of a factor; its test is read as TRUE/FALSE
+                  as.vector = { av <- args_of(base::as.vector, e); if (is.character(av[["mode"]]) && any(av[["mode"]] %in% c("numeric", "double", "integer"))) list(av[["x"]]) },   # the codes; "any" and "character" give the text
+                  "[" = { ix <- as.list(e)[-(1:2)]; ix[!names2(ix) %in% c("drop", "exact")] },   # a factor as an index is its codes (c(0, 1, 5)[x])
+                  list(arg_x(e)))
+      for (v in setdiff(Filter(levelled, unique(unlist(lapply(Filter(Negate(is.null), a), in_order)))), coded)) {   # one NOTE per column
+        coded <<- c(coded, v)
+        notes <<- c(notes, sprintf("# NOTE: %s depends on the order of the levels of %s, so this model keeps their usual order (README \"Model formulas\") rather than putting %s first, as config key reference_levels does elsewhere.",
+                                   fml_dep(e), fml_dep(as.name(v)), refs[[v]]))
+      }
+    }
+    lapply(as.list(e)[-1], function(a) if (!missing(a)) walk(a, out))
+    invisible(NULL)
+  }
+  walk(str2lang(pf$rhs))
+  refs <- refs[!names(refs) %in% coded]
+  list(refs = refs, notes = unique(notes), own = setdiff(intersect(relevelled, names(refs)), outside))
+}
 # lme4's expansion of (x || g): (1 | g) + (0 + x | g), one bar per term of x (MaAsLin 3 cannot read ||)
 expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
   if (!isTRUE(b$double)) return(list(b))
@@ -950,7 +1079,10 @@ expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
 # terms (data frame: label, order, vars, class, involves_group, centrable), term_vars, formula, Z (the Condition()
 # columns, without the intercept; NULL without Condition()), aliased (model-matrix columns that lm() leaves out),
 # intercept_span (whether the columns span the intercept), centres). `extra`: more columns that must have a value.
-validate_formula <- function(rhs, map, consumer, where, extra = character()) {
+# `refs`: config key reference_levels (reference_levels_arg()): a listed text column that the model uses gets that level
+# first (reference_in_formula()); the result then also has references (column -> reference level of the listed columns
+# whose levels the model takes with that level first) and NOTE lines that name it (ruling 5).
+validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character()) {
   pf <- parse_formula(rhs, colnames(map), consumer, where, map)
   extra <- extra[nzchar(extra)]
   absent <- setdiff(extra, colnames(map))
@@ -966,9 +1098,13 @@ validate_formula <- function(rhs, map, consumer, where, extra = character()) {
   }
   frame <- map[keep, , drop = FALSE]
   if ("SampleID" %in% colnames(frame)) rownames(frame) <- frame$SampleID
+  rif <- reference_in_formula(pf, refs, frame); refs <- rif$refs; pf$notes <- c(pf$notes, rif$notes)   # Task 11e: the listed columns the model
+  for (v in names(refs))                                         # orders by the key; each level is a value in the samples used (ruling 4)
+    reference_order(frame[[v]], v, refs, where, why = reference_left_out(map[[v]], refs[[v]], keep, map[, need, drop = FALSE]))
+  ord <- refs[!names(refs) %in% rif$own]                         # a column only inside relevel() keeps the usual order (ruling 3)
   for (v in need) {                                              # C1: a factor keeps its levels; text becomes a factor. TRUE/FALSE stays
     x <- frame[[v]]                                              # logical, so that functions see TRUE and FALSE (as.numeric(): 1 and 0);
-    if (is.character(x)) frame[[v]] <- factor(x, levels = formula_levels(x))   # model.matrix() codes a bare one as xTRUE, as a factor
+    if (is.character(x)) frame[[v]] <- factor(x, levels = reference_order(x, v, ord, where))   # model.matrix() codes a bare one as xTRUE, as a factor
   }
   env <- formula_env(); n <- nrow(frame)
   fx <- if (!pf$intercept) paste(if (nzchar(pf$fixed)) pf$fixed else "", "- 1") else if (nzchar(pf$fixed)) pf$fixed else "1"
@@ -1022,6 +1158,25 @@ validate_formula <- function(rhs, map, consumer, where, extra = character()) {
   for (x in pf$specials) check_value(str2lang(x$inner), x$text)
   mf <- tryCatch(stats::model.frame(tt, data = frame, na.action = stats::na.pass), error = function(e) fml_stop(where, sprintf("The term '%s' could not be computed: %s", pf$fixed, conditionMessage(e))))
   mm <- tryCatch(stats::model.matrix(tt, mf), error = function(e) fml_stop(where, sprintf("The term '%s' could not be computed: %s", pf$fixed, conditionMessage(e))))
+  references <- stats::setNames(character(), character())      # Task 11e, ruling 5: the outputs say which level is the reference
+  for (v in names(refs)) {
+    x <- frame[[v]]; r <- reference_value(x, refs[[v]]); vq <- fml_dep(as.name(v))
+    uses <- Filter(function(i) v %in% all.vars(vexpr[[i]]), seq_along(vexpr))
+    bare <- any(vapply(vexpr[uses], is.name, logical(1)))
+    if (bare && is.logical(x) && r == "TRUE")
+      fml_stop(where, sprintf("Column '%s' is TRUE/FALSE, and a TRUE/FALSE column used as it is gets FALSE as its reference level (functions in the formula see TRUE and FALSE), so the reference level TRUE that config key reference_levels names for it cannot apply here: write relevel(factor(%s), ref = \"TRUE\") instead of %s, or recode the column as text (e.g. no/yes)", v, vq, vq))
+    if (is.numeric(x) && (!length(uses) || !all(vapply(uses, function(i) is.factor(mf[[i]]), logical(1)))))   # as it is, or in poly(), log() ...
+      pf$notes <- c(pf$notes, sprintf("# NOTE: %s is a number in this model, so it has no reference level; config key reference_levels names %s for it, which applies where %s is a group: write relevel(factor(%s), ref = \"%s\") to fit it as groups here.", vq, r, vq, vq, r))
+    first <- if (is.factor(x)) levels(droplevels(x))[1] else if (is.logical(x)) "FALSE" else NA
+    agree <- (bare || v %in% unlist(lapply(pf$bars, `[[`, "lhs_vars"))) && identical(first, r)
+    for (i in uses) if (!is.name(vexpr[[i]]) && is.factor(mf[[i]])) {   # a factor the formula makes: its levels win (ruling 3)
+      if (length(all.vars(vexpr[[i]])) > 1) { agree <- TRUE; next }   # interaction(condition, smoking): from the key's order
+      made <- levels(droplevels(mf[[i]]))[1]
+      if (identical(made, r)) agree <- TRUE
+      else pf$notes <- c(pf$notes, sprintf("# NOTE: %s puts %s first, and this model uses it; config key reference_levels names %s for %s.", fml_dep(vexpr[[i]]), made, r, vq))
+    }
+    if (agree) { references[v] <- r; pf$notes <- c(pf$notes, sprintf("# NOTE: the reference level of %s is %s (config key reference_levels).", vq, r)) }
+  }
   labels <- attr(tt, "term.labels"); fac <- attr(tt, "factors")
   tv <- lapply(setNames(labels, labels), function(l) setdiff(unique(unlist(lapply(rownames(fac)[fac[, l] > 0], function(r) all.vars(str2lang(r))))), c(pf$constants, pf$contrasts)))
   cls <- vapply(seq_along(labels), function(j) {
@@ -1091,7 +1246,7 @@ validate_formula <- function(rhs, map, consumer, where, extra = character()) {
                                                         and_list(aliased), if (length(aliased) > 1) "are" else "is", if (length(aliased) > 1) "they add" else "it adds",
                                                         if (length(aliased) > 1) "get" else "gets", if (length(aliased) > 1) "their" else "its"))
   }
-  out <- c(pf, list(keep = keep, header = header, frame = frame, mm = mm, terms = terms, term_vars = tv, formula = fml, Z = Z, aliased = aliased, intercept_span = int_span))
+  out <- c(pf, list(keep = keep, header = header, frame = frame, mm = mm, terms = terms, term_vars = tv, formula = fml, Z = Z, aliased = aliased, intercept_span = int_span, references = references))
   cc <- centre_columns(out)
   terms$centrable <- terms$class == "numeric" & vapply(terms$label, function(l) all.vars(str2lang(l))[1] %in% names(cc$centres), logical(1), USE.NAMES = FALSE)
   out$terms <- terms; out$centres <- cc

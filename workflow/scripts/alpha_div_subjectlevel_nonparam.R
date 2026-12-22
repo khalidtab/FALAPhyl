@@ -4,6 +4,7 @@ suppressPackageStartupMessages(suppressWarnings(library(reshape2)))
 suppressWarnings(suppressMessages(library(effectsize)))
 
 option_list = list(
+  make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the group column, as the rule passes it: URL-encoded <column>=<level>& [default none]"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="The mapping file", metavar="Mapping file"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="The alpha diversity file", metavar="Alpha diversity file"),
   make_option(c("-g", "--group"), type="character", default=NULL, help="The groups column in your mapping file you are comparing", metavar="Groups"),
@@ -37,6 +38,21 @@ map_first_column = colnames(map)[1]
 merged = merge(alpha,map, by.x = "SampleID", by.y = colnames(map)[1]) %>% .[, c(myNames, group, patientID)]
 colnames(merged)[3] = "group"
 
+# Config key reference_levels (Task 11e) for the group column: in each pair with the reference level, the other level is
+# the first group, so a rank-biserial correlation above 0 means that it is higher than the reference. The level is
+# matched on the column as read_mapping() types it (read.delim(): "01" is the number 1, as in the models and DA), and
+# ref is then the group's value as read_tsv() reads it here (01), which the pairs and file names use
+ref = NA
+if (nzchar(opt$reference_levels)) {
+  here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+  source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "model_utils.R"))
+  refs = reference_levels_arg(opt$reference_levels)
+  if (group %in% names(refs)) {
+    typed = utils::type.convert(as.character(merged$group), as.is = TRUE, na.strings = c("NA", ""))
+    ref = as.character(merged$group)[match(reference_order(typed, group, refs, "paired_alpha")[1], as.character(typed))]
+  }
+}
+
 myCombos = unique(merged$group) %>% combn(.,2)
 
 numOfComparisons = dim(myCombos)[2]
@@ -44,6 +60,7 @@ numOfComparisons = dim(myCombos)[2]
 for (x in 1:numOfComparisons){
   category1 = myCombos[,x][1]
   category2 = myCombos[,x][2]
+  if (!is.na(ref) && as.character(category1) == ref) { category1 = myCombos[,x][2]; category2 = myCombos[,x][1] }
   category1Table = subset(as.data.frame(merged),group == category1)
   category2Table = subset(as.data.frame(merged),group == category2)
   currenTable = rbind(category1Table,category2Table)
@@ -82,8 +99,9 @@ for (x in 1:numOfComparisons){
   
   myGraph = ggpubr::ggpaired(tablesMerged, cond1 = category1, cond2 = category2, fill = "condition", palette = "jco", line.size=0.01, 
                              title= (paste("Patient-level comparison of",alphaDivType,"\nBetween",category1,"&",category2)), 
-                             subtitle = paste("n =",numOfPatients,".Wilcoxon signed rank sum test, P-value <",formatC(pvalue, format = "e", digits = 5),
-                             "\nRank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2)))
+                             subtitle = paste0(paste("n =",numOfPatients,".Wilcoxon signed rank sum test, P-value <",formatC(pvalue, format = "e", digits = 5),
+                             "\nRank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2)),
+                             if (!is.na(ref) && as.character(category2) == ref) paste0(" (> 0: ", category1, " higher; reference ", ref, ")") else ""))
   ggsave(filename=paste0(output,"/",category1,"_",category2,".svg"),plot=myGraph)
 }
 

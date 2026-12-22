@@ -21,6 +21,42 @@
 .removed_codes <- c(abc = "abc was replaced by abc2 (ANCOM-BC2)")
 .kru_label <- "Kruskal-Wallis (kru)"  # DAtest's Method label for kru, which runs alongside custom methods
 
+# Config key reference_levels (Task 11e) for the group column of one comparison: list(vec, listed). When
+# --reference_levels (`encoded`) lists `column`, its level must be a value of the column in the analysis' mapping file
+# `map_file` (read as the DA scripts read mapping files), else the job stops (`where` ends the message); vec, the
+# comparison's groups (a factor), then gets it first, or keeps its order in a comparison of two other levels, as
+# without the key. model_utils.R is sourced only then: without the key nothing else happens.
+da_reference <- function(vec, column, encoded, map_file, scripts_dir, where = "diff") {
+  if (is.null(encoded) || !nzchar(encoded)) return(list(vec = vec, listed = FALSE))
+  source(file.path(scripts_dir, "model_utils.R"))
+  refs <- reference_levels_arg(encoded)
+  if (!column %in% names(refs)) return(list(vec = vec, listed = FALSE))
+  full <- utils::read.csv(map_file, sep = "\t", check.names = FALSE, na.strings = c("", "NA"))   # typed as the DA scripts type them; blank cells missing
+  if (!column %in% colnames(full)) stop("Config key reference_levels names column '", column, "', which is not in the mapping file ", map_file, ".", call. = FALSE)
+  ref <- reference_order(full[[column]], column, refs, where, within = paste("the mapping file", map_file))[1]
+  if (ref %in% levels(vec)) vec <- factor(as.character(vec), levels = c(ref, setdiff(levels(vec), ref)))
+  message("Reference level of ", column, " (config key reference_levels): ", ref,
+          if (levels(vec)[1] != ref) paste0("; this comparison does not include it, so the effects are relative to ", levels(vec)[1]) else "")
+  list(vec = vec, listed = TRUE)
+}
+
+# A DA table of a column listed in reference_levels gets the column `reference`: the level its effects are relative to.
+da_name_reference <- function(tab, ref) {
+  if (ref$listed) tab$reference <- rep(levels(ref$vec)[1], nrow(tab))
+  tab
+}
+
+# DAtest's adx gives ALDEx2 the group as text, which ALDEx2 sorts itself, but labels `ordering` with the factor's levels:
+# when the factor's first level (a reference level) is not the first in sort order, the signs are turned to the factor's.
+da_adx_sign <- function(res, vec) {
+  lv <- levels(vec)
+  if (length(lv) != 2 || levels(factor(as.character(vec)))[1] == lv[1]) return(res)
+  for (k in intersect(c("diff.btw", "effect"), colnames(res))) res[[k]] <- -res[[k]]
+  if ("ordering" %in% colnames(res)) res$ordering <- ifelse(is.na(res$effect) | res$effect == 0, NA,
+                                                            ifelse(res$effect > 0, paste0(lv[2], ">", lv[1]), paste0(lv[1], ">", lv[2])))
+  res
+}
+
 # Stop on DA codes that FALAPhyl no longer supports.
 check_da_method <- function(code) {
   if (code %in% names(.removed_codes)) stop(.removed_codes[[code]], call. = FALSE)
@@ -158,7 +194,7 @@ check_da_method <- function(code) {
     # ALDEx2's paired t-test pairs samples by position within each condition
     tab <- table(x$meta$paired, x$meta$predictor)
     if (all(tab == 1)) {
-      ord <- order(x$meta$predictor, x$meta$paired)
+      ord <- order(factor(conds), x$meta$paired)   # the sorted text, as ALDEx2 orders it: the same columns whatever level is first
       counts <- counts[, ord]; conds <- conds[ord]; paired_test <- TRUE
     } else {
       warning("adxs: paired test needs one sample per subject in each group; running unpaired")
@@ -172,6 +208,7 @@ check_da_method <- function(code) {
   fit <- suppressWarnings(suppressMessages(ALDEx2::aldex(
     counts, conds, mc.samples = 128, test = if (two) "t" else "kw", effect = two,
     paired.test = paired_test, gamma = gamma, verbose = FALSE)))
+  if (two && levels(factor(conds))[1] != levels(x$meta$predictor)[1]) fit$diff.btw <- -fit$diff.btw   # ALDEx2 sorts the text itself (Task 11e)
   if (two) {
     .da_result(x, rownames(fit), fit$we.ep, fit$we.eBH, fit$diff.btw, "ALDEx2 scale model (adxs)")
   } else {
@@ -324,6 +361,8 @@ check_da_method <- function(code) {
     # all_results.tsv is ordered by q-value; the first row per feature is kept
     myTable <- myTable[!duplicated(myTable$feature), ]
     lfc <- if ("coef" %in% colnames(myTable)) myTable$coef else NULL
+    if (!is.null(lfc) && x$nlev == 2 && "value" %in% colnames(myTable))   # the level of each coefficient: Tweedieverse and glmmTMB
+      lfc <- ifelse(myTable$value == levels(x$meta$predictor)[1], -lfc, lfc)   # sort the text themselves (Task 11e)
     out <- .da_result(x, myTable$feature, myTable$pval, NULL, lfc, label)
     # features Tweedieverse did not report stay at pval = 1; FDR over all features as before
     out$pval.adj <- p.adjust(out$pval, method = "fdr")

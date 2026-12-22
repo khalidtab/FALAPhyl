@@ -13,6 +13,7 @@ here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))
 
 option_list = list(
+  make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the columns of the formula, as the rule passes it: URL-encoded <column>=<level> pairs, each followed by '&' [default none]"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="Alpha diversity file from rule alpha_div_calc (Samples, then the metric)"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
   make_option(c("-f", "--formula"), type="character", default=NULL, help="Right-hand side of the model, e.g. 'condition * visit + (1 | subject_ID)': any formula of base R and lme4 (write --formula=... when it starts with '-')"),
@@ -94,7 +95,7 @@ if (length(cols) && all(ids %in% map$SampleID)) {
 # The complete cases of the model's columns; text columns become factors, levels in formula_levels() order. TRUE/FALSE
 # columns stay logical (functions of them see TRUE and FALSE); lm, lmer and emmeans code a bare one as a factor, so it
 # gets sum-to-zero contrasts in the lm Type III tests and pairwise contrasts of its own
-v = validate_formula(rhs, formula_samples(map, ids[!bad]), "alpha", where)
+v = validate_formula(rhs, formula_samples(map, ids[!bad]), "alpha", where, refs = reference_levels_arg(opt$reference_levels))   # Task 11e: config key reference_levels
 logged = metric %in% c("Observed", "Chao1")
 label = if (logged) sprintf("log1p(%s)", metric) else metric
 d = v$frame
@@ -217,10 +218,51 @@ factors = unique(as.character(unlist(lapply(which(is_cat), function(i) if (names
 X = model.matrix(fml, data = d)
 term_of = setNames(c("(Intercept)", labs)[attr(X, "assign") + 1], colnames(X))
 
+# Config key reference_levels (Task 11e): lmerTest's Satterthwaite denominator df of a term with 2 or more df depend
+# on the coding of its factors, not only on the model, so in a formula that keeps the intercept the Type III tests come
+# from the same model fitted with the listed columns in their usual order (formula_levels()): the tests without the
+# key. With '- 1' the fit with the key's levels is kept, with a NOTE: a factor's test is then taken at the other
+# factors' reference levels (the NOTE of '- 1' names them), so it changes with the key (ruling 9), and the tests of
+# the other terms can change too: their df, and which column is aliased (README "Reference levels").
+type3_fit = function(fit) {
+  f0 = v$frame; listed = intersect(names(v$references), colnames(f0))
+  for (x in listed) if (is.factor(f0[[x]])) f0[[x]] = factor(as.character(f0[[x]]), levels = formula_levels(f0[[x]]))
+  moved = Filter(function(x) !identical(f0[[x]], v$frame[[x]]), listed)
+  if (!length(moved)) return(fit)
+  if (!v$intercept) {
+    tok = paste(sprintf("'%s'", v$removed), collapse = " and ")   # the tokens that remove the intercept, as the NOTE of '- 1' names them
+    add_note(sprintf("NOTE: the Type III tests are those of the fit with the reference levels of config key reference_levels: with %s, the test of a factor can be taken at the other factors' reference levels (see the NOTE on %s), and the Satterthwaite denominator df of a term with 2 or more df (and which column is aliased, if one is) depend on which level is the reference, so the tests can differ from those without the key.",
+                     tok, tok))
+    return(fit)
+  }
+  d0 = d; for (x in moved) d0[[x]] = f0[[x]]
+  for (k in names(cmp)) if (any(all.vars(cmp[[k]]) %in% moved)) {   # the computed variables and groupings of those columns, made as above
+    val = eval(cmp[[k]], f0, env)
+    if (startsWith(k, ".g")) val = factor(as.character(val), levels = formula_levels(val)) else {
+      if (is.logical(val)) val = factor(val, levels = c(FALSE, TRUE)[c(FALSE, TRUE) %in% val])
+      if (inherits(val, "AsIs")) class(val) = setdiff(class(val), "AsIs")
+    }
+    d0[[k]] = val
+  }
+  got = character()
+  fit0 = tryCatch(withCallingHandlers(lmerTest::lmer(fml_mixed, data = d0),
+           warning = function(w) { got <<- c(got, paste("WARNING:", one_line(conditionMessage(w)))); invokeRestart("muffleWarning") },
+           message = function(m) { got <<- c(got, sub("^(NOTE: )?", "NOTE: ", one_line(conditionMessage(m)))); invokeRestart("muffleMessage") }),
+           error = function(e) e)
+  if (!inherits(fit0, "lmerModLmerTest")) {
+    add_note(sprintf("NOTE: the Type III tests are those of the fit with the reference levels of config key reference_levels, so the Satterthwaite denominator df of a term with 2 or more df can differ from those without the key: the same model with the levels in their usual order could not be fitted (%s).",
+                     if (inherits(fit0, "error")) one_line(conditionMessage(fit0)) else "lmerTest computed no Satterthwaite df"))
+    return(fit)
+  }
+  for (g in setdiff(got, notes)) add_note(sub("^(WARNING|NOTE): ", "\\1 (the fit for the Type III tests): ", g))
+  add_note("NOTE: the Type III tests are taken from the same model fitted with the levels in their usual order, as without config key reference_levels, because the Satterthwaite denominator df of a term with 2 or more df depend on which level is the reference.")
+  fit0
+}
+
 if (length(bars)) {
   fit = random_effect_errors(keep_notes(lmerTest::lmer(fml_mixed, data = d)), v$bars, where)
   if (!inherits(fit, "lmerModLmerTest")) stop("lmerTest could not compute Satterthwaite degrees of freedom for this model (see the notes above).", call.=FALSE)
-  a = keep_notes(anova(fit, type = "III", ddf = "Satterthwaite"))
+  a = keep_notes(anova(type3_fit(fit), type = "III", ddf = "Satterthwaite"))
   aov = data.frame(Term = rownames(a), a, check.names = FALSE)
   vc = as.data.frame(VarCorr(fit))
   cv = !is.na(vc$var2)   # the correlations of random effects in the same brackets
@@ -268,9 +310,24 @@ half = qt(0.975, coefs$df) * coefs[["Std. Error"]]
 coefs[["2.5 %"]] = coefs$Estimate - half
 coefs[["97.5 %"]] = coefs$Estimate + half
 
-pairwise = lapply(setNames(factors, back(factors)), function(f) tryCatch(   # one factor's failure (e.g. a nested design emmeans cannot grid) does not stop the others
-  as.data.frame(keep_notes(pairs(emmeans(fit, specs = f, lmer.df = "satterthwaite"), adjust = "tukey"))),
-  error = function(e) { add_note(sprintf("NOTE: no pairwise contrasts of %s: emmeans could not compute them: %s", back(f), one_line(conditionMessage(e)))); NULL }))
+# Config key reference_levels (Task 11e): in a factor of one listed column whose first level is the column's reference
+# (the column itself, factor(visit), relevel(condition, ref = "C") naming the key's level), the pairs with the reference
+# read other - reference, as its coefficients do; its other pairs, every other factor, and every factor without the key
+# keep emmeans' first - second. The reversed pairs are taken from emmeans' revpairwise, matched by their coefficients.
+ref_first = function(f) length(v$references) > 0 && isTRUE(tryCatch({
+  x = if (f %in% names(cmp)) all.vars(cmp[[f]]) else f
+  length(x) == 1 && x %in% names(v$references) && identical(levels(factor(d[[f]]))[1], unname(v$references[[x]]))
+}, error = function(e) FALSE))
+ref_pairs = function(p, q) {   # p: pairs(), first - second; q: the same pairs reversed. The pairs with the first level come from q
+  cp = coef(p); cq = coef(q); cp = as.matrix(cp[grepl("^c\\.", names(cp))]); cq = as.matrix(cq[grepl("^c\\.", names(cq))])
+  a = as.data.frame(p); b = as.data.frame(q); a$contrast = as.character(a$contrast); b$contrast = as.character(b$contrast)
+  for (j in which(cp[1, ] != 0)) a[j, ] = b[which(colSums(abs(cq + cp[, j])) == 0)[1], ]
+  a
+}
+pairwise = lapply(setNames(factors, back(factors)), function(f) tryCatch({   # one factor's failure (e.g. a nested design emmeans cannot grid) does not stop the others
+  em = keep_notes(emmeans(fit, specs = f, lmer.df = "satterthwaite")); p = keep_notes(pairs(em, adjust = "tukey"))
+  if (ref_first(f)) ref_pairs(p, suppressWarnings(suppressMessages(pairs(em, adjust = "tukey", reverse = TRUE)))) else as.data.frame(p)
+}, error = function(e) { add_note(sprintf("NOTE: no pairwise contrasts of %s: emmeans could not compute them: %s", back(f), one_line(conditionMessage(e)))); NULL }))
 pairwise = Filter(Negate(is.null), pairwise)
 
 res = residuals(fit)

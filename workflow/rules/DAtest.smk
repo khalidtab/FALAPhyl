@@ -13,10 +13,12 @@ rule testDA:
               "Data type": "Text file"})
    log: 
       "data/logs/testDA–{sample}–{group}–{pairwiseCats}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}.txt"
+   params:
+      reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    message: "Differential abundance: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}."
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DA_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DA_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
       '''
 
 

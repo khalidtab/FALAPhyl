@@ -13,6 +13,7 @@ here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))
 
 option_list = list(
+  make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the columns of the model, as the rule passes it: URL-encoded <column>=<level> pairs, each followed by '&' [default none]"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="Feature table, features x samples (data/tsv/{sample}.tsv)"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file; the first column is the sample ID"),
   make_option(c("-v", "--variable"), type="character", default=NULL, help="Clinical variable (a mapping column)"),
@@ -102,6 +103,7 @@ ok = complete.cases(md)
 miss = used[vapply(used, function(v) anyNA(md[[v]]), logical(1))]
 n_line = if (any(!ok)) sprintf("n = %d (%d dropped: missing %s)", sum(ok), sum(!ok), paste(miss, collapse=", ")) else sprintf("n = %d", sum(ok))
 message(n_line)
+md_all = md                                           # every sample, for the stop of a reference level whose samples were left out
 md = md[ok, , drop=FALSE]
 counts = counts[, ok, drop=FALSE]
 if (nrow(md) < 3) stop("Fewer than 3 samples have values for ", paste(used, collapse=", "), ".", call.=FALSE)
@@ -113,7 +115,19 @@ if (nrow(md) < 3) stop("Fewer than 3 samples have values for ", paste(used, coll
 # own, numbers are in numeric order, as factor() and 0671b00 put them, and other values in formula_levels() order.
 # lme4's last digits depend on the order of a grouping's levels.
 as_grouping = function(x) if (is.factor(x)) droplevels(x) else if (is.numeric(x)) factor(x) else factor(as.character(x), levels = formula_levels(x))
-for (v in used) if (is.character(md[[v]])) md[[v]] = as_grouping(md[[v]])
+# Config key reference_levels (Task 11e): a listed text column that the model uses other than only as a grouping, and
+# not inside ordered(), C() or a function that reads the order of its levels (as.numeric() ...), gets its reference
+# level first (reference_in_formula()), then as_grouping()'s order; a column used only inside relevel() keeps the usual
+# order. Numeric and TRUE/FALSE columns stay as they are (the validator writes their NOTE, or stops), and each
+# grouping's own column (R<k>_, below) keeps as_grouping()'s order whatever the key names: the key affects no grouping
+# (ruling 3). The level must be a value in these samples (ruling 4).
+refs = reference_levels_arg(opt$reference_levels)
+rif = reference_in_formula(Pv, refs, md); eff = rif$refs; ord = eff[!names(eff) %in% rif$own]
+if (vkind == "bare" && variable %in% names(eff) && is.logical(md[[variable]]) && identical(reference_value(md[[variable]], eff[[variable]]), "TRUE"))
+  stop("Column '", variable, "' is TRUE/FALSE, and a TRUE/FALSE clinical variable gets FALSE as its reference level, so the reference level TRUE that config key reference_levels names for it cannot apply: recode the column as text (e.g. no/yes) to choose its reference (", key("variables"), ").", call.=FALSE)
+for (v in names(eff)) reference_order(md[[v]], v, eff, where, why = reference_left_out(md_all[[v]], eff[[v]], ok, md_all))
+for (v in used) if (is.character(md[[v]])) md[[v]] = if (!v %in% names(ord)) as_grouping(md[[v]]) else
+  factor(as.character(md[[v]]), levels = union(reference_order(md[[v]], v, ord, where)[1], levels(as_grouping(md[[v]]))))
 md = droplevels(md)
 for (v in c(variable, if (legacy) covariates))
   if (length(unique(md[[v]])) < 2)
@@ -123,7 +137,7 @@ if (legacy && nzchar(random) && length(unique(md[[random]])) == nrow(md))
 if (!any(rowSums(counts > 0) > ncol(counts) * opt$min_prevalence))  # maaslin3's own prevalence filter
   stop("No feature is present in more than ", opt$min_prevalence * 100, "% of the ", ncol(counts), " samples (", key("min_prevalence"), ").", call.=FALSE)
 
-V = validate_formula(full, md, "maaslin3", where)      # M13m, M14, M20-M24, M41, M48 ...
+V = validate_formula(full, md, "maaslin3", where, refs = refs)      # M13m, M14, M20-M24, M41, M48 ...
 notes = c(V$notes, V$centres$notes)
 if (!V$intercept) {                                    # a factor holds the intercept (else validate_formula stopped: M13m)
   stopifnot(length(V$removed) > 0)                     # parse_formula() records each token that removes the intercept
@@ -171,9 +185,11 @@ add = function(txt, prefix = NULL, as_factor = FALSE) {  # the safe name of the 
   safe[txt] <<- nm
   nm
 }
+fr_g = fr                                              # Task 11e: the groupings see each listed column in as_grouping()'s order (ruling 3)
+for (v in intersect(names(ord), colnames(fr_g))) if (is.factor(fr_g[[v]])) fr_g[[v]] = as_grouping(as.character(fr_g[[v]]))
 grouping = function(g) {                               # the R<k>_ factor of a grouping as written (subject_ID, subject_ID:visit, factor(visit))
   if (is.na(gsafe[g])) {
-    parts = lapply(strsplit(g, "(?<!:):(?!:)", perl = TRUE)[[1]], function(p) eval(str2lang(trimws(p)), fr, env))
+    parts = lapply(strsplit(g, "(?<!:):(?!:)", perl = TRUE)[[1]], function(p) eval(str2lang(trimws(p)), fr_g, env))
     nk[["R"]] <<- nk[["R"]] + 1; nm = sprintf("R%d_", nk[["R"]])
     meta[[nm]] <<- if (length(parts) == 1) as_grouping(parts[[1]]) else interaction(lapply(parts, as_grouping), drop = TRUE, sep = ":")
     gsafe[g] <<- nm

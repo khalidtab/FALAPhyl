@@ -144,6 +144,8 @@ checkpoint makeBiomForDAtest: # DAtest
       "data/tsv/{sample}.tsv"
    output:
       temporary(directory("data/tmp/diff/DAtest–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/"))
+   params: # not read by the script: Snakemake deletes this split once testDA has read it, so a change of the key makes it again and testDA runs again
+      reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    message: "Filtering biom files of {wildcards.sample} as pairwise comparisons of the variables of {wildcards.group}"
    shell:
       " mkdir -p {output} | "

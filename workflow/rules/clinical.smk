@@ -61,7 +61,8 @@ rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adju
       random_effect=str(CLINICAL.get("random_effect") or ""),
       min_prevalence=CLINICAL.get("min_prevalence"),
       width=config["width"][0],
-      height=config["height"][0]
+      height=config["height"][0],
+      reference_levels=lambda w: reference_arg([w.variable] + list(CLINICAL_COVS), [CLINICAL_FORMULA])   # reference_levels.py
    resources:
       mem_mb=get_mem_mb
    log:
@@ -70,7 +71,7 @@ rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adju
    # formula, covariates and random_effect are often empty, and Snakemake's :q leaves an empty value unquoted, so "-c "
    # would swallow the next flag. The --option=value form keeps an empty value attached to its option.
    shell:
-      "Rscript --vanilla ./workflow/scripts/clinical_association.R -i {input.tsv:q} -m {input.map:q} -v {wildcards.variable:q} --formula={params.formula:q} --covariates={params.covariates:q} --random_effect={params.random_effect:q} -p {params.min_prevalence:q} -o {output.tsv:q} -s {output.svg:q} -x {params.width} -y {params.height} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/clinical_association.R -i {input.tsv:q} -m {input.map:q} -v {wildcards.variable:q} --formula={params.formula:q} --covariates={params.covariates:q} --random_effect={params.random_effect:q} -p {params.min_prevalence:q} -o {output.tsv:q} -s {output.svg:q} -x {params.width} -y {params.height} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 rule clinical:
    input:

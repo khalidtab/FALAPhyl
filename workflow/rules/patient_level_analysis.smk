@@ -17,13 +17,14 @@ rule patient_level_alpha_comparison:
               "Method": "{alpha}",
               "Grouping category": "{group}"})
    params:
-      subjectID=expand("{subjectID}",subjectID=config["subjectID"])
+      subjectID=expand("{subjectID}",subjectID=config["subjectID"]),
+      reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    log:
       "data/logs/ptlevel_alpha–{sample}–{group}–{alpha}.txt"
    message: "{wildcards.alpha} Alpha diversity Patient-level calculations for {wildcards.sample}"
    shell:
       " mkdir {output} && "
-      "Rscript --vanilla ./workflow/scripts/alpha_div_subjectlevel_nonparam.R -i {input} -g {wildcards.group} -m data/{wildcards.sample}.txt -p {params.subjectID} -o {output} > {log} 2>&1 "
+      "Rscript --vanilla ./workflow/scripts/alpha_div_subjectlevel_nonparam.R -i {input} -g {wildcards.group} -m data/{wildcards.sample}.txt -p {params.subjectID} -o {output} --reference_levels={params.reference_levels:q} > {log} 2>&1 "
 
       
       
