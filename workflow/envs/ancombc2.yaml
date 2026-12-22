@@ -1,0 +1,26 @@
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - r-base=4.5
+    - r-optparse
+    - r-tidyverse
+    - r-svglite
+    # Imports of ANCOMBC 2.16.0 (Bioconductor 3.24), which ancombc2.post-deploy.sh installs from source:
+    # bioconda only has 2.14.0 (Bioconductor 3.23), which lacks the conservative argument and the trend-test fix.
+    # ANCOMBC has no compiled code, so the install needs no compilers.
+    - r-desctools
+    - r-hmisc
+    - r-mass
+    - r-matrix
+    - r-rdpack
+    - r-doparallel
+    - r-dorng
+    - r-energy
+    - r-foreach
+    - r-gtools
+    - r-lme4
+    - r-lmertest
+    - r-multcomp
+    - r-nloptr
+    - r-quadprog

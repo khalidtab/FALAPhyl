@@ -109,6 +109,8 @@ expect(endsWith(paired_stop_message("lli", d3, paired_problems("lli", d3)),
 expect(identical(paired_notes("CPLM", d3), paste0("4 subjects have samples in both groups. CPLM fits the subject as random effect, ",
   "and DAtest leaves its own mixed models out below 5 subjects: with this few, the random effect is poorly estimated, so treat ",
   "CPLM's p-values with care")) && length(paired_problems("CPLM", d3)) == 0, "1d: CPLM runs with a WARNING")
+expect(identical(paired_notes("abc2r", d3), gsub("CPLM", "abc2r", paired_notes("CPLM", d3), fixed = TRUE)) && length(paired_problems("abc2r", d3)) == 0,
+       "1d: abc2r runs with the same WARNING as CPLM and abc2")
 expect(identical(paired_notes("wil", d3), paste0("with 4 pairs, the exact Wilcoxon signed-rank test cannot give a p-value below 0.125, ",
   "so wil may find little or nothing whatever the data. Tied or zero differences make R use a normal approximation, whose ",
   "smallest p-value differs (with 5 pairs: 0.037 when every difference has the same size, 0.1 with one zero difference)")),
@@ -170,7 +172,7 @@ expect(identical(stop_text("adx"), paste0("paired_diff cannot use adx for condit
   "(ALDEx2); adxs is FALAPhyl's ALDEx2 with a paired t-test.\nWhat to do: remove adx from paired_DA_tests. It can stay in ",
   "DA_tests: diff compares the groups without pairing.")), "1k: adx")
 expect(identical(paired_problems("foo", d0), paste0("'foo' is not a method code that paired_diff knows. Its codes are: CPLM, ",
-  "ZACP, ZICP, ZSCP, abc2, adxs, ds2, ds2x, erq, erq2, lia, lic, lin, lli, lli2, ltt, ltt2, ma3a, ma3p, neb, per, poi, sam, ",
+  "ZACP, ZICP, ZSCP, abc2, abc2r, adxs, ds2, ds2x, erq, erq2, lia, lic, lin, lli, lli2, ltt, ltt2, ma3a, ma3p, neb, per, poi, sam, ",
   "tta, ttc, ttr, ttt, vli, wil, zic, zig")), "1k: unknown code")
 # 1l. the job check stops with that text, or prints the WARNING lines
 expect(identical(err_of(paired_check_job("msf", d0)), stop_text("msf")), "1l: paired_check_job stops with the stop message")

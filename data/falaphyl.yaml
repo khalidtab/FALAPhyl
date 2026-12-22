@@ -157,7 +157,10 @@ betapart_permutations: # How many permutations to create?
 #   llm2 = Log-linear model (pseudocount 0.001)                [stats]
 #
 # --- Other methods ---
-#   abc2 = ANCOM-BC2, with pseudo-count sensitivity filter     [ANCOMBC]
+#   abc2 = ANCOM-BC2 (settings: abc2 block below)              [ANCOMBC]
+#   abc2r = ANCOM-BC2, p = 1 for taxa that fail the pseudo-count
+#          sensitivity analysis, so the spike-in scores show the
+#          filter on (abc2r) and off (abc2)                     [ANCOMBC]
 #   adx  = ALDEx2 (ANOVA-Like Differential Expression)         [ALDEx2]
 #   msf  = MetagenomeSeq feature model (fitZIG)                [metagenomeSeq]
 #   per  = Permutation test                                    [stats]
@@ -234,6 +237,7 @@ DA_tests:
 #     - ma3p
 #     - zic
 #     - adxs
+#     - abc2r
 
 
 # paired_diff ranks these methods with the group labels shuffled within each
@@ -298,6 +302,52 @@ DA_effectSize:
 # jobs. diff always uses 20.
 paired_DA_runs:
      - 20
+
+# Settings of abc2 and abc2r in DA_tests and paired_DA_tests: arguments of ANCOMBC::ancombc2() (ANCOMBC 2.16.0), with
+# the same names. All optional: without this block abc2 runs with the values below, the same test as before (its diff
+# tables have 8 more columns: se, W, q, diff, passed_ss, diff_robust, structural_zero, note). Changing a value reruns
+# only the abc2 and abc2r jobs.
+#   covariates: right-hand side of a formula of mapping-file columns that abc2 adjusts for, e.g. "age + smoking"
+#     (interactions and functions such as log(age) work; the column DAtest compares, the random effects and offsets do
+#     not). A covariate with one value in a comparison's samples, or that gives the compared column there (with every
+#     term that contains it), is left out of that comparison's fits (WARNING in the log, README); samples with a missing
+#     value in a covariate that stays are left out of that comparison's abc2 fits (WARNING).
+#     In paired_diff a covariate must be the same in the samples summed into one (a subject's samples in a group).
+#   p_adj_method: holm | hochberg | hommel | bonferroni | BH | BY | fdr | none: the q column of the diff tables.
+#     DAtest's spike-in scores always use raw p and its own BH.
+#   alpha: the level of the diff and diff_robust columns.
+#   prv_cut, lib_cut: features in fewer than prv_cut (a share) of the samples, and samples with fewer than lib_cut reads,
+#     are left out by ANCOM-BC2 (p = 1 in the diff table). DAtest's prefilter (DA_minsample, ...) runs first.
+#   s0_perc: the percentile of the standard errors added to them (the small-variance correction of W).
+#   pseudo: 0 = zeros are missing values; above 0, the pseudo-count added to every count.
+#   pseudo_sens: the pseudo-count sensitivity analysis (passed_ss column; where it fails, pval.adj is 1 (the q column
+#     keeps ANCOM-BC2's q) and abc2r's p is 1; abc2r needs it).
+#   conservative: true = the sensitivity analysis reruns all of ANCOM-BC2 with pseudo-counts 0.1, 0.5 and 1 added (as
+#     before); false = it adds 0.01 to 0.5 to the zeros of the bias-corrected data only: more power, more false positives.
+#   struc_zero, neg_lb: structural zeros (ANCOM-BC2's rule: a taxon absent from one group, or with neg_lb also one that
+#     is rare in it: at most about 3 of 20 samples). A taxon with structural zeros
+#     in one group is declared differentially abundant there: p = 0, log fold change -Inf/Inf and a note in the diff
+#     table, and in the spike-in runs.
+#   iter_control, em_control: convergence of ANCOM-BC2's fits; a key given replaces only that key.
+#   lme_control: lme4::lmerControl() arguments for the paired fits (subject random intercept), e.g. {optimizer: Nelder_Mead}.
+# abc2 always tests the column DAtest compares (two levels at a time) and fits the subject as a random intercept in
+# paired_diff. Formulas with interactions with that column, other random effects, taxonomic levels and the multi-group
+# tests are in the ancombc2 module (config key ancombc2 at the end of this file).
+abc2:
+     covariates: ""
+     p_adj_method: BH
+     alpha: 0.05
+     prv_cut: 0
+     lib_cut: 0
+     s0_perc: 0.05
+     pseudo: 0
+     pseudo_sens: true
+     conservative: true
+     struc_zero: false
+     neg_lb: false
+     iter_control: {tol: 0.01, max_iter: 20, verbose: false}
+     em_control: {tol: 0.00001, max_iter: 100}
+     lme_control: {}
 
 
 
@@ -457,3 +507,59 @@ netcomi:
      permutations: 0
      top_features: 50
      min_samples: 10
+
+# === ANCOM-BC2 ===
+# ANCOM-BC2 (ANCOMBC::ancombc2, ANCOMBC 2.16.0) with every argument of ancombc2(). Run with the target "ancombc2". One fit
+# per sample in mysample and analysis below; [] = off. Settings have ancombc2()'s names and defaults; only name and
+# fix_formula are required.
+#   name: letters, digits, _ . and - only, starting with a letter, a digit or _ (part of the output file names).
+#   fix_formula: right-hand side of the fixed effects; mapping-file columns, e.g. "age + smoking + condition". Interactions
+#     (a*b), functions (log(age), poly(age, 2), ns(age, 3)) and I() work as in R. Numeric terms enter as they are: in an
+#     interaction the other variables' main effects are effects where the numeric term is 0 (log(age) = 0 is age 1; the
+#     summary says so; for a column, scale(age, scale = FALSE) puts them at its mean; poly() is centred already). With a
+#     categorical column interacting with group, the group's tests compare its levels at that column's reference level
+#     (NOTE). Samples with a missing value in a used column are left out (stated in the summary). A column whose name
+#     has spaces or symbols goes in backticks: "`smoking status` + condition". The group's term is passed to ancombc2()
+#     last: with conservative: false, ss_global and passed_ss then test it adjusted for every other term (NOTE).
+#   rand_formula: random effects in lme4's syntax, e.g. "(1 | subject_ID)", "(1 + visit | subject_ID)",
+#     "(1 | site/subject_ID)"; "" = none; (1 || subject_ID) is fitted as (1 | subject_ID). With pseudo = 0, a taxon that
+#     lme4 cannot fit on its non-zero samples (e.g. one in at most one sample per subject) is NA in every table and listed
+#     in not_tested.tsv with lme4's message; when no taxon can be fitted, the analysis stops with lme4's reason.
+#   group: the categorical column whose levels are compared (a term of its own in fix_formula). Needed for the tests
+#     below and for struc_zero.
+#   levels: the group's values to analyse, reference first (samples with other values are left out); [] = all, in the
+#     order of README "Model formulas", with the reference_levels value first. levels wins over reference_levels (NOTE).
+#     The reference changes ANCOM-BC2's global, pairwise and Dunnett results, not only the names and signs (README).
+#     trend needs them, in the order the pattern follows. Quote yes/no values: ["no", "yes"].
+#   tax_level: feature | kingdom | phylum | class | order | family | genus | species: the features' counts are summed
+#     into taxa of that rank, named from the biom file's taxonomy (a list of ranks or one text), or else from feature IDs written as
+#     "k__...; p__...; ..."; features without a name at that rank are summed into "Unassigned".
+#   p_adj_method (holm), alpha (0.05), prv_cut (0.10), lib_cut (0), s0_perc (0.05), pseudo (0), pseudo_sens (true),
+#     conservative (true), struc_zero (false), neg_lb (false), n_cl (1: cores), verbose (true): as in ancombc2().
+#   global, pairwise, dunnet, trend: ANCOM-BC2's multi-group tests of group (3 or more levels). Without rand_formula,
+#     res_global also has the upper-tail F test (p_val_upper, q_val_upper, diff_abn_upper, passed_ss_upper,
+#     diff_robust_upper) next to ancombc2()'s two-sided p_val, and res_pair the pairwise test screened with it (p_upper_,
+#     q_upper_, diff_upper_, passed_ss_upper_, diff_robust_upper_); pairwise alone runs the global test for its screen.
+#   iter_control {tol, max_iter, verbose}, em_control {tol, max_iter}, mdfdr_control {fwer_ctrl_method, B}: as in
+#     ancombc2(); a key given replaces only that key. lme_control: lme4::lmerControl() arguments, {} = its defaults (a
+#     key it does not have stops the analysis with the list of its arguments).
+#   trend_control: {B: 100, contrasts: {name: pattern, ...}}, a pattern being increasing, decreasing,
+#     {umbrella: <level>} (rises to that level, then falls) or {rows: [[...], ...], node: <n>} (ancombc2()'s matrix).
+#   null_permutations: 0 = off; above 0, that many refits with group (or null_variable) permuted, a check of how often the
+#     permuted variable's coefficients and the global tests reject when there is nothing to find (null.tsv, null.svg;
+#     res_pair, res_dunn and res_trend are not counted); a taxon declared a structural zero under permuted labels counts
+#     as a call. Each is a full fit. Changing it or null_variable reruns only this check (not the fit or the tables).
+#   null_variable: the column the null check permutes ("" = group).
+#   compare_conservative: true also runs the sensitivity analysis with conservative flipped (conservative.tsv: the taxa
+#     each keeps, for res's coefficients and the global test with its upper tail).
+# Outputs in data/ancombc2/<sample>/<name>–*.tsv (one table per ancombc2() output, with the original names) and
+# data/plots/ancombc2_<sample>/; see the README.
+ancombc2: []
+#     - name: main
+#       fix_formula: "age + smoking + condition"
+#       rand_formula: "(1 | subject_ID)"
+#       group: condition
+#       levels: [A, B, C]
+#       global: true
+#       pairwise: true
+#       dunnet: true

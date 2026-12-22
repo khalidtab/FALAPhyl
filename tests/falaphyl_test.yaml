@@ -395,3 +395,26 @@ netcomi:
      permutations: 0
      top_features: 50
      min_samples: 10
+
+# === ANCOM-BC2 ===
+# ANCOM-BC2 module: see data/falaphyl.yaml for the options. "full" switches on every test and both checks (2 null
+# permutations keep the run short); "genus_mixed" fits a random intercept on taxa summed to genus level.
+ancombc2:
+     - name: full
+       fix_formula: "age + smoking + condition"
+       group: condition
+       levels: [A, B, C]
+       global: true
+       pairwise: true
+       dunnet: true
+       trend: true
+       trend_control: {B: 100, contrasts: {up: increasing, peak_B: {umbrella: B}}}
+       struc_zero: true
+       null_permutations: 2
+       compare_conservative: true
+     - name: genus_mixed
+       fix_formula: "condition"
+       rand_formula: "(1 | subject_ID)"
+       group: condition
+       tax_level: genus
+       global: true

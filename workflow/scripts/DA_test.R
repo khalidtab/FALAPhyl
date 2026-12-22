@@ -6,7 +6,7 @@ library("DAtest")
 library("tidyverse")
 suppressWarnings(suppressMessages(library("optparse")))	
 
-# FALAPhyl custom DA methods (abc2, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP)
+# FALAPhyl custom DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP)
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "da_custom_methods.R"))
 
@@ -22,7 +22,9 @@ option_list = list(
   make_option(c("-t", "--thetest"), type="character", default=NULL, help="Test to be run", metavar="Test to be run"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Output file name", metavar="Output file name"),
   make_option(c("-p", "--tmp"), type="character", default=NULL, help="Path to temporary folder", metavar="Path to temporary folder"),
-  make_option(c("-l", "--log"), type="character", default=NULL, help="Log file name", metavar="Log file name")
+  make_option(c("-l", "--log"), type="character", default=NULL, help="Log file name", metavar="Log file name"),
+  make_option("--abc2", type="character", default="", help="Settings of abc2 and abc2r (config key abc2, JSON; rules testDA_abc2 and the like)", metavar="JSON"),
+  make_option("--abc2_mapping", type="character", default="", help="The full mapping file, for abc2's covariates", metavar="Mapping file")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -192,7 +194,10 @@ if (mymethod == "lia"){
   final=DA.wil(df, predictor = vec)
   
 } else if (mymethod %in% names(falaphyl_custom_methods)) {
-  final = run_custom_DA(df, vec, mymethod)
+  if (mymethod %in% c("abc2", "abc2r")) for (f in c("model_utils.R", "ancombc2_formula.R"))   # abc2's covariates
+    source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", f))
+  a = abc2_job(mymethod, opt$abc2, opt$abc2_mapping, df, vec, as.list(colnames(df)), category, sub("\\.tsv$", "", basename(opt$input)))
+  final = run_custom_DA(a$df, a$vec, mymethod, covars = a$covars, options = a$options)
 }
 
 write_tsv(da_name_reference(final, ref),opt$output)

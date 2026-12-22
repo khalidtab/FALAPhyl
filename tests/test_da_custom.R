@@ -19,7 +19,7 @@ subj <- factor(map$subject_ID)
 enriched <- rownames(ct)[1:10]
 cols <- c("Feature", "pval", "pval.adj", "Method", "logFC")
 
-new_codes <- c("abc2", "lin", "ma3a", "ma3p", "zic", "adxs")
+new_codes <- c("abc2", "abc2r", "lin", "ma3a", "ma3p", "zic", "adxs")
 expect(all(c(new_codes, "CPLM", "ZICP", "ZSCP", "ZACP") %in% names(falaphyl_custom_methods)),
        "falaphyl_custom_methods is missing a code")
 

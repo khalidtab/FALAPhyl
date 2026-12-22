@@ -102,7 +102,7 @@ references:
     start: 83
     end: 91
     doi: "10.1038/s41592-023-02092-7"
-    notes: "ANCOM-BC2 (ANCOMBC::ancombc2): DA_tests method abc2"
+    notes: "ANCOM-BC2 (ANCOMBC::ancombc2, ANCOMBC 2.16.0): DA_tests methods abc2 and abc2r, and the ancombc2 target"
   - type: article
     title: "LinDA: linear models for differential abundance analysis of microbiome compositional data"
     authors:

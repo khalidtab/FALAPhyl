@@ -24,6 +24,17 @@ rule DAtest:
    shell:
       "touch {output}"
 
+rule ancombc2:
+   conda:
+      "./workflow/envs/ancombc2.yaml"
+   message: "Creating ancombc2"
+   input:
+      "{sample}"
+   output:
+      temporary(touch("{sample}ancombc2"))
+   shell:
+      "touch {output}"
+
 rule csvkit:
    conda:
       "./workflow/envs/csvkit.yaml"
@@ -224,6 +235,7 @@ rule results:
       rules.ggrepel.output,
       rules.dunn.output,
       rules.DAtest.output,
+      rules.ancombc2.output,
       rules.phyloseq.output
    message: "Cleaning up…"
    output:

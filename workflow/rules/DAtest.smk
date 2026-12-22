@@ -1,3 +1,5 @@
+# abc2 and abc2r run in rule testDA_abc2 (rules/ancombc2.smk), a copy of this rule that adds their settings and reads
+# makeBiomForEffectSize's copy of each comparison: change both together.
 rule testDA:
    conda:
       "../../workflow/envs/DAtest.yaml"
@@ -24,6 +26,8 @@ rule testDA:
 
 
 
+# abc2 and abc2r run in rule testDA_done_abc2 (rules/ancombc2.smk), a copy of ids_testDA and testDA_done that lists
+# makeBiomForEffectSize's comparisons: change both together.
 def ids_testDA(wildcards):
     biom_pairwise_checkpoint_output = checkpoints.makeBiomForDAtest.get(**wildcards).output[0]    
     file_names = expand("data/diff/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/diff–{pairwiseCats}–{theTest}.tsv", sample=wildcards.sample, group=wildcards.group, theTest=wildcards.theTest, minabund=wildcards.minabund, minread=wildcards.minread, minsample=wildcards.minsample, pairwiseCats = glob_wildcards(os.path.join(biom_pairwise_checkpoint_output, "{pairwiseCats}.tsv")).pairwiseCats)
@@ -36,6 +40,7 @@ rule testDA_done:
       temporary(touch("data/tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
 
 
+# abc2 and abc2r run in rule EffSizePowerTest_abc2 (rules/ancombc2.smk), a copy of this rule that adds their settings: change both together.
 rule EffSizePowerTest:
    conda:
       "../../workflow/envs/DAtest.yaml"

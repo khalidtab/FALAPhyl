@@ -4,7 +4,7 @@ set.seed(1234)
 
 suppressWarnings(suppressMessages(library("optparse")))
 
-# FALAPhyl custom DA methods (abc2, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP) and the paired-design rules
+# FALAPhyl custom DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP) and the paired-design rules
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 scripts_dir = if (length(here)) dirname(normalizePath(here)) else "workflow/scripts"
 source(file.path(scripts_dir, "da_custom_methods.R"))
@@ -23,7 +23,9 @@ option_list = list(
   make_option(c("-u", "--subjectID"), type="character", default="", help="Column name of the subject ID in the mapping file (config key subjectID)", metavar="Subject column"),
   make_option(c("-l", "--log"), type="character", default=NULL, help="Log file name", metavar="Log file name"),
   make_option(c("-e", "--effectsize"), type="character", default=NULL, help="effect size", metavar="effect size"),
-  make_option(c("--runs"), type="character", default="20", help="Spike-in runs (DAtest's R; config key paired_DA_runs)", metavar="runs")
+  make_option(c("--runs"), type="character", default="20", help="Spike-in runs (DAtest's R; config key paired_DA_runs)", metavar="runs"),
+  make_option("--abc2", type="character", default="", help="Settings of abc2 and abc2r (config key abc2, JSON; rules testDA_abc2 and the like)", metavar="JSON"),
+  make_option("--abc2_mapping", type="character", default="", help="The full mapping file, for abc2's covariates", metavar="Mapping file")
 );
 opt_parser = OptionParser(option_list=option_list);
 opt = parse_args(opt_parser);
@@ -63,7 +65,9 @@ if (mymethod %in% .paired_formula_codes) paired_repair_ttests()
 
 set.seed(1234)   # the spike-ins do not depend on how many random numbers loading the packages used
 if (mymethod %in% names(falaphyl_custom_methods)) {
-  tab = run_custom_testDA(df, vec, mymethod, effectSize, paired = subject, R = runs)
+  if (mymethod %in% c("abc2", "abc2r")) for (f in c("model_utils.R", "ancombc2_formula.R")) source(file.path(scripts_dir, f))   # abc2's covariates
+  a = abc2_job(mymethod, opt$abc2, opt$abc2_mapping, df, vec, split(d$samples[d$keep], d$unit), opt$category, d$comparison, subject)
+  tab = run_custom_testDA(a$df, a$vec, mymethod, effectSize, paired = a$subject, R = runs, covars = a$covars, options = a$options)
 } else {
   final = tryCatch(
     testDA(df, predictor = vec, paired = subject, tests = c("kru", mymethod), effectSize = effectSize, R = runs, cores = 1),

@@ -473,6 +473,5 @@ https://conda.anaconda.org/bioconda/linux-64/bioconductor-deseq2-1.50.2-r45ha27e
 https://conda.anaconda.org/conda-forge/noarch/r-tidyverse-2.0.0-r45h785f33e_3.conda#6a2cafa0926645b487c39e1c397ec813
 https://conda.anaconda.org/conda-forge/noarch/r-devtools-2.5.2-r45hc72bb7e_0.conda#3a5db82e8dcc0d3b71c4fafd518f4d79
 https://conda.anaconda.org/conda-forge/noarch/r-modeest-2.5.0-r45hd8ed1ab_0.conda#6ff567a0065a4e76d6c5ed3ee9c7beb5
-https://conda.anaconda.org/bioconda/noarch/bioconductor-ancombc-2.14.0-r45hdfd78af_0.conda#cfc151827ba9ba28f1edc88567083788
 https://conda.anaconda.org/conda-forge/linux-64/r-microbiomestat-1.4-r45hf1dec2e_1.conda#36a4e11f7f63ecd0778d32c0001e1a71
 https://conda.anaconda.org/conda-forge/linux-64/r-gunifrac-1.9-r45h3697838_1.conda#ea61d1d3e59041bcbf8a296e2c23ccb6

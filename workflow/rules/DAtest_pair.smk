@@ -15,6 +15,7 @@ def _paired_da_runs(value):
 
 PAIRED_DA_RUNS = _paired_da_runs(config.get("paired_DA_runs"))
 
+# abc2 and abc2r run in rule testDApair_abc2 (rules/ancombc2.smk), a copy of this rule that adds their settings: change both together.
 rule testDApair:
    conda:
       "../../workflow/envs/DAtest.yaml"
@@ -55,6 +56,7 @@ rule testDAPair_done:
       temporary(touch("data/tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
 
 
+# abc2 and abc2r run in rule EffSizePowerTestPaired_abc2 (rules/ancombc2.smk), a copy of this rule that adds their settings: change both together.
 rule EffSizePowerTestPaired:
    conda:
       "../../workflow/envs/DAtest.yaml"

@@ -4,7 +4,7 @@ set.seed(1234)
 
 suppressWarnings(suppressMessages(library("optparse")))
 
-# FALAPhyl custom DA methods (abc2, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP) and the paired-design rules
+# FALAPhyl custom DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP) and the paired-design rules
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 scripts_dir = if (length(here)) dirname(normalizePath(here)) else "workflow/scripts"
 source(file.path(scripts_dir, "da_custom_methods.R"))
@@ -21,7 +21,9 @@ option_list = list(
   make_option(c("-a", "--minabund"), type="character", default=NULL, help="Prefiltering number. Minimal mean relative abundance", metavar="Min mean relative abundance"),
   make_option(c("-t", "--thetest"), type="character", default=NULL, help="Test to be run", metavar="Test to be run"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Output file name", metavar="Output file name"),
-  make_option(c("-u", "--pair"), type="character", default="", help="Column name of the subject ID in the mapping file (config key subjectID)", metavar="Subject column")
+  make_option(c("-u", "--pair"), type="character", default="", help="Column name of the subject ID in the mapping file (config key subjectID)", metavar="Subject column"),
+  make_option("--abc2", type="character", default="", help="Settings of abc2 and abc2r (config key abc2, JSON; rules testDA_abc2 and the like)", metavar="JSON"),
+  make_option("--abc2_mapping", type="character", default="", help="The full mapping file, for abc2's covariates", metavar="Mapping file")
 );
 opt_parser = OptionParser(option_list=option_list);
 opt = parse_args(opt_parser);
@@ -64,7 +66,9 @@ if (mymethod %in% .paired_formula_codes) paired_repair_ttests()
 
 set.seed(1234)
 if (mymethod %in% names(falaphyl_custom_methods)) {
-  final = run_custom_DA(df, vec, mymethod, paired = subject)
+  if (mymethod %in% c("abc2", "abc2r")) for (f in c("model_utils.R", "ancombc2_formula.R")) source(file.path(scripts_dir, f))   # abc2's covariates
+  a = abc2_job(mymethod, opt$abc2, opt$abc2_mapping, df, vec, split(d$samples[d$keep], d$unit), opt$category, d$comparison, subject)
+  final = run_custom_DA(a$df, a$vec, mymethod, paired = a$subject, covars = a$covars, options = a$options)
 } else {
   final = get(paste0("DA.", mymethod), envir = asNamespace("DAtest"))(df, predictor = vec, paired = subject)
 }

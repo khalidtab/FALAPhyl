@@ -21,7 +21,7 @@
 # DAtest's methods with the subject as a fixed term:
 .paired_fixed <- c("ds2", "ds2x", "erq", "erq2")
 # FALAPhyl's methods with the subject as random effect (they run below 5 subjects, with a WARNING):
-.paired_custom_random <- c("abc2", "lin", "ma3a", "ma3p", "CPLM", "ZICP", "ZSCP", "ZACP")
+.paired_custom_random <- c("abc2", "abc2r", "lin", "ma3a", "ma3p", "CPLM", "ZICP", "ZSCP", "ZACP")
 # Codes paired_diff cannot rank, with the reason.
 .paired_refused <- c(
   adx  = "DAtest has no paired version of adx (ALDEx2); adxs is FALAPhyl's ALDEx2 with a paired t-test",

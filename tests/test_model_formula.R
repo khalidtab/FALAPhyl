@@ -1,7 +1,7 @@
 # Task 11d: the shared formula validator in workflow/scripts/model_utils.R (parse_formula(), validate_formula(), the
-# vegan helpers), without running any analysis. Part 0 is Task 12's contract: its adapter abc2_formula() (Task 12's
-# workflow/scripts/ancombc2_formula.R, copied verbatim from task-12-brief.md Appendix B.2) and its part 0 (copied verbatim
-# from Appendix I.1, tests/test_ancombc2.R); when Task 12 lands, its own files carry both, and this copy can go.
+# vegan helpers), without running any analysis. Part 0 is Task 12's contract: its adapter abc2_formula()
+# (workflow/scripts/ancombc2_formula.R, sourced) and a copy of its part 0 (tests/test_ancombc2.R, which checks that the
+# copy is identical), so that a change of the validator that breaks Task 12 fails here.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 mu <- file.path(root, "workflow", "scripts", "model_utils.R")
@@ -9,76 +9,10 @@ source(mu)
 map <- read_mapping(file.path(root, "tests", "data", "test.txt"))
 err_of <- function(expr) tryCatch({ expr; "" }, error = function(e) conditionMessage(e))
 
-# ---- Task 12's adapter, verbatim ----------------------------------------------------------------------------------
-# ANCOM-BC2 (Task 12): the one door of the ancombc2 module and of abc2 to the shared formula validator,
-# validate_formula() in model_utils.R. Base R only. Sourced after model_utils.R by ancombc2_fit.R and ancombc2_check.R,
-# and, for the codes abc2 and abc2r only, by DA_test.R, DA_effectsize.R, DApair_test.R and DApair_effectsize.R.
-#
-# abc2_formula(rhs, map, consumer, where) gives the module and abc2 the validator's result in the shape they use:
-#   vars       every mapping-file column the formula uses
-#   keep       TRUE for the complete cases over vars (one per row of map)
-#   header     the "# n = ..." line
-#   intercept  FALSE when the formula removes the intercept; removed: the tokens that remove it
-#   offsets    each offset() term as written
-#   bars       one list(text, lhs, group, double, lhs_vars, group_vars) per random-effect term
-#   fixed      the fixed part as text ("" when there is none)
-#   terms      data.frame(label, order, vars) in R's order; vars are the columns a term uses, joined by commas
-#   mm         model.matrix() of the fixed part on map[keep, ] (nothing centred), R's column names, with its "assign" attribute
-#   notes      the validator's NOTE lines
-# consumer is "ancombc2_fix" (fix_formula), "ancombc2_rand" (rand_formula) or "abc2_covariates" (abc2's covariates);
-# where ends every refusal: " (<where>)." The validator's refusals pass through unchanged. '.' is refused here, before
-# the validator sees it, whatever the validator does with it.
-#
-# If the validator names its consumers or its result's parts differently, this file is where that is adapted (the
-# consumer names in ABC2_CONSUMERS, the parts below); nothing else in Task 12 calls validate_formula().
-ABC2_CONSUMERS <- c(ancombc2_fix = "ancombc2_fix", ancombc2_rand = "ancombc2_rand", abc2_covariates = "abc2_covariates")
+# ---- Task 12's adapter (Task 12's file) -------------------------------------------------------------------------
+source(file.path(root, "workflow", "scripts", "ancombc2_formula.R"))
 
-# Values in byte order (B before a), the same in every locale. sort(method = "radix") alone stops on non-ASCII text that
-# read_mapping() leaves in the native encoding ("Character encoding must be UTF-8, Latin-1 or bytes"), so the order is
-# taken from a copy marked as bytes (as .sort_bytes() in da_paired.R). Used by the module too.
-abc2_sort_bytes <- function(x) {
-  b <- x
-  Encoding(b) <- "bytes"
-  x[order(b, method = "radix")]
-}
-
-# The tokens that removed the intercept, for a refusal: "'0' removes", or "'0' and '- 1' remove" (a leading "+ " dropped)
-abc2_removed <- function(v) paste0("'", paste(sub("^\\+\\s*", "", trimws(v$removed)), collapse = "' and '"), "'", if (length(v$removed) > 1) " remove" else " removes")
-
-abc2_formula <- function(rhs, map, consumer, where) {
-  e <- if (is.character(rhs) && length(rhs) == 1 && !is.na(rhs)) tryCatch(str2lang(rhs), error = function(err) NULL) else NULL
-  if (!is.null(e) && "." %in% all.vars(e))
-    stop("'.' stands for every other column of the mapping file, which also holds sample IDs and free text; ",
-         "list the columns instead (", where, ").", call. = FALSE)
-  # the character columns the formula uses become factors with their values in byte order, the same on every computer;
-  # factor columns keep their levels (the module puts the group's reference first)
-  for (k in intersect(if (is.null(e)) character() else all.vars(e), names(map)[-1]))
-    if (is.character(map[[k]])) map[[k]] <- factor(map[[k]], levels = abc2_sort_bytes(unique(map[[k]][!is.na(map[[k]])])))
-  v <- validate_formula(rhs, map, ABC2_CONSUMERS[[consumer]], where)
-  need <- c("vars", "keep", "header", "intercept", "removed", "offsets", "bars", "fixed", "terms", "mm", "notes")
-  miss <- setdiff(need, names(v))
-  if (length(miss)) stop("validate_formula() in model_utils.R gave no ", paste(miss, collapse = ", "),
-                         "; abc2_formula() in ancombc2_formula.R must adapt its result (", where, ").", call. = FALSE)
-  v <- v[need]
-  if (is.null(v$offsets)) v$offsets <- character()
-  if (is.null(v$notes)) v$notes <- character()
-  if (is.null(v$bars)) v$bars <- list()
-  v$terms <- as.data.frame(v$terms, stringsAsFactors = FALSE)
-  if (!all(c("label", "vars") %in% names(v$terms)))
-    stop("validate_formula() in model_utils.R gave terms without label and vars; abc2_formula() in ancombc2_formula.R ",
-         "must adapt its result (", where, ").", call. = FALSE)
-  if (is.list(v$terms$vars)) v$terms$vars <- vapply(v$terms$vars, paste, "", collapse = ",")
-  if (is.null(v$terms$order)) {          # R's term order: 2 for a:b (an I(a:b) is order 1)
-    tt <- if (nzchar(v$fixed)) stats::terms(stats::as.formula(paste("~", v$fixed))) else NULL
-    v$terms$order <- if (is.null(tt)) rep(1L, nrow(v$terms)) else attr(tt, "order")[match(v$terms$label, attr(tt, "term.labels"))]
-  }
-  if (!is.null(v$mm) && is.null(attr(v$mm, "assign")))
-    stop("validate_formula() in model_utils.R gave a model matrix without its assign attribute; abc2_formula() in ",
-         "ancombc2_formula.R must adapt its result (", where, ").", call. = FALSE)
-  v
-}
-
-# ---- Task 12 part 0, verbatim ------------------------------------------------------------------------------------
+# ---- Task 12 part 0, a copy of tests/test_ancombc2.R part 0 ------------------------------------------------------
 # ---- 0. What Task 12 needs from the shared validator (validate_formula() in model_utils.R), through abc2_formula() ----
 # abc2_formula() (ancombc2_formula.R) is Task 12's only caller of the validator: a difference of names is adapted there.
 # Where Task 12 refuses a term anyway (offset(), intercept removal, random effects outside rand_formula), the validator
@@ -95,8 +29,11 @@ expect(identical(sort(v$vars), c("age", "condition", "smoking")) && identical(ma
        "0: abc2_formula: vars, keep, intercept, fixed, terms, mm (model.matrix()'s values, nothing centred) and its assign attribute")
 map2 <- map; map2$condition <- factor(map2$condition, levels = c("B", "A", "C")); map2$smk <- ifelse(map2$smoking == "yes", "Yes", "no")
 expect(identical(colnames(abc2_formula("age * condition + smk", map2, "ancombc2_fix", w)$mm),
+                 c("(Intercept)", "age", "conditionA", "conditionC", "smkYes", "age:conditionA", "age:conditionC")),
+       "0: a factor keeps its levels (B, the reference, first) and a character column's levels are in the order of README Model formulas (no before Yes)")
+expect(identical(colnames(abc2_formula("age * condition + smk", map2, "ancombc2_fix", w, refs = c(smk = "Yes", condition = "C"))$mm),
                  c("(Intercept)", "age", "conditionA", "conditionC", "smkno", "age:conditionA", "age:conditionC")),
-       "0: a factor keeps its levels (B, the reference, first) and a character column's levels are in byte order (Yes before no)")
+       "0: refs (config key reference_levels) puts a text column's level first; a column that is already a factor keeps its levels")
 v <- abc2_formula("scale(age, scale = FALSE) + poly(age, 2) + relevel(factor(smoking), ref = \"yes\")", map, "ancombc2_fix", w)
 expect(identical(colnames(v$mm)[-1], c("scale(age, scale = FALSE)", "poly(age, 2)1", "poly(age, 2)2", "relevel(factor(smoking), ref = \"yes\")no")) &&
        abs(mean(v$mm[, 2])) < 1e-12, "0: function terms are computed on the complete cases, with R's column names")
@@ -123,6 +60,21 @@ bars <- c(either("condition + (1 | subject_ID)", "ancombc2_fix", function(v) len
 names(off) <- names(icpt) <- names(bars) <- c("fix", "cov")
 for (bad in c("nosuch + age", "age + .", "y ~ age", "age +", "s(age)"))
   expect(endsWith(err_of(abc2_formula(bad, map, "ancombc2_fix", "W")), " (W)."), paste("0:", bad, "must be refused with a message that ends in ' (<where>).'"))
+# The contract's four properties that Task 12 relies on (rationale section 6), against the validator itself: (1) a bar's
+# text, lhs and group are R code that parses back, a non-syntactic name in backticks; (2) so is fixed; (3) removed has
+# one element per token, in the order written; (4) non-ASCII text, which read_mapping() leaves in the native encoding,
+# stops nothing, in a column the formula uses or not
+m3 <- map; m3[["run-batch"]] <- map$batch; m3[["smoking status"]] <- map$smoking
+ja <- rawToChar(as.raw(c(0x6a, 0xc3, 0xa4))); m3$note <- c(ja, rep("x", nrow(map) - 1)); m3$smk3 <- ifelse(map$smoking == "yes", ja, "no")
+rb <- validate_formula("(1 | `run-batch`) + (0 + age | subject_ID)", m3, ABC2_CONSUMERS[["ancombc2_rand"]], "W")$bars
+fx <- validate_formula("`smoking status` + condition", m3, ABC2_CONSUMERS[["ancombc2_fix"]], "W")$fixed
+rm2 <- vapply(c("ancombc2_fix", "abc2_covariates"), function(k) paste(sub("^\\+\\s*", "", trimws(validate_formula("0 + age - 1", map, ABC2_CONSUMERS[[k]], "W")$removed)), collapse = "|"), "")
+u8 <- tryCatch(colnames(validate_formula("age + smk3", m3, ABC2_CONSUMERS[["ancombc2_fix"]], "W")$mm), error = function(e) conditionMessage(e))
+expect(identical(vapply(rb, function(b) paste(b$text, b$lhs, b$group, sep = " ; "), ""), c("(1 | `run-batch`) ; 1 ; `run-batch`", "(0 + age | subject_ID) ; 0 + age ; subject_ID")) &&
+       identical(str2lang(rb[[1]]$group), as.name("run-batch")) && identical(str2lang(rb[[1]]$text), quote((1 | `run-batch`))) &&
+       identical(all.vars(str2lang(fx)), c("smoking status", "condition")) && identical(unname(rm2), c("0|- 1", "0|- 1")) &&
+       identical(u8, c("(Intercept)", "age", "smk3no")),
+       paste("0: the contract's properties 1 to 4:", paste(c(vapply(rb, `[[`, "", "text"), fx, rm2, u8), collapse = " | ")))
 # Task 12's own refusal of a term the validator reported, else the validator's refusal (which ends in where)
 refused <- function(e, how, text, where) if (how == "reported") grepl(text, e, fixed = TRUE) && endsWith(e, paste0("(", where, ").")) else endsWith(e, paste0("(", where, ")."))
 
