@@ -29,6 +29,7 @@ ct <- as.matrix(counts[, ab$SampleID])
 pred <- factor(ab$condition)
 cols <- c("Feature", "pval", "pval.adj", "Method", "logFC")
 details <- c("se", "W", "q", "diff", "passed_ss", "diff_robust", "structural_zero", "note")
+all_cols <- c(cols, details, "ordering")   # a table on the real data with two groups
 
 # ---- 0. What Task 12 needs from the shared validator (validate_formula() in model_utils.R), through abc2_formula() ----
 # abc2_formula() (ancombc2_formula.R) is Task 12's only caller of the validator: a difference of names is adapted there.
@@ -104,10 +105,11 @@ expect(identical(abc2_options(""), .abc2_defaults), "1a: abc2_options('') is not
 o <- abc2_options('{"p_adj_method": "holm", "em_control": {"tol": 1e-05, "max_iter": 50}}')
 expect(o$p_adj_method == "holm" && o$em_control$max_iter == 50 && o$prv_cut == 0 && isTRUE(o$pseudo_sens), "1a: abc2_options merge")
 
-# 1b. the diff table: the five DAtest columns, then ANCOM-BC2's; abc2r = abc2 with p = 1 where passed_ss is FALSE
+# 1b. the diff table: the five DAtest columns, then ANCOM-BC2's, then ordering (the group with more of the taxon); abc2r = abc2
+# with p = 1 where passed_ss is FALSE
 r2 <- quiet(run_custom_DA(ct, pred, "abc2"))
 r2r <- quiet(run_custom_DA(ct, pred, "abc2r"))
-expect(identical(colnames(r2), c(cols, details)) && identical(colnames(r2r), c(cols, details)),
+expect(identical(colnames(r2), all_cols) && identical(colnames(r2r), all_cols),
        paste("1b: diff table columns are", paste(colnames(r2), collapse = ",")))
 fail_ss <- !is.na(r2$passed_ss) & !r2$passed_ss
 expect(any(fail_ss), "1b: the fixture should have taxa that fail the sensitivity analysis")
@@ -119,6 +121,13 @@ expect(all(r2$pval.adj[fail_ss] == 1) && any(r2$q[fail_ss] < 1) && isTRUE(all.eq
 expect(all(r2r$pval[fail_ss] == 1) && isTRUE(all.equal(r2r$pval[!fail_ss], r2$pval[!fail_ss])) &&
        isTRUE(all.equal(r2r$pval.adj, r2$pval.adj)), "1b: abc2r pval is abc2's with p = 1 where passed_ss is FALSE")
 expect(identical(unique(r2r$Method), "ANCOM-BC2 robust (abc2r)") && identical(unique(r2$Method), "ANCOM-BC2 (abc2)"), "1b: Method labels")
+# diff and diff_robust are ancombc2()'s own: diff_robust is FALSE for a taxon with diff TRUE that fails the sensitivity analysis
+x <- .da_prep(ct, pred)
+fit <- quiet(ANCOMBC::ancombc2(data = x$counts, taxa_are_rows = TRUE, meta_data = x$meta, fix_formula = "predictor",
+  p_adj_method = "BH", prv_cut = 0, lib_cut = 0, n_cl = 1, verbose = FALSE))$res
+i <- match(x$safe, fit$taxon)
+expect(any(r2$diff & !r2$diff_robust) && identical(r2$diff, fit$diff_predictorB[i]) && identical(r2$diff_robust, fit$diff_robust_predictorB[i]),
+       paste("1b: diff and diff_robust are not ancombc2()'s own:", sum(r2$diff), "and", sum(r2$diff_robust), "TRUE, not", sum(fit$diff_predictorB), "and", sum(fit$diff_robust_predictorB)))
 # the predictor's levels set ANCOM-BC2's reference: B first gives A - B. With two groups of 20 and no covariate (or only
 # factor covariates split alike between the groups, as smoking is) only the sign changes. With groups of different sizes (20 A, the first 12 B), a numeric covariate (age) or a factor split
 # unevenly between the groups (fimb: y in 25% of A and 75% of B), p, q and the size of logFC change too: ANCOMBC 2.16.0's
@@ -147,25 +156,26 @@ expect(rfd["p", "d20"] < 1e-6 && all(rfd["p", -1] > 1e-3) && all(rfd["lfc", -1] 
        paste("1b: ANCOM-BC2 with A or with B as its reference (max |dp|, max |dq|, max |logFC + logFC|, share of opposite signs):",
              paste(colnames(rfd), apply(signif(rfd, 3), 2, paste, collapse = " "), collapse = "; ")))
 # abc2 through abc2_job() with B first (the key's reference): the fit with A first, with logFC and W turned
-own <- c("Feature", "pval", "pval.adj", "Method", "se", "q", "diff", "passed_ss", "diff_robust", "structural_zero", "note")
+own <- c("Feature", "pval", "pval.adj", "Method", "se", "q", "diff", "passed_ss", "diff_robust", "structural_zero", "note", "ordering")
 rba <- lapply(lapply(des, function(d) do.call(refj, c(list(c("B", "A")), d))), fitj)
-bad <- names(des)[!vapply(names(des), function(k) identical(colnames(rba[[k]]), c(cols, details)) && identical(rba[[k]][own], rab[[k]][own]) &&
+bad <- names(des)[!vapply(names(des), function(k) identical(colnames(rba[[k]]), all_cols) && identical(rba[[k]][own], rab[[k]][own]) &&
                                                   identical(rba[[k]]$logFC, -rab[[k]]$logFC) && identical(rba[[k]]$W, -rab[[k]]$W), NA)]
 expect(!length(bad), paste("1b: abc2 with B first through abc2_job() is not the fit with A first with logFC and W turned:", paste(bad, collapse = ", ")))
 # abc2_job() says so in the log, once; it says nothing when the key's reference is the first group without the key (or
 # when there is no key: abc2_job() gets the same levels then)
-turned <- paste0("abc2: A!B is fitted with A as ANCOM-BC2's reference, as without config key reference_levels (its p-values change with the reference); ",
-                 "the signs of logFC and W are turned, so that they compare A with B, the key's reference.")
-logs_of <- function(lv) { m <- character()
-  withCallingHandlers(suppressWarnings(abc2_job("abc2", "", mfi, ct, factor(ab$condition, levels = lv), as.list(colnames(ct)), "condition", "A!B")),
+turned <- paste0("abc2: NOTE: A!B is fitted with A as ANCOM-BC2's reference, as without config key reference_levels, so the key does not change the p-values ",
+                 "(ANCOM-BC2 gives other p-values with B as its reference). Only the signs of logFC and W are turned: they compare A with B, the key's reference.")
+logs_of <- function(lv, code = "abc2") { m <- character()
+  withCallingHandlers(suppressWarnings(abc2_job(code, "", mfi, ct, factor(ab$condition, levels = lv), as.list(colnames(ct)), "condition", "A!B")),
                       message = function(e) { m <<- c(m, conditionMessage(e)); invokeRestart("muffleMessage") })
   m }
-mba <- logs_of(c("B", "A")); mab <- logs_of(c("A", "B"))
-expect(identical(mba, paste0(turned, "\n")) && !length(mab), paste("1b: abc2_job()'s log line on the order of the fit:", paste(c(mba, "|", mab), collapse = " ")))
+mba <- logs_of(c("B", "A")); mab <- logs_of(c("A", "B")); mbr <- logs_of(c("B", "A"), "abc2r")
+expect(identical(mba, paste0(turned, "\n")) && !length(mab) && identical(mbr, sub("^abc2:", "abc2r:", mba)),
+       paste("1b: abc2_job()'s log line on the order of the fit:", paste(c(mba, "|", mab, "|", mbr), collapse = " ")))
 # DA_test.R (rule testDA_abc2) and DApair_test.R (testDApair_abc2) with config key reference_levels (Task 11e): with B, the
 # table without the key with logFC and W turned, and the column reference (B) at the end, and abc2_job()'s line once in
 # the log; with A, the table without the key and reference A, and no such line (age as covariate, with which ANCOM-BC2
-# itself would change p with its reference)
+# itself would change p with its reference). The column ordering names the group with more of the taxon: the same with B.
 bab <- file.path(tmp, "A!B")
 write.table(t(ct), paste0(bab, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
 write.table(data.frame(condition = ab$condition, subject_ID = ab$subject_ID, row.names = ab$SampleID), paste0(bab, ".txt"), sep = "\t", quote = FALSE, col.names = NA)
@@ -176,12 +186,13 @@ runref <- function(script, key, extra = character()) {
                                                 if (nzchar(key)) c(sprintf("--reference_levels='condition=%s&'", key), paste0("--reference_map=", shQuote(mapf)))),
                   first_libs = if (isTRUE(v216)) ancombc_lib)
   list(t = if (r$status == 0) utils::read.delim(o, check.names = FALSE) else NULL, err = r$stderr) }
-nt <- setdiff(c(cols, details), c("logFC", "W"))
+nt <- setdiff(all_cols, c("logFC", "W"))
 bad <- unlist(lapply(list(c("DA_test.R"), c("DApair_test.R", "-u", "subject_ID")), function(s) {
   t0 <- runref(s[1], "", s[-1]); tA <- runref(s[1], "A", s[-1]); tB <- runref(s[1], "B", s[-1])
   if (is.null(t0$t) || is.null(tA$t) || is.null(tB$t)) return(paste(s[1], "failed:", paste(utils::tail(c(t0$err, tA$err, tB$err), 3), collapse = " ")))
-  ok <- identical(colnames(t0$t), c(cols, details)) && identical(colnames(tA$t), c(cols, details, "reference")) && identical(colnames(tB$t), colnames(tA$t)) &&
-        all(tA$t$reference == "A") && all(tB$t$reference == "B") && identical(tA$t[c(cols, details)], t0$t) && identical(tB$t[nt], t0$t[nt]) &&
+  ok <- identical(colnames(t0$t), all_cols) && identical(colnames(tA$t), c(all_cols, "reference")) && identical(colnames(tB$t), colnames(tA$t)) &&
+        all(tA$t$reference == "A") && all(tB$t$reference == "B") && identical(tA$t[all_cols], t0$t) && identical(tB$t[nt], t0$t[nt]) &&
+        identical(t0$t$ordering, ifelse(t0$t$logFC > 0, "B>A", "A>B")) &&
         identical(tB$t$logFC, -t0$t$logFC) && identical(tB$t$W, -t0$t$W) && sum(t0$t$pval < 0.05) > 0 &&
         sum(tB$err == turned) == 1 && !any(grepl("is fitted with", c(t0$err, tA$err), fixed = TRUE))
   if (!ok) paste(s[1], ": max |dp|", signif(max(abs(tB$t$pval - t0$t$pval)), 3), "; abc2_job()'s line", sum(tB$err == turned), "time(s) with B,",
@@ -256,6 +267,7 @@ m0$wmiss <- ifelse(n0 %in% 21:24, NA, m0$w); m0$agefull <- ifelse(is.na(m0$age),
 isA <- m0$condition == "A"; isB <- m0$condition == "B"
 m0$clinicY <- ifelse(n0 == 1, NA, m0$clinicX); m0$clinicM <- ifelse(n0 == 30, NA, m0$clinic); m0$clinM <- ifelse(n0 == 30, NA, m0$clin)
 m0$bmi <- round(22 + 3 * cos(n0 * 0.7) + 0.05 * n0, 2); m0$s_B <- (m0$age + m0$bmi) * isB; m0$c_B <- (m0$age + 10 * (m0$smoking == "yes")) * isB
+m0$sa_B <- m0$age * (m0$smoking == "yes") * isB; m0$lage_B <- log(m0$age) * isB; m0$age50_B <- (m0$age - 50) * isB; m0$age_0 <- m0$age - mean(m0$age, na.rm = TRUE)
 m0$agesq_B <- m0$age^2 * isB; m0$vage <- m0$age * m0$vis; m0$dur <- ifelse(isB, round(abs(sin(n0 * 1.3)) * 10, 1), 0)
 m0$doseA <- ifelse(isA, round(2 + abs(cos(n0)), 2), 0); m0$clinic3 <- ifelse(isA, ifelse(n0 %% 3 == 0, "c2", "c1"), ifelse(n0 %% 3 == 0, "c3", "c1"))
 m0$fa <- ifelse(n0 %% 2 == 0, "p", "q"); m0$fb <- ifelse(isB & !(n0 %in% 21:24), ifelse(m0$fa == "p", "q", "p"), m0$fa)   # (fa, fb): one group each, but in S21-S24
@@ -310,7 +322,7 @@ expect(!length(bad), paste("1d: covariates that give the compared column leave w
 # every term that contains a factor whose values give the compared column leaves with it. leak(cv, x): whether the kept
 # design holds the compared column times the column x (g * x in the span of the intercept, g, x and the kept columns but
 # not in that of the intercept, g and x; x = age, a text x by each level's indicator), so that x's effect could differ
-# between the groups and the comparison would be tested where x is 0. It sees x only: the rules do not see a nonlinear
+# between the groups and the comparison would be tested at one value of x. It sees x only: the rules do not see a nonlinear
 # function of a covariate in one group and constant in the other (age^2 in B with age), nor a product carried by a column
 # that itself varies within both groups (vage, age in A and 2 * age in B, with age); see leakW() below
 gab <- as.numeric(ab$condition == "B")
@@ -375,7 +387,10 @@ expect(!length(bad) && identical(unname(ct1$labels), "treat") && all(ct1$keep) &
 # * age) on A!C; I(clinic == 'c2'):age and I(clinic == 'c3'):age, clinic giving it by itself; I(a * age) and I(b * age),
 # a + b being the compared column), as do the terms that contain one of R's variables that give it together (a:age and
 # b:age) and a term that holds the compared column times another covariate (age_B with age, also when age leaves with w;
-# smk_B, 1 for the smokers of B, with smoking): no term that stays lets age's or smoking's effect differ between the groups
+# smk_B, 1 for the smokers of B, with smoking; sa_B, the age of the smokers of B, with smoking * age; lage_B, log(age) in B,
+# with log(age):bmi): no term that stays lets age's or smoking's effect differ between the groups. The WARNING says that the
+# comparison would be tested at one value of age, not which: it is 0 with age_B, 50 with age50_B (age - 50 in B), and not 0
+# for age_0 (age minus its mean) with age_B. A term with a number in it (smoking:age) has values, not levels
 colpg <- function(m, cmp = "A!B") sprintf("column %s has one value per group in the samples of %s, so it cannot be separated from the comparison; every covariate built from it is left out of this comparison's fits.", m, cmp)
 holds <- function(t, x, at) sprintf("covariate %s holds the compared column condition times %s in the samples of A!B, so the comparison would be tested %s; left out of this comparison's fits.", t, x, at)
 colab <- "columns a, b together give the compared column condition in the samples of A!B (a combination of them and the intercept equals it), so they cannot be separated from the comparison; every covariate built from them is left out of this comparison's fits."
@@ -386,9 +401,12 @@ pv <- list(list("age + I(visit * age)", "age", c(colpg("visit"), contains("visit
            list("a:age + b:age + age", "age", c(gives(c("a", "b")), contains("a", "a:age"), contains("b", "age:b"))),
            list("I(clinic == 'c2'):age + I(clinic == 'c3'):age + age", "age", c(colgv("clinic"), contains("clinic", paste0(ic[1], ":age")), contains("clinic", paste0("age:", ic[2])))),
            list("I(a * age) + I(b * age) + age", "age", c(colab, contains("a", "I(a * age)"), contains("b", "I(b * age)"))),
-           list("age + age_B", "age", holds("age_B", "age", "where age is 0")), list("age_B + age", "age", holds("age_B", "age", "where age is 0")),
+           list("age + age_B", "age", holds("age_B", "age", "at a fixed value of age")), list("age_B + age", "age", holds("age_B", "age", "at a fixed value of age")),
+           list("age + age50_B", "age", holds("age50_B", "age", "at a fixed value of age")), list("age_0 + age_B", "age_0", holds("age_B", "age_0", "at a fixed value of age_0")),
            list("smoking + smk_B", "smokingyes", holds("smk_B", "smoking", "at one level of smoking")),
-           list("w + age + age_B", character(), c(on_s(gives(c("w", "age")), 38, "w, age"), on_s(holds("age_B", "age", "where age is 0"), 38, "age_B"))))
+           list("smoking * age + sa_B", c("smokingyes", "age", "smokingyes:age"), holds("sa_B", "smoking:age", "at a fixed value of smoking:age")),
+           list("log(age):bmi + lage_B", "log(age):bmi", holds("lage_B", "log(age)", "at a fixed value of log(age)")),
+           list("w + age + age_B", character(), c(on_s(gives(c("w", "age")), 38, "w, age"), on_s(holds("age_B", "age", "at a fixed value of age"), 38, "age_B"))))
 bad <- unlist(lapply(pv, function(k) { cv <- cov_ab(k[[1]])
   if (!identical(cv$warnings, k[[3]]) || !identical(unname(cv$labels), k[[2]]) || leak(cv) || leak(cv, "smoking") || leakW(cv) > 0) paste(k[[1]], "->", shown(cv)) }))
 cda <- abc2_covariates("age + I(dose * age)", mc, as.list(ac$SampleID), "condition", "A!C")
@@ -426,7 +444,7 @@ expect(all(vapply(r3[c("cy1", "cy2")], function(cv) identical(unname(cv$labels),
                                                   identical(cv$warnings, on_s(gives("clinicM"), 39, "clinicM")), NA)) && all(r3$cr$keep) &&
        identical(unname(r3$cmt$labels), "treat") && span_eq(r3$cmt, r3$ct) && identical(r3$cmt$warnings, on_s(gives("clinM"), 39, "clinM")) &&
        identical(unname(r3$cab$labels), "age") && identical(r3$cab$keep, !is.na(ab$age)) &&
-       identical(r3$cab$warnings, c(gives("clinic"), contains("clinic", "clinic:age"), holds("age_B", "age", "where age is 0"))) &&
+       identical(r3$cab$warnings, c(gives("clinic"), contains("clinic", "clinic:age"), holds("age_B", "age", "at a fixed value of age"))) &&
        identical(unname(r3$vg$labels), c("age", "vage")) && !length(r3$vg$warnings),
        paste("1d: decided on each term's own samples first, then on those of the terms that stay:", paste(names(r3), vapply(r3, function(cv) paste(sum(cv$keep), shown(cv)), ""), collapse = " || ")))
 # a term that gives the compared column only on the samples of the terms that stay (fa:fb, whose combinations of levels
@@ -457,13 +475,13 @@ expect(all(vapply(cfb, function(cv) identical(unname(cv$labels), "agec") && sum(
 # next to one of B (dur + doseA) and a clinic with c1 in both groups, c2 in A only and c3 in B only (also clinic3 * age)
 # stay; what the rule does not see stays too, without a WARNING: age^2 in B and 0 in A with age, and vage with age. Next
 # to such a clinic, the WARNING names the same covariates (what has one value in a group changes nothing there)
-prd <- function(t, xs) sprintf("covariate %s holds the compared column condition times a combination of %s in the samples of A!B, so the comparison would be tested where that combination is 0; left out of this comparison's fits.", t, xs)
+prd <- function(t, xs) sprintf("covariate %s holds the compared column condition times a combination of %s in the samples of A!B, so the comparison would be tested at a fixed value of that combination; left out of this comparison's fits.", t, xs)
 r2l <- list(list(c("age + bmi + s_B", "s_B + I(bmi / 10) + scale(age)", "bmi + s_B + age"), prd("s_B", "age and bmi")),
             list(c("age + smoking + c_B", "C(factor(smoking), sum) + I(age * 2) + c_B", "c_B + relevel(factor(smoking), ref = 'yes') + age"), prd("c_B", "age and smoking")))
 bad <- unlist(lapply(r2l, function(k) { cv <- lapply(k[[1]], cov_ab)
   ok <- vapply(cv, function(z) span_eq(z, cv[[1]]) && length(z$labels) == 2 && identical(z$warnings, k[[2]]) && leakW(z) == 0, NA)
   if (!all(ok)) paste(k[[1]][!ok], "->", vapply(cv[!ok], shown, ""), collapse = " || ") }))
-r2c <- list(list(c("clinic3 + age + age_B", "age + age_B + clinic3", "clinic3 * age + age_B"), holds("age_B", "age", "where age is 0")),
+r2c <- list(list(c("clinic3 + age + age_B", "age + age_B + clinic3", "clinic3 * age + age_B"), holds("age_B", "age", "at a fixed value of age")),
             list("clinic3 + age + bmi + s_B", prd("s_B", "age and bmi")))
 bad <- c(bad, unlist(lapply(r2c, function(k) { cv <- lapply(k[[1]], cov_ab)
   ok <- vapply(cv, function(z) is.list(z) && identical(z$warnings, k[[2]]) && !any(grepl("_B", z$labels)) && any(startsWith(z$labels, "clinic3")) && leakW(z) == 0, NA)
@@ -580,7 +598,7 @@ gbv <- vapply(seq_along(gv), function(i) if (!nzchar(gv[i])) "" else if (strspli
 writeLines(c(paste0(l[1], "\t", gr, "\tgB"), paste0(l[-1], "\t", gv, "\t", gbv)), mgb, useBytes = TRUE)
 cgb <- tryCatch(abc2_covariates(paste0("`", gr, "` + smoking + gB"), mgb, as.list(ab$SampleID), "condition", "A!B"), error = function(e) conditionMessage(e))
 expect(is.list(cgb) && length(cgb$labels) == 2 && sum(cgb$keep) == 38 &&
-       identical(cgb$warnings, sprintf("covariate gB holds the compared column condition times %s in the samples of A!B, so the comparison would be tested where %s is 0; left out of this comparison's fits.", gr, gr)),
+       identical(cgb$warnings, sprintf("covariate gB holds the compared column condition times %s in the samples of A!B, so the comparison would be tested at a fixed value of %s; left out of this comparison's fits.", gr, gr)),
        paste("1d: a product named by a column with a non-ASCII name:", if (is.list(cgb)) shown(cgb) else cgb))
 # ... and a group whose name has non-ASCII characters, first among the samples (A\u00e4 for A), is ordered in byte order
 mgv <- file.path(tmp, "groups_utf8.txt"); mv <- read.delim(mapf, check.names = FALSE, colClasses = "character"); aae <- paste0("A", rawToChar(as.raw(c(0xc3, 0xa4))))
@@ -906,13 +924,17 @@ if (!isTRUE(v216)) {
   mb <- map; mb[["smoking status"]] <- mb$smoking; mb[["run-batch"]] <- rep(c("r1", "r2", "r3"), length.out = nrow(mb))
   sp <- sl(name = "sp", fix_formula = "age + `smoking status` + condition", group = "smoking status", pseudo_sens = FALSE)
   pp <- abc2m_prepare(cnt0, mb, notax, sp)
-  tp <- abc2m_tables(pp, sp, quiet(abc2m_fit(pp, sp, 1, quiet = TRUE)))
+  fp <- quiet(abc2m_fit(pp, sp, 1, quiet = TRUE)); tp <- abc2m_tables(pp, sp, fp)
   e <- err_of(abc2m_prepare(cnt0, mb, notax, sl(name = "bad", fix_formula = "age + age:`smoking status`", group = "smoking status")))
   pr <- abc2m_prepare(cnt0, mb, notax, sl(name = "rb", fix_formula = "condition", rand_formula = "(1 | subject_ID) + (1 | `run-batch`)", group = "condition"))
   expect(pp$fix == "1 + c1_ + c2_ + c3_ + g1_" && identical(pp$levels, c("no", "yes")) && identical(pp$c_labels, c("age", "conditionB", "conditionC")) &&
          "lfc_smoking statusyes" %in% names(tp$res) && pr$rand == "(1 | b1_) + (1 | b2_)" &&
          e == "group smoking status must be a term of its own in fix_formula (age + age:`smoking status`), e.g. fix_formula: \"age + age:`smoking status` + `smoking status`\" (config key ancombc2 (analysis 'bad'): group).",
          paste("2d: names with a space or a hyphen:", pp$fix, pr$rand, e))
+  # ANCOM-BC2 warns for every group of two levels that the tests of three or more levels are switched off: the module stops when
+  # one of them is asked for (above), so without them its summary does not repeat that warning
+  expect(!any(grepl("3 categories", c(fp$warnings, abc2m_summary(pp, sp, fp, tp)), fixed = TRUE)),
+         paste("2d: ANCOM-BC2's warning on a group of two levels:", paste(fp$warnings, collapse = " | ")))
   # names in byte order whatever the collation (ruling R1): the random effect's grouping levels, the heatmap's columns
   # and rows, the waterfall's panels and bars (en_US.UTF-8 collates _r3 < r1 < R2; bytes give R2 < _r3 < r1)
   oc <- Sys.getlocale("LC_COLLATE"); if (!nzchar(suppressWarnings(Sys.setlocale("LC_COLLATE", "en_US.UTF-8")))) invisible(suppressWarnings(Sys.setlocale("LC_COLLATE", "C.UTF-8")))
@@ -927,6 +949,14 @@ if (!isTRUE(v216)) {
          identical(sub("\r.*", "", levels(wf2$data$key)), rep(c("R2", "_r3", "r1"), each = 2)) && identical(sub("^.*\r", "", levels(wf2$data$key)), c("t2", "t1", "t1", "t2", "t1", "t2")),
          paste("2d: byte order of the random effect's levels and the plots:", paste(levels(pb2$meta$b1_), collapse = " "), "|", paste(levels(hm2$data$column), collapse = " "),
                "|", paste(levels(hm2$data$taxon), collapse = " "), "|", paste(levels(wf2$data$key), collapse = " ")))
+  # the waterfall's turned names stay inside the picture, also the name of the first bar: where each name starts, from the
+  # place of its end and the length of the text that the SVG gives
+  tw <- data.frame(taxon = sprintf("k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Family%d; g__Genus%d", 1:12, 1:12), lfc_g1 = 12:1, diff_g1 = TRUE, se_g1 = 0.1,
+                   passed_ss_g1 = FALSE, lfc_g2 = 1:12, diff_g2 = rep(c(TRUE, FALSE), 6), se_g2 = 0.1, passed_ss_g2 = TRUE)
+  wsvg <- file.path(tmp, "waterfall.svg"); abc2m_save_svg(abc2m_waterfall(list(res = tw), list(name = "b", alpha = 0.05)), wsvg, 16, 8)
+  nm <- grep("rotate(-60)", readLines(wsvg), value = TRUE, fixed = TRUE)
+  starts <- as.numeric(sub(".*translate\\(([0-9.]+),.*", "\\1", nm)) - as.numeric(sub(".*textLength='([0-9.]+)px'.*", "\\1", nm)) * cos(pi / 3)
+  expect(length(starts) == 18 && all(starts > 0), paste("2d: the waterfall's names start inside the picture:", paste(round(starts), collapse = " ")))
   mu8 <- file.path(tmp, "utf8_group.txt"); l <- readLines(mapf); hd <- strsplit(l[1], "\t")[[1]]; ua <- rawToChar(as.raw(c(0x47, 0x72, 0x75, 0x70, 0x70, 0x65, 0x2d, 0xc3, 0xa4)))
   for (i in 2:length(l)) { f <- strsplit(l[i], "\t")[[1]]; if (identical(f[match("condition", hd)], "A")) { f[match("condition", hd)] <- ua; l[i] <- paste(f, collapse = "\t") } }
   writeLines(l, mu8, useBytes = TRUE)
@@ -962,8 +992,15 @@ if (!isTRUE(v216)) {
   # group's values (README, ruling R6); reference_levels instead refuses unquoted numbers (Task 11e)
   pv1 <- abc2m_prepare(cnt0, map, notax, sl(name = "vn", fix_formula = "visit", group = "visit", levels = list("2", "1")))
   ev1 <- err_of(abc2m_prepare(cnt0, map, notax, sl(name = "vn", fix_formula = "visit", group = "visit", levels = list("1.0", "2"))))
-  expect(identical(pv1$levels, c("2", "1")) && identical(ev1, "level(s) '1.0' of visit are not in the mapping file (its values: 1, 2, 3) (config key ancombc2 (analysis 'vn'): levels)."),
-         paste("2d: numeric levels as YAML gives them:", paste(pv1$levels, collapse = ", "), "|", ev1))
+  # codes such as 010 in the mapping file are read as numbers: the message says so and gives the text to write
+  mz <- map; mz$code <- c(A = 10, B = 20, C = 30)[as.character(mz$condition)]
+  ev2 <- err_of(abc2m_prepare(cnt0, mz, notax, sl(name = "vn", fix_formula = "code", group = "code", levels = list("010", "020", "40"))))
+  ev3 <- err_of(abc2m_prepare(cnt0, mz, notax, sl(name = "vn", fix_formula = "code", group = "code", levels = list("10", "40"))))
+  expect(identical(pv1$levels, c("2", "1")) &&
+         identical(ev1, "level(s) '1.0' of visit are not in the mapping file (its values: 1, 2, 3). The column is read as numbers, so write 1 for '1.0' (config key ancombc2 (analysis 'vn'): levels).") &&
+         identical(ev2, "level(s) '010', '020' and '40' of code are not in the mapping file (its values: 10, 20, 30). The column is read as numbers, so write 10 for '010' and 20 for '020' (config key ancombc2 (analysis 'vn'): levels).") &&
+         identical(ev3, "level(s) '40' of code are not in the mapping file (its values: 10, 20, 30) (config key ancombc2 (analysis 'vn'): levels)."),
+         paste("2d: numeric levels as YAML gives them:", paste(pv1$levels, collapse = ", "), "|", ev1, "|", ev2, "|", ev3))
   r <- run_fit(settings(name = "rl", fix_formula = "smoking + condition", group = "condition"), "rl", extra = "--reference_levels='condition=C&smoking=yes&'")
   sm <- if (r$status == 0) readLines(out("rl", "summary.txt")) else r$log
   expect(r$status == 0 && "# group: condition (levels C, A, B; reference C, from reference_levels)" %in% sm &&
@@ -992,9 +1029,10 @@ if (!isTRUE(v216)) {
   e <- err_of(quiet(abc2m_fit(pt2, st2, 1, quiet = TRUE)))
   expect(startsWith(e, "ANCOM-BC2 (analysis 'tr'): Estimation failed for the following covariates:\nconditionC\n") && !grepl("g1_", e, fixed = TRUE),
          paste("2d: ANCOM-BC2's error in the user's names:", e))
-  r <- run_fit(full, "old", libs = character())     # the test library's ANCOMBC (2.12.1 when this was written)
-  if (utils::packageVersion("ANCOMBC", lib.loc = test_lib) < "2.16.0")
+  if (tryCatch(utils::packageVersion("ANCOMBC", lib.loc = test_lib) < "2.16.0", error = function(e) FALSE)) {
+    r <- run_fit(full, "old", libs = character())     # the test library's ANCOMBC (2.12.1 when this was written)
     expect(r$status != 0 && any(grepl("The ancombc2 module needs ANCOMBC 2.16.0 or later; this environment has", r$log, fixed = TRUE)), failed("2d: version guard", r))
+  } else skip("test_ancombc2.R part 2d (the module stops with an older ANCOMBC)", "a test library with ANCOMBC before 2.16.0", "FALAPHYL_TEST_LIB")
 
   # 2e. the checks: null permutations (free: no rand_formula) and conservative TRUE vs FALSE
   chk <- settings(name = "chk", fix_formula = "age + smoking + condition", group = "condition", global = TRUE, null_permutations = 2, compare_conservative = TRUE)
@@ -1250,6 +1288,45 @@ if (!isTRUE(v216)) {
   tc4 <- abc2m_trend_control(list(trend = TRUE, levels_used = c("a", "b", "c", "d"), name = "t", trend_control = list(B = 100, contrasts = list(peak = list(umbrella = "c")))), 4)
   expect(identical(unname(tc3$contrast), list(matrix(c(1, -1, 0, 1), 2), matrix(c(-1, 1, 0, -1), 2), matrix(c(1, 1, 0, -1), 2))) && identical(unlist(unname(tc3$node)), c(2, 2, 1)) &&
          identical(tc4$contrast[[1]], matrix(c(1, -1, 0, 0, 1, 1, 0, 0, -1), 3)) && tc4$node[[1]] == 2, "2h: abc2m_trend_control's matrices and nodes")
+  # sparse taxa and the trend test. ANCOM-BC2's trend test stops on a taxon without an estimate of one of the group's
+  # coefficients. The module sets the taxon's row of res_trend to NA, lists the taxon in not_tested, and adjusts the q_val
+  # of the other taxa without it. The last feature has reads in C only. The one before has reads in one sample of each
+  # level, too few to tell the group from the covariates, so it also stops the test with struc_zero: true.
+  # struc_zero: true leaves the last feature out of the tests (it has no reads in A and B) but not out of the bias
+  # estimate, so the other taxa must get the same W, p and q in both runs. Two things keep the runs comparable: s0_perc is 0
+  # (that quantile is taken over the taxa tested), and by_row() lets the test draw its null values row by row (it draws
+  # one matrix for all taxa, column by column, so a taxon's draws would depend on the number of taxa).
+  trend_ok <- function(m, no_test, method) {
+    r <- m$tb$res_trend; k <- r$taxon %in% no_test; q <- stats::p.adjust(r$p_val[!k], method)
+    sum(k) == length(no_test) && all(is.na(r[k, -1])) && !anyNA(r[!k, -1]) && isTRUE(all.equal(r$q_val[!k], q)) && identical(r$diff_abn[!k], r$q_val[!k] <= 0.05) &&
+      (is.null(r$passed_ss) || identical(r$diff_robust_abn[!k], r$diff_abn[!k] & r$passed_ss[!k])) && all(no_test %in% m$tb$not_tested$taxon)
+  }
+  by_row <- function(expr) {
+    im <- parent.env(asNamespace("ANCOMBC")); unlockBinding("rnorm", im)
+    on.exit({ assign("rnorm", stats::rnorm, envir = im); lockBinding("rnorm", im) })
+    assign("rnorm", function(n, ...) { z <- stats::rnorm(n, ...); if (n %% 2) z else as.vector(matrix(z, ncol = 2, byrow = TRUE)) }, envir = im)
+    expr
+  }
+  cs <- cnt0; cs[fe[120], map$SampleID[map$condition != "C"]] <- 0; cs[fe[119], ] <- 0; cs[fe[119], c("S10", "S31", "S52")] <- 20
+  cs <- cs[c(1:40, 101:120), ]          # 60 features, to be quick
+  sp <- function(sz) sl(name = "sp", fix_formula = "age + smoking + condition", group = "condition", levels = c("A", "B", "C"), global = TRUE, trend = TRUE,
+                        p_adj_method = "BH", prv_cut = 0, s0_perc = 0, struc_zero = sz, trend_control = list(B = 100, contrasts = vig))
+  e <- err_of(by_row({ m1 <- run_mod(sp(FALSE), cs); m2 <- run_mod(sp(TRUE), cs) }))
+  expect(e == "", paste("2h: trend with a taxon in one level only:", e))
+  a <- m1$tb$res_trend; b <- m2$tb$res_trend; cl <- c("lfc_conditionB", "lfc_conditionC", "se_conditionB", "se_conditionC", "W", "p_val", "q_val", "diff_abn")
+  expect(trend_ok(m1, fe[119:120], "BH") && trend_ok(m2, fe[119], "BH") && identical(b$taxon, a$taxon[-60]) && isTRUE(all.equal(a[-60, cl], b[, cl])) &&
+         any(a$q_val != stats::p.adjust(replace(a$p_val, is.na(a$p_val), 1), "BH"), na.rm = TRUE) && any(a$diff_robust_abn, na.rm = TRUE) && !all(a$diff_robust_abn, na.rm = TRUE),
+         "2h: trend, NA for the taxa without an estimate, and the others' q_val adjusted without them")
+  expect(any(grepl("NOTE: res_trend: 2 taxa without an estimate of one of the group's coefficients are NA", abc2m_summary(m1$p, m1$s, m1$f, m1$tb), fixed = TRUE)) &&
+         !any(grepl("without an estimate", abc2m_summary(m$p, m$s, m$f, m$tb), fixed = TRUE)), "2h: trend, the summary names the taxa without a test")
+  # the null check refits with trend too: a feature with reads in one sample is in one level whatever the permutation
+  body <- cbind(`#OTU ID` = fe, as.data.frame(cnt0, check.names = FALSE)); body[8, -1] <- 0; body[8, "S30"] <- 50
+  onef <- file.path(tmp, "one_sample.tsv"); writeLines("# Constructed from biom file", onef)
+  suppressWarnings(write.table(body, onef, sep = "\t", quote = FALSE, row.names = FALSE, append = TRUE))
+  r <- run_script(c_script, c("--null", "-i", shQuote(onef), "-m", shQuote(mapf), "--taxonomy=", "--threads=1", paste0("--settings=", shQuote(settings(name = "one",
+    fix_formula = "condition", group = "condition", trend = TRUE, prv_cut = 0, pseudo_sens = FALSE, null_permutations = 1, trend_control = list(B = 10, contrasts = list(up = "increasing"))))),
+    paste0("--table=", shQuote(out("one", "null.tsv"))), paste0("--plot=", shQuote(out("one", "null.svg")))), ancombc_lib)
+  expect(r$status == 0 && file.exists(out("one", "null.tsv")), failed("2h: the null check with trend and a taxon in one sample", r))
   # with lib_cut: a taxon whose only C reads (or only reads in the reference level A) are in a sample that lib_cut drops
   lc <- function(f, lev, keep_s) {
     c1 <- cnt0; ss <- map$SampleID[map$condition == lev]; c1[f, setdiff(ss, keep_s)] <- 0; c1[f, keep_s] <- max(c1[f, keep_s], 30)
@@ -1271,6 +1348,25 @@ if (!isTRUE(v216)) {
          same_cells(mu$tb$res, as_user(du$res, mu)) && du$res$p_g1_L2_[du$res$taxon == "F50"] == 1 &&
          any(grepl("NOTE: 1 taxon that lme4 cannot fit with rand_formula on its non-zero samples is NA in every table", abc2m_summary(mu$p, mu$s, mu$f, mu$tb), fixed = TRUE)),
          "2h: a taxon lme4 cannot fit")
+  # the same taxon with trend: true (30 features, to be quick), and one that lme4 can set up but not fit: 3 samples of 2
+  # subjects, for 3 coefficients
+  st30 <- function(...) sl(name = "sr", fix_formula = "condition", rand_formula = "(1 | subject_ID)", group = "condition", prv_cut = 0, pseudo_sens = FALSE, ...)
+  cu[fe[51], ] <- 0; cu[fe[51], c("S10", "S30", "S52")] <- 20
+  e <- err_of(mu <- run_mod(st30(trend = TRUE, trend_control = list(B = 100, contrasts = vig)), cu[31:60, ]))
+  expect(e == "", paste("2h: trend with taxa lme4 cannot fit:", e))
+  expect(trend_ok(mu, fe[50:51], "holm"), paste("2h: trend with taxa lme4 cannot fit:", paste(mu$tb$not_tested$taxon, mu$tb$not_tested$reason, collapse = "; ")))
+  # a taxon with reads only in samples that lib_cut leaves out: no sample at all is left for its lme4 fit. With
+  # struc_zero: true it is a structural zero (no reads in B), but it is still in the table that the bias is estimated from,
+  # so its order there is looked up with lme4 too
+  cl <- cnt0[31:60, ]; few <- c("S03", "S14", "S48"); cl[, few] <- 1; cl[fe[41], ] <- 0; cl[fe[41], few] <- 1
+  for (sz in c(FALSE, TRUE)) {
+    e <- err_of(ml <- run_mod(st30(lib_cut = 100, struc_zero = sz, global = TRUE), cl))
+    expect(e == "", paste("2h: rand_formula with a taxon only in samples below lib_cut, struc_zero", sz, ":", e))
+    nt <- ml$tb$not_tested; nt <- nt[nt$taxon == fe[41], ]; r <- ml$tb$res
+    expect(nrow(nt) == 1 && nt$coefficient == "all" && startsWith(nt$reason, if (sz) "structural zero: (condition = B)" else "lme4 cannot fit rand_formula on the taxon's non-zero samples (lme4: 0 (non-NA) cases)") &&
+           nrow(r) == 30 - sz && all(is.na(r[r$taxon == fe[41], -1])) && !anyNA(r[r$taxon != fe[41], -1]),
+           paste("2h: rand_formula with a taxon only in samples below lib_cut, struc_zero", sz, ": the tables:", paste(nt$reason, collapse = "; ")))
+  }
   # with rand_formula: lmer leaves out a column that a taxon's non-zero samples cannot estimate, and ANCOMBC 2.16.0 places
   # the degrees of freedom of each taxon's fit by position (ancombc_bias_correct.R, line 553); abc2_dof_by_name() places
   # them by name. Only the coefficients that cannot be estimated are NA; the others keep their numbers, with their own
@@ -1418,7 +1514,8 @@ if (!isTRUE(v216)) {
          "2i: the summary's NOTEs on the group term and on res_trend's passed_ss")
   sm2 <- abc2m_summary(mu$p, mu$s, mu$f, mu$tb)
   expect(any(grepl("NOTE: res_pair: with fixed effects ANCOM-BC2 screens with its two-sided global p (see res_global): 10 taxa pass.", sm2, fixed = TRUE)) &&
-         any(grepl("screen with the upper-tail p instead: 2 taxa pass.", sm2, fixed = TRUE)), paste("2i: summary:", paste(grep("res_pair", sm2, value = TRUE), collapse = " | ")))
+         any(grepl("screen with the upper-tail p instead: 2 taxa pass.", sm2, fixed = TRUE)) &&
+         any(grepl("at n = comparisons x taxa / R, where R is the number of taxa that pass the screen.", sm2, fixed = TRUE)), paste("2i: summary:", paste(grep("res_pair", sm2, value = TRUE), collapse = " | ")))
 }
 
 # ---- 3. The rules ----
@@ -1457,9 +1554,12 @@ if (!nzchar(smk)) {
   r <- dry("ancombc2", base = file.path(wd, "data", "falaphyl.yaml"))
   expect(r$status == 0 && count(r, "ancombc2_fit") == 0, paste("3b: shipped config:", paste(tail(r$out, 8), collapse = " | ")))
   # 3c. refusals at parse time
+  gr <- rawToChar(as.raw(c(0x67, 0x72, 0xc3, 0xb6, 0xc3, 0x9f, 0x65)))       # a name with letters beyond a-z
   for (case in list(
       list("ancombc2: [{name: x, fix_formula: \"y ~ condition\"}]", "Config key ancombc2 (analysis 'x'): fix_formula: give only the right-hand side of the formula, without '~' or a response"),
       list("ancombc2: [{name: x, fix_formula: condition, rank: genus}]", "Config key ancombc2 (analysis 'x'): unknown setting 'rank' (use tax_level)."),
+      list("ancombc2: [{name: x, fix_formula: condition, em_control: {tolerance: 0.1}}]", "Config key ancombc2 (analysis 'x'): em_control: unknown setting 'tolerance'. Its settings are: tol, max_iter."),
+      list("abc2: {covariate: age}", "Config key abc2: unknown setting 'covariate'. The settings are: covariates, p_adj_method, alpha, "),
       list("ancombc2: [{name: x, fix_formula: condition, group: condition, reference: B}]",
            "Config key ancombc2 (analysis 'x'): unknown setting 'reference' (list the group's levels under levels, reference first, or set reference_levels: {<group>: <value>})."),
       list("ancombc2: [{name: x, fix_formula: condition, global: true}]", "Config key ancombc2 (analysis 'x'): global needs group"),
@@ -1472,6 +1572,14 @@ if (!nzchar(smk)) {
       list("ancombc2: [{name: x, fix_formula: condition, s0_perc: 2}]", "Config key ancombc2 (analysis 'x'): s0_perc must be a number of at least 0 and at most 1, not 2."),
       list("ancombc2: [{name: x, fix_formula: condition, pseudo: -1}]", "Config key ancombc2 (analysis 'x'): pseudo must be a number of at least 0, not -1."),
       list("abc2: {s0_perc: 1.5}", "Config key abc2: s0_perc must be a number of at least 0 and at most 1, not 1.5."),
+      list("ancombc2: [{name: x, fix_formula: condition, lib_cut: .inf}]", "Config key ancombc2 (analysis 'x'): lib_cut must be a number of at least 0, not Infinity."),
+      list("abc2: {em_control: {tol: .inf}}", "Config key abc2: em_control: tol must be a number above 0, not Infinity."),
+      list("abc2: {lme_control: {boundary.tol: .nan}}",
+           "Config key abc2: lme_control must be a block of lme4::lmerControl() arguments with single values, e.g. lme_control: {optimizer: Nelder_Mead}, not {\"boundary.tol\": NaN}."),
+      list("ancombc2: [{name: x, fix_formula: condition, group: condition, levels: [A, B, C], trend: true, trend_control: {contrasts: {p: {rows: [[1, 0], [-1, .inf]], node: 1}}}}]",
+           "and node between 1 and the number of rows; it is {\"rows\": [[1, 0], [-1, Infinity]], \"node\": 1}."),
+      list(paste0("ancombc2: [{name: ", gr, ", fix_formula: condition}]"),
+           paste0("Config key ancombc2: analysis name \"", gr, "\" may only contain the letters A-Z and a-z, digits, '_', '.' and '-', and must start with a letter, a digit or '_' (it becomes part of file names).")),
       list("ancombc2: [{name: 2024, fix_formula: condition}]", "Config key ancombc2: YAML read an analysis name as the number 2024 (it reads 12:30 as 750 and 010 as 8, for example); write the name in double quotes, e.g. name: \"run1\"."),
       list("ancombc2: [{name: 12:30, fix_formula: condition}]", "Config key ancombc2: YAML read an analysis name as the number 750 (it reads 12:30 as 750 and 010 as 8, for example); write the name in double quotes, e.g. name: \"run1\"."),
       list("ancombc2: [{name: yes, fix_formula: condition}]", "Config key ancombc2: YAML read an analysis name as true (it reads yes, no, on, off, true and false without quotes as true or false); write the name in double quotes, e.g. name: \"yes\"."),
@@ -1520,29 +1628,29 @@ if (!nzchar(smk)) {
   expect(any(grepl("d = checkpoints.makeBiomForEffectSize.get(sample=wildcards.sample, group=wildcards.group,", rules_smk, fixed = TRUE)) &&
          !any(grepl("checkpoints.makeBiomForDAtest", rules_smk, fixed = TRUE)), "3d: abc2's diff jobs list makeBiomForEffectSize's comparisons")
   expect(r$status == 0 && count(r, "testDA_abc2") == 2 && count(r, "testDA") == 1 &&
-         sum(grepl("DA_test.R -i data/tmp/diff/EffectSize–test–condition–minAbd0.001minR5minS2–abc2", r$out, fixed = TRUE)) == 2 &&
+         sum(grepl("DA_test.R -i 'data/tmp/diff/EffectSize–test–condition–minAbd0.001minR5minS2–abc2", r$out, fixed = TRUE)) == 2 &&
          sum(grepl("--abc2='{\"alpha\": 0.05, \"conservative\": true, \"covariates\": \"age + smoking\",", r$out, fixed = TRUE)) == 2 &&
          sum(grepl("--abc2_mapping=data/test.txt", r$out, fixed = TRUE)) == 2,
          paste("3d: abc2 routing:", paste(grep("rule |abc2|total", r$out, value = TRUE), collapse = " | ")))
   # 3f. config key reference_levels (Task 11e): the module's fit and both checks get the listed columns of the group and of
-  # both formulas, the same in each; abc2's rule copies pass it as their originals do: each copy's command has every option
-  # of its original, and --abc2 and --abc2_mapping, and no other (so the effect-size copies have no --reference_levels)
+  # both formulas, the same in each; abc2's rule copies pass it as their originals do: each copy's command is its
+  # original's, with the same quotes, plus --abc2 and --abc2_mapping (so the effect-size copies have no --reference_levels)
   r <- dry("ancombc2", "reference_levels: {condition: B, smoking: \"yes\", visit: \"2\"}")
   rl <- function(v) sum(grepl(sprintf("--reference_levels='%s' > ", v), r$out, fixed = TRUE))
   expect(r$status == 0 && rl("condition=B&smoking=yes&") == 3 && rl("condition=B&") == 1 &&
          sum(grepl("ancombc2_(fit|check).R .*--reference_levels=", r$out)) == 4,
          paste("3f: the module's rules pass reference_levels:", paste(grep("reference_levels", r$out, value = TRUE), collapse = " | ")))
-  opts <- function(file, rule) {
+  cmd <- function(file, rule) {
     l <- readLines(file.path(root, "workflow", "rules", file)); i <- grep(paste0("^rule ", rule, ":"), l)
-    j <- i + grep("Rscript --vanilla", l[(i + 1):length(l)])[1]
-    sort(sub("=.*", "", regmatches(l[j], gregexpr("(?<= )--?[A-Za-z][A-Za-z_0-9]*(=\\S+)?", l[j], perl = TRUE))[[1]]))
+    trimws(l[i + grep("Rscript --vanilla", l[(i + 1):length(l)])[1]])
   }
   pairs <- list(c("DAtest.smk", "testDA", "testDA_abc2"), c("DAtest.smk", "EffSizePowerTest", "EffSizePowerTest_abc2"),
                 c("DAtest_pair.smk", "testDApair", "testDApair_abc2"), c("DAtest_pair.smk", "EffSizePowerTestPaired", "EffSizePowerTestPaired_abc2"))
-  bad <- unlist(lapply(pairs, function(k) { o <- opts(k[1], k[2]); oc <- opts("ancombc2.smk", k[3])
-    if (!identical(sort(c(o, "--abc2", "--abc2_mapping")), oc)) paste(k[3], ":", paste(oc, collapse = " "), "against", k[2], ":", paste(o, collapse = " ")) }))
-  expect(!length(bad) && "--reference_levels" %in% opts("ancombc2.smk", "testDA_abc2") && !"--reference_levels" %in% opts("ancombc2.smk", "EffSizePowerTest_abc2"),
-         paste("3f: abc2's rule copies have their originals' options:", paste(bad, collapse = " || ")))
+  own <- " --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt"
+  bad <- unlist(lapply(pairs, function(k) { o <- cmd(k[1], k[2]); oc <- cmd("ancombc2.smk", k[3])
+    if (!grepl(own, oc, fixed = TRUE) || sub(own, "", oc, fixed = TRUE) != o) paste(k[3], ":", oc, "against", k[2], ":", o) }))
+  expect(!length(bad) && grepl("--reference_levels", cmd("ancombc2.smk", "testDA_abc2"), fixed = TRUE) && !grepl("--reference_levels", cmd("ancombc2.smk", "EffSizePowerTest_abc2"), fixed = TRUE),
+         paste("3f: abc2's rule copies run their originals' commands:", paste(bad, collapse = " || ")))
   # 3e. the report caption is valid reStructuredText: rendered as Snakemake 7.32.4 renders a caption (Jinja2, then
   # docutils' publish_parts with the HTML writer), it has no system message, and p_upper_ and " *" display as written
   py <- file.path(dirname(smk), "python")

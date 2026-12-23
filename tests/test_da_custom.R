@@ -80,6 +80,21 @@ expect(nrow(td$table) == 2, "testDA(zzz = lin) should report 2 runs")
 # 5. Dispatchers
 d <- run_custom_DA(as.data.frame(ct), pred, "lin")
 expect(nrow(d) == nrow(ct) && all(cols %in% colnames(d)), "run_custom_DA(lin) output contract")
+# The table on the real data also says which group has more of the taxon (column ordering), as DAtest's tables do: the sign of
+# logFC in words, at the end of the table. The taxon with the smallest p shows that the words are right.
+share <- sweep(ct, 2, colSums(ct), "/")
+for (code in c("lin", "ma3a", "ma3p", "zic", "adxs", "CPLM")) {
+  capture.output(d <- run_custom_DA(as.data.frame(ct), pred, code))
+  want <- rep(NA_character_, nrow(d)); want[which(d$logFC > 0)] <- "B>A"; want[which(d$logFC < 0)] <- "A>B"
+  expect(identical(colnames(d), c(cols, "ordering")) && identical(d$ordering, want),
+         paste("5: the column ordering of", code, "- columns", paste(colnames(d), collapse = ",")))
+  if (code == "zic") { expect(all(is.na(d$ordering)), "5: zic has no fold change, so no ordering"); next }
+  top <- d$Feature[which.min(d$pval)]
+  more <- if (code == "ma3p") tapply(ct[top, ] > 0, pred, mean) else tapply(share[top, ], pred, mean)
+  expect(d$ordering[d$Feature == top] == if (more[["B"]] > more[["A"]]) "B>A" else "A>B", paste("5: ordering of", code, "for", top, "against its means", paste(signif(more, 3), collapse = " and ")))
+}
+turned <- run_custom_DA(as.data.frame(ct), factor(pred, levels = c("B", "A")), "lin"); d <- run_custom_DA(as.data.frame(ct), pred, "lin")
+expect(isTRUE(all.equal(turned$logFC, -d$logFC)) && identical(turned$ordering, d$ordering) && !is.null(d$ordering), "5: with B as the first level logFC has the other sign, and ordering says the same")
 s <- run_custom_testDA(as.data.frame(ct), pred, "lin", effectSize = 4)
 expect(identical(colnames(s), c("Method", "AUC", "FPR", "FDR", "Power", "Run")),
        paste("run_custom_testDA columns:", paste(colnames(s), collapse = ",")))
@@ -172,8 +187,8 @@ write_results <- function(output, features) {
 if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   CPLM <- falaphyl_custom_methods$CPLM
 
-  # 8. Paired: FALAPhyl fits CPLM, ZICP, ZSCP and ZACP itself with glmmTMB (subject as random effect), because
-  #    Tweedieverse's own paired fit fails; Tweedieverse fits them unpaired, and is the fallback.
+  # 8. FALAPhyl fits ZICP, ZSCP and ZACP itself with glmmTMB, and with pairs CPLM too (subject as random effect), because
+  #    Tweedieverse's own fits of them fail. Tweedieverse fits CPLM without pairs, also when CPLM's paired fit fails.
   rel <- apply(ct, 2, function(x) x / sum(x))
   with_binding <- function(name, value, env, expr) {   # swaps a binding for the time of expr, then puts it back
     locked <- bindingIsLocked(name, env); old <- get(name, envir = env)
@@ -182,7 +197,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     on.exit({ assign(name, old, envir = env); if (locked) lockBinding(name, env) }, add = TRUE)
     expr
   }
-  tw_env <- environment(.da_tweedie)                    # where da_custom_methods.R defines .tweedie_paired
+  tw_env <- environment(.da_tweedie)                    # where da_custom_methods.R defines .tweedie_glmmTMB
   tw_ns <- asNamespace("Tweedieverse")
   fake_calls <- 0
   fake_tw <- function(input_features, input_metadata, output, ...) {
@@ -194,7 +209,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     reason, "); refitting with Tweedieverse without the random effect. Method is labelled 'CPLM (unpaired fallback)'.\n")
 
   # 8a. a paired fit that fails falls back to one unpaired Tweedieverse fit, with a WARNING and a labelled Method
-  r <- capture_run(with_binding(".tweedie_paired", paired_fails("simulated glmmTMB failure"), tw_env,
+  r <- capture_run(with_binding(".tweedie_glmmTMB", paired_fails("simulated glmmTMB failure"), tw_env,
                                 with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(rel, pred, paired = subj))))
   expect(is.null(r$error) && fake_calls == 1, paste("a failed paired fit should be refitted once, unpaired:", r$error))
   expect(nrow(r$value) == nrow(ct) && all(r$value$Method == "CPLM (unpaired fallback)"), "fallback rows and Method label")
@@ -202,12 +217,12 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   # 8c. an unforeseen error in the paired fit falls back too, with a reason even when its message is empty
   for (case in list(list(function(x, base_model) stop(), "unexpected error: no error message"),
                     list(function(x, base_model) stop("boom"), "unexpected error: boom"))) {
-    r <- capture_run(with_binding(".tweedie_paired", case[[1]], tw_env,
+    r <- capture_run(with_binding(".tweedie_glmmTMB", case[[1]], tw_env,
                                   with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(rel, pred, paired = subj))))
     expect(is.null(r$error) && fallback_warning(case[[2]]) %in% r$messages, paste("unforeseen paired error:", case[[2]]))
   }
   # 8d. when the unpaired refit fails as well, the job stops with both reasons
-  r <- capture_run(with_binding(".tweedie_paired", paired_fails("simulated glmmTMB failure"), tw_env,
+  r <- capture_run(with_binding(".tweedie_glmmTMB", paired_fails("simulated glmmTMB failure"), tw_env,
                                 with_binding("Tweedieverse", function(...) stop("simulated total failure"), tw_ns,
                                              CPLM(rel, pred, paired = subj))))
   expect(identical(r$error, paste0("Tweedieverse CPLM failed: simulated total failure (the paired fit had failed first: ",
@@ -321,6 +336,44 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     expect(min(abs(direct - unpaired)) > 0.05 && is.null(r$error) && isTRUE(max(abs(got - direct)) < 1e-4),
            paste("paired CPLM, features 72 and 88: p", paste(signif(got, 6), collapse = " "), "but the direct paired fit gives",
                  paste(signif(direct, 6), collapse = " "), "and the unpaired fit", paste(signif(unpaired, 6), collapse = " ")))
+    # 8i. without pairs: ZICP, ZSCP and ZACP are the same fits without the subject, and their label names glmmTMB.
+    #     Tweedieverse, whose zero-inflated fits need a function that the package cplm no longer has, is not called.
+    no_tweedieverse <- function(...) stop("Tweedieverse must not be called")
+    plain_model <- function(f, zi) !grepl("paired", f$formula) && paired_model(modifyList(f, list(formula = paste(f$formula, "+ (1 | paired)"))), zi)
+    for (code in c("ZICP", "ZSCP", "ZACP")) {
+      r <- with_binding("Tweedieverse", no_tweedieverse, tw_ns, recorded(falaphyl_custom_methods[[code]](zset, pred)))
+      expect(is.null(r$error) && nrow(r$value) == nrow(zset) && identical(colnames(r$value), cols) && all(r$value$Method == paste(code, "(glmmTMB)")) &&
+             !length(grep("WARNING", r$messages)), paste("unpaired", code, ":", r$error, paste(r$messages, collapse = " ")))
+      zi <- vapply(r$fits, `[[`, "", "zi")
+      want <- switch(code, ZICP = rep("~1", nrow(zset)), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
+      expect(identical(zi, want) && all(mapply(plain_model, r$fits, zi)), paste("unpaired", code, "fits:", paste(zi, collapse = " ")))
+    }
+    # known answer: features 60 and 111 have a zero in one sample only, so ZSCP gives the p-values of a direct glmmTMB fit without
+    # zero inflation. Their fitted Tweedie powers are inside the bounds (features 72 and 88 reach them without the subject).
+    two <- rel[c(60, 111), ]; md$offset <- colSums(two)
+    direct <- vapply(rownames(two), wald, 0, fml = expr ~ predictor + offset(log(offset)))
+    with_subject <- vapply(rownames(two), wald, 0, fml = expr ~ predictor + offset(log(offset)) + (1 | paired))
+    r <- with_binding("Tweedieverse", no_tweedieverse, tw_ns, recorded(falaphyl_custom_methods$ZSCP(two, pred)))
+    got <- r$value$pval[match(rownames(two), r$value$Feature)]
+    expect(max(abs(direct - with_subject)) > 0.01 && is.null(r$error) && isTRUE(max(abs(got - direct)) < 1e-4),
+           paste("unpaired ZSCP, features 60 and 111: p", paste(signif(got, 6), collapse = " "), "but the direct fit gives",
+                 paste(signif(direct, 6), collapse = " "), "and the fit with the subject", paste(signif(with_subject, 6), collapse = " "), r$error))
+    # their paired fit failing: refitted with glmmTMB without the subject, not with Tweedieverse
+    no_pairs <- function(...) if (grepl("(1 | paired)", paste(deparse(list(...)[[1]]), collapse = " "), fixed = TRUE)) stop("simulated setup failure") else orig(...)
+    r <- capture_run(with_binding("Tweedieverse", no_tweedieverse, tw_ns, with_binding("glmmTMB", no_pairs, gl_ns, falaphyl_custom_methods$ZICP(zset, pred, paired = subj))))
+    expect(is.null(r$error) && all(r$value$Method == "ZICP (unpaired fallback)") && min(r$value$pval) < 1 &&
+           paste0("WARNING: the paired ZICP fit (glmmTMB, subject as random effect) failed (glmmTMB could not set up the model: simulated setup failure); ",
+                  "refitting with glmmTMB without the random effect. Method is labelled 'ZICP (unpaired fallback)'.\n") %in% r$messages,
+           paste("ZICP's paired fit failing:", r$error, paste(r$messages, collapse = " ")))
+    r <- capture_run(with_binding("glmmTMB", function(...) stop("simulated setup failure"), gl_ns, falaphyl_custom_methods$ZACP(zset, pred)))
+    expect(identical(r$error, "glmmTMB ZACP failed: glmmTMB could not set up the model: simulated setup failure"), paste("unpaired ZACP failing:", r$error))
+    # the spike-in, on 30 taxa of which six have more than 30% zeros
+    few <- ct[c(1:24, 109:114), ]; few[25:30, seq(1, ncol(few), 2)] <- 0
+    for (code in c("ZICP", "ZSCP", "ZACP")) {
+      r <- capture_run(run_custom_testDA(few, pred, code, effectSize = 4, R = 2))
+      expect(is.null(r$error) && nrow(r$value) == 2 && all(r$value$Method == paste(code, "(glmmTMB)")) && !length(grep("WARNING", r$messages)),
+             paste("spike-in of unpaired", code, ":", r$error, paste(r$messages, collapse = " ")))
+    }
   }
 
   # 8b. a failing unpaired fit stops with the real Tweedieverse error
@@ -497,5 +550,108 @@ set.seed(5); r <- capture_run(m$run_custom_testDA(df_ct, pred, "pfake", effectSi
 expect(is.null(r$error) && nrow(r$value) == 2 && identical(as.integer(r$value$Run), 1:2) && length(seen$paired) == 2 &&
        all(vapply(seen$paired, function(p) identical(as.character(p), as.character(subj)), logical(1))),
        paste("run_custom_testDA(R = 2) should give 2 spike-in runs, each with the subject factor:", r$error))
+
+# 12. Taxa that few samples have, as an ASV table has them: the fixture's first 30 taxa and four more, which are found in one
+#     sample, in some samples of B, in the two samples of one subject, and in the four samples with the fewest reads.
+shallow <- map$subject_ID %in% c("subj05", "subj06")
+st <- ct[1:30, ]
+st[, shallow] <- ceiling(st[, shallow] * 400 / rep(colSums(st[, shallow]), each = nrow(st)))
+found_in <- function(samples, reads) replace(numeric(ncol(st)), samples, reads)
+sparse <- c("OneSample", "OneGroup", "OneSubject", "Shallow")
+st <- rbind(st, OneSample = found_in(which(pred == "A")[8], 900),
+            OneGroup = found_in(which(pred == "B")[7:17], c(40, 85, 120, 60, 200, 45, 77, 150, 33, 90, 310)),
+            OneSubject = found_in(which(subj == "subj03"), c(500, 340)), Shallow = found_in(which(shallow), c(90, 60, 75, 110)))
+expect(all(colSums(st)[shallow] < 1000) && all(colSums(st)[!shallow] > 1000), "12: the four shallow samples must be the ones under 1000 reads")
+
+# 12a. zic: ZicoSeq cuts the highest 3% of a taxon's proportions and stops when nothing is left of a taxon (of 40 samples,
+#      one that has it). Such a taxon gets p = 1 and is named; the others get ZicoSeq's p without it.
+for (paired_fit in c(FALSE, TRUE)) {
+  s12 <- if (paired_fit) subj
+  capture.output({ set.seed(1); r <- capture_run(falaphyl_custom_methods$zic(st, pred, paired = s12))
+                   set.seed(1); ref <- falaphyl_custom_methods$zic(st[rownames(st) != "OneSample", ], pred, paired = s12) })
+  expect(is.null(r$error), paste("12a: zic must not stop on a taxon found in one sample:", r$error))
+  expect(identical(r$value$Feature, rownames(st)) && r$value["OneSample", "pval"] == 1 && r$value["OneSample", "pval.adj"] == 1 &&
+         identical(r$value[ref$Feature, "pval"], ref$pval) && identical(r$value[ref$Feature, "pval.adj"], ref$pval.adj) && any(ref$pval < 0.05),
+         "12a: zic must give p = 1 to the taxon found in one sample, and ZicoSeq's p to the others")
+  expect("WARNING: zic: 1 of 34 taxa not tested (p = 1), because too few samples have them for ZicoSeq: OneSample\n" %in% r$messages,
+         paste("12a: zic must name the taxon it cannot test:", paste(r$messages, collapse = " ")))
+  capture.output(r <- capture_run(run_custom_testDA(as.data.frame(st), pred, "zic", effectSize = 4, paired = s12, R = 2)))
+  expect(is.null(r$error) && nrow(r$value) == 2, paste("12a: zic must finish its spike-in runs:", r$error))
+}
+# a table whose taxa are each found in one sample, and one with a sample that has reads of such a taxon only
+one_each <- diag(40) * 50; dimnames(one_each) <- list(paste0("T", 1:40), colnames(st))
+r <- capture_run(falaphyl_custom_methods$zic(one_each, pred))
+expect(is.null(r$error) && nrow(r$value) == 40 && all(r$value$pval == 1), paste("12a: no taxon can be tested:", r$error))
+only <- st; only[, 8] <- 0; only["OneSample", 8] <- 900
+capture.output(r <- capture_run(falaphyl_custom_methods$zic(only, pred)))
+expect(is.null(r$error) && any(r$value$pval < 0.05), paste("12a: a sample with reads of a taxon that is left out only:", r$error))
+
+# 12b. paired abc2: taxa without reads in the samples of the fit. ANCOM-BC2 leaves out samples below lib_cut, and FALAPhyl
+#      the samples without a value of a covariate; the taxon found only there gets p = 1 and a note, and the job goes on.
+#      ANCOMBC 2.16.0, as the pipeline has it, when this computer has it.
+abc2_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
+tsv12 <- file.path(tmp, "sparse", "A!B.tsv"); dir.create(dirname(tsv12))
+write.table(t(st), tsv12, quote = FALSE, sep = "\t", col.names = NA)
+map12 <- map; map12$age <- ifelse(map12$subject_ID == "subj03", NA, match(map12$subject_ID, sort(unique(map12$subject_ID))) + 40)
+write.table(map12, sub("tsv$", "txt", tsv12), quote = FALSE, sep = "\t", row.names = FALSE)
+abc2_paired <- function(script, settings, extra = character()) {
+  out <- file.path(tmp, "sparse", "out.tsv"); unlink(out)
+  r <- run_script(file.path(scripts, script), c("-i", shQuote(tsv12), "-m", shQuote(sub("tsv$", "txt", tsv12)), "-c", "condition", "-s", "0", "-r", "0", "-a", "0",
+    "-u", "subject_ID", "-t", "abc2", "-o", shQuote(out), paste0("--abc2=", shQuote(settings)), paste0("--abc2_mapping=", shQuote(sub("tsv$", "txt", tsv12))), extra), first_libs = abc2_lib)
+  c(r, list(table = if (file.exists(out)) read.delim(out, check.names = FALSE)))
+}
+for (case in list(list("Shallow", '{"lib_cut": 1000}'), list("OneSubject", '{"covariates": "age"}'))) {
+  r <- abc2_paired("DApair_test.R", case[[2]])
+  expect(r$status == 0, paste("12b: paired abc2 with", case[[2]], "stopped:", paste(tail(r$stderr, 3), collapse = " ")))
+  row <- r$table[r$table$Feature == case[[1]], ]
+  expect(setequal(r$table$Feature, rownames(st)) && !anyNA(r$table$pval) && row$pval == 1 && any(r$table$pval < 0.05) &&
+         grepl("no reads in the samples of this fit", row$note, fixed = TRUE),
+         paste("12b: paired abc2 with", case[[2]], ": every taxon, and p = 1 with a note for", case[[1]], ":", row$pval, row$note))
+  r <- abc2_paired("DApair_effectsize.R", case[[2]], c("-e", "4", "--runs", "2"))
+  expect(r$status == 0 && nrow(r$table) == 2, paste("12b: the spike-in runs of paired abc2 with", case[[2]], ":", paste(tail(r$stderr, 3), collapse = " ")))
+}
+
+# 12c. Every method that FALAPhyl adds, unpaired and paired, on the table with the four sparse taxa: a p-value for every taxon
+#      on the real data (never a small one for the taxon that one sample has), and both of two spike-in runs. In a process of
+#      its own, for ANCOMBC 2.16.0 (about 2 minutes).
+all_script <- file.path(tmp, "all_methods.R"); all_in <- file.path(tmp, "all_in.rds"); all_out <- file.path(tmp, "all_out.rds")
+saveRDS(list(st = as.data.frame(st), pred = pred, subj = subj), all_in)
+writeLines(c('a <- commandArgs(TRUE); suppressMessages(library(DAtest)); for (f in c("da_custom_methods.R", "model_utils.R", "ancombc2_formula.R")) source(file.path(a[1], f))',
+  'x <- readRDS(a[2]); out <- list(); run <- function(e) tryCatch(suppressWarnings(suppressMessages(e)), error = conditionMessage)',
+  'for (code in names(falaphyl_custom_methods)) for (design in c("unpaired", "paired")) {',
+  '  s <- if (design == "paired") x$subj; set.seed(1234)',
+  '  capture.output({ real <- run(run_custom_DA(x$st, x$pred, code, paired = s)); spike <- run(run_custom_testDA(x$st, x$pred, code, effectSize = 4, paired = s, R = 2)) })',
+  '  out[[paste(design, code)]] <- list(real = real, spike = spike)', '}', 'saveRDS(out, a[3])'), all_script)
+r <- run_script(all_script, shQuote(c(scripts, all_in, all_out)), first_libs = abc2_lib)
+expect(r$status == 0, paste("12c: the added methods on sparse taxa:", paste(tail(r$stderr, 3), collapse = " ")))
+sparse_runs <- readRDS(all_out)
+expect(length(sparse_runs) == 2 * length(falaphyl_custom_methods), "12c: every added method, unpaired and paired")
+for (k in names(sparse_runs)) {
+  v <- sparse_runs[[k]]$real; s <- sparse_runs[[k]]$spike
+  expect(is.data.frame(v) && setequal(v$Feature, rownames(st)) && !anyNA(v$pval) && !any(grepl("fallback", v$Method)),
+         paste("12c:", k, "on the real data:", if (is.data.frame(v)) paste(nrow(v), "rows,", sum(is.na(v$pval)), "without p,", v$Method[1]) else v))
+  expect(v$pval[v$Feature == "OneSample"] > 0.3, paste("12c:", k, "- p of the taxon that one sample has:", signif(v$pval[v$Feature == "OneSample"], 3)))
+  expect(is.data.frame(s) && nrow(s) == 2 && all(s$AUC >= 0 & s$AUC <= 1), paste("12c:", k, "in the spike-in runs:", if (is.data.frame(s)) paste(nrow(s), "of 2 runs") else s))
+}
+
+# 13. Paired ma3p, with one sample per subject in each group. A taxon that is found in the second sample of a subject and not
+#     in the first, or the other way round, in every subject whose samples differ: the subject as random effect gives
+#     p-values near 1 (or, with few such subjects, far too small ones), the subject as fixed effect gives usable ones.
+of_A <- which(pred == "A"); of_B <- which(pred == "B"); of_B <- of_B[match(subj[of_A], subj[of_B])]   # pairs: of_A[i] and of_B[i]
+found_in <- function(...) { v <- setNames(numeric(ncol(ct)), colnames(ct)); v[c(...)] <- 50; v }
+pr <- rbind(ct[1:40, ], AllGain = found_in(of_B), SevenGain = found_in(of_B[1:7], of_A[8:20], of_B[8:20]), FourLose = found_in(of_A[1:4], of_A[6:20], of_B[6:20]))
+r <- capture_run(run_custom_DA(as.data.frame(pr), pred, "ma3p", paired = subj))
+p <- setNames(r$value$pval, r$value$Feature)
+expect(is.null(r$error) && p[["AllGain"]] < 1e-4 && p[["SevenGain"]] < 0.05 && p[["FourLose"]] > 0.1,
+       paste("13: paired ma3p on taxa gained by 20 and 7 subjects, and lost by 4: p", paste(signif(p[c("AllGain", "SevenGain", "FourLose")], 3), collapse = " "), r$error))
+# MaAsLin 3's notes on its fits are in the log, with the taxa: here the taxa that every sample has, which have no prevalence model
+everywhere <- rownames(pr)[rowSums(pr == 0) == 0]
+note <- grep("All logistic values are the same", r$messages, value = TRUE)
+expect(length(note) == 1 && grepl(sprintf("ma3p: MaAsLin 3's note on %d of %d taxa", length(everywhere), nrow(pr)), note, fixed = TRUE) && grepl(everywhere[1], note, fixed = TRUE) &&
+       !length(grep("small_random_effects", r$messages)), paste("13: MaAsLin 3's notes in the log:", paste(r$messages, collapse = " | ")))
+# Taxa found in the same samples have the same prevalence p-value, to the last digit: the AUC of the spike-ins ranks them
+twins <- rbind(pr[c(1:30, which(rowSums(pr == 0) %in% 5:30)), ], t(vapply(1:6, function(k) found_in(of_A[1:12], of_B[3:9]) * k, numeric(ncol(ct))))); rownames(twins) <- paste0("t", seq_len(nrow(twins)))
+r <- falaphyl_custom_methods$ma3p(twins, pred)
+expect(length(unique(tail(r$pval, 6))) == 1 && tail(r$pval, 1) < 1 && identical(r$pval, signif(r$pval, 10)), paste("13: ma3p's p-values of taxa found in the same samples:", paste(format(tail(r$pval, 6), digits = 17), collapse = " ")))
 
 unlink(tmp, recursive = TRUE)

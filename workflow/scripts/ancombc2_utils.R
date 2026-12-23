@@ -139,8 +139,13 @@ abc2m_prepare <- function(counts, map, tax, s, refs = character()) {
     if (length(s$levels)) {
       lv <- vapply(s$levels, as.character, "")
       absent <- setdiff(lv, as.character(g))
-      if (length(absent)) abc2m_stop(name, "levels", "level(s) ", abc2m_and(paste0("'", absent, "'")), " of ", group,
-                                     " are not in the mapping file (its values: ", abc2m_show(formula_levels(g)), ")")
+      if (length(absent)) {
+        n <- if (is.numeric(g)) suppressWarnings(as.numeric(absent)) else NA       # 010 and 1.0 are the numbers 10 and 1 there
+        same <- !is.na(n) & n %in% g
+        abc2m_stop(name, "levels", "level(s) ", abc2m_and(paste0("'", absent, "'")), " of ", group,
+                   " are not in the mapping file (its values: ", abc2m_show(formula_levels(g)), ")",
+                   if (any(same)) paste0(". The column is read as numbers, so write ", abc2m_and(paste0(n[same], " for '", absent[same], "'"))))
+      }
       if (keyed && !identical(reference_value(g, refs[[group]]), lv[1]))
         note(sprintf("NOTE: levels (config key ancombc2 (analysis '%s')) puts %s first, and this analysis uses it; config key reference_levels names %s for %s.",
                      name, lv[1], refs[[group]], group))
@@ -382,7 +387,7 @@ abc2m_fittable <- function(m, meta, fix, rand, ctrl, samples) {
   for (u in up) {
     use <- samples[as.logical(as.integer(strsplit(u, "")[[1]]))]
     d <- meta[use, , drop = FALSE]
-    d$y <- 0
+    d$y <- numeric(nrow(d))      # no sample at all when the row's reads are all in samples that lib_cut leaves out
     e <- tryCatch({ lme4::lFormula(stats::as.formula(paste("y ~", fix, "+", rand)), data = d, control = ctrl); "" },
                   error = function(err) conditionMessage(err))
     why[[u]] <- e
@@ -462,6 +467,10 @@ abc2m_upper_wanted <- function(p, s) !nzchar(p$rand) && nzchar(p$group) && (isTR
 # screen's), and each run of ANCOMBC's internal .ancombc2_core is kept (runs: the main fit, then the refits of the
 # sensitivity analysis at pseudo 0.1, 0.5 and 1 when pseudo_sens and conservative are true): trace() records what each
 # run returns, so the refits are the package's own, not repeated.
+# The trend test (.ancombc_trend) inverts each taxon's covariance of the group's coefficients, and stops when a taxon has
+# no estimate of one of them (NA): reads in one level only, too few samples with reads to tell the group from the
+# covariates, or no lme4 fit. While ancombc2() runs, such a taxon gets 0 and an identity covariance there, only so that
+# the test can run for the other taxa; trend_na names these taxa, and abc2m_tables() removes what the test gave them.
 abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
   if (s$lib_cut > 0 && nzchar(p$group)) {     # ancombc2() counts the samples per level before lib_cut, so a level could keep 1
     left <- colSums(p$data[abc2m_kept(p, s)$features, , drop = FALSE]) >= s$lib_cut
@@ -530,11 +539,23 @@ abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
     dof_off <- abc2_dof_by_name()
     on.exit(dof_off(), add = TRUE)
   }
+  ns <- asNamespace("ANCOMBC")
   if (upper) {
     keep_run <- function(r) runs[[length(runs) + 1]] <<- r[c("bias_correct_log_table", "res_global", "res_pair")]
-    ns <- asNamespace("ANCOMBC")
     invisible(suppressMessages(trace(".ancombc2_core", where = ns, print = FALSE, exit = substitute(KEEP(returnValue()), list(KEEP = keep_run)))))
     on.exit(invisible(suppressMessages(untrace(".ancombc2_core", where = ns))), add = TRUE)
+  }
+  trend_na <- character()
+  if (isTRUE(s$trend)) {
+    keep_na <- function(taxa) trend_na <<- taxa
+    invisible(suppressMessages(trace(".ancombc_trend", where = ns, print = FALSE, tracer = substitute({
+      grp_ <- grepl(group, colnames(x)) & !grepl(":", colnames(x))       # the group's columns, as the function finds them
+      na_ <- vapply(vcov_hat, function(v) anyNA(v[grp_, grp_]), NA)
+      beta_hat[na_, grp_] <- 0
+      vcov_hat[na_] <- lapply(vcov_hat[na_], function(v) { v[grp_, grp_] <- diag(sum(grp_)); v })
+      KEEP(rownames(beta_hat)[na_])
+    }, list(KEEP = keep_na)))))
+    on.exit(invisible(suppressMessages(untrace(".ancombc_trend", where = ns))), add = TRUE)
   }
   set.seed(1234)
   t0 <- proc.time()[["elapsed"]]
@@ -542,6 +563,7 @@ abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
     warning = function(w) {
       m <- conditionMessage(w)
       if (grepl("was built under R version", m, fixed = TRUE)) { if (!quiet) message(m); invokeRestart("muffleWarning") }   # a package load, not ANCOM-BC2
+      if (grepl("< 3 categories", m, fixed = TRUE)) invokeRestart("muffleWarning")   # any group of two levels; abc2m_prepare() stops when a test needs three
       warns <<- c(warns, tr(m))
       if (!quiet) message("WARNING: ANCOM-BC2: ", tr(m))
       invokeRestart("muffleWarning")
@@ -557,7 +579,7 @@ abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
     stop("ANCOM-BC2 (analysis '", p$name, "'): FALAPhyl's repair of the degrees of freedom under rand_formula did not run ",
          "(is tracing switched off with tracingState(FALSE)?), so the p-values would not be right.", call. = FALSE)
   list(fit = fit, warnings = unique(warns), seconds = proc.time()[["elapsed"]] - t0, dropped = dropped, why = why,
-       trend = tc, data = data, aggregate_data = agg, runs = runs, dof_runs = dof_runs)
+       trend = tc, trend_na = trend_na, data = data, aggregate_data = agg, runs = runs, dof_runs = dof_runs)
 }
 
 # ---- after the fit -----------------------------------------------------------------------------------------------------
@@ -592,8 +614,8 @@ abc2m_not_estimable <- function(p, s, taxa_safe, coefs, samples) {
 # sensitivity analysis). The global test: the package refers W = b' V^- b to F(k, dof) without dividing by k and doubles
 # the smaller tail (ANCOMBC 2.16.0 ancombc_mult.R .ancombc_global_F); p is the Wald F test, P(F(k, dof) > W / k), and
 # q its p_adj_method adjustment. The pairwise test: the package screens taxa with BH over that same two-sided p and
-# then adjusts each screened taxon's two-sided t p-values with fwer_ctrl_method at n = comparisons x taxa / R, R the
-# taxa screened (utils.R .mdfdr); pair_p and pair_q repeat this with the screen BH(p) <= alpha over the upper-tail p.
+# then adjusts the two-sided t p-values of each taxon that passes with fwer_ctrl_method at n = comparisons x taxa / R, R
+# the number of taxa that pass (utils.R .mdfdr); pair_p and pair_q repeat this with the screen BH(p) <= alpha over the upper-tail p.
 # dof = the taxon's samples with a value in the run's bias_correct_log_table minus the rank of the design on them (lm's
 # residual degrees of freedom), the dof that reproduces the package's own p_val (to a relative 1e-6, so that a tiny p
 # must be matched too); rows where it does not are NA (unmatched). mm: the model matrix on the samples ancombc2() kept. screen_p: the p-values to screen with, in place of
@@ -709,6 +731,9 @@ abc2m_upper <- function(f, p, s) {
 #   - every cell of a taxon that lme4 cannot fit with rand_formula on its non-zero samples (abc2m_fittable) but that
 #     ancombc2() was given because a row order let it run: the package reports p = 1 for it; these p-values stay in the
 #     package's adjustment of the other taxa (as the not-estimable cells do)
+#   - in res_trend, every column of a taxon that the trend test had no estimate for (trend_na, abc2m_fit()): the package
+#     has no p-value for it, so the q_val of the other taxa are adjusted here without it, and diff_abn and
+#     diff_robust_abn follow from them
 # Each such taxon and coefficient is a row of not_tested, with the reason. Returns a named list of data frames.
 abc2m_tables <- function(p, s, f) {
   fit <- f$fit
@@ -758,7 +783,19 @@ abc2m_tables <- function(p, s, f) {
   }
   if (!is.null(fit$res_dunn)) out$res_dunn <- fin(mask_rows(fit$res_dunn))
   if (!is.null(fit$res_trend)) {
-    rt <- mask_rows(fit$res_trend)
+    rt <- fit$res_trend
+    no_p <- rt$taxon %in% f$trend_na
+    if (any(no_p)) {
+      q <- stats::p.adjust(rt$p_val[!no_p], method = s$p_adj_method)
+      q[is.na(q)] <- 1                                               # as the package does
+      rt$q_val[!no_p] <- q
+      rt$diff_abn[!no_p] <- q <= s$alpha
+      if (!is.null(rt$passed_ss)) rt$diff_robust_abn <- rt$diff_abn & rt$passed_ss
+      rt[no_p, -1] <- NA
+      lost <- setdiff(rt$taxon[no_p], names(grp_bad)[grp_bad])       # lme4 could set up the taxon's model, but not fit it
+      if (length(lost)) nt <- rbind(nt, data.frame(taxon = lk(lost), coefficient = "all", reason = "ANCOM-BC2 has no estimate for the taxon (its row in res_trend is set to NA)", stringsAsFactors = FALSE))
+    }
+    rt <- mask_rows(rt)
     # the patterns that the taxon's own estimates (res: the group's main effects, unconstrained) satisfy; res_trend's lfc
     # are the estimates constrained to the best pattern, so they satisfy it by construction
     lfc <- as.matrix(res[match(rt$taxon, res$taxon), paste0("lfc_", grp_cols), drop = FALSE])
@@ -767,6 +804,7 @@ abc2m_tables <- function(p, s, f) {
       hit <- vapply(names(tc$contrast), function(key) all(is.finite(lfc[i, ])) && all(tc$contrast[[key]] %*% lfc[i, ] >= 0), logical(1))
       paste(tc$user_names[names(tc$contrast)][hit], collapse = ", ")
     }, "")
+    rt$patterns_consistent[no_p] <- NA
     out$res_trend <- fin(rt)
   }
   if (!is.null(fit$zero_ind)) {
@@ -841,7 +879,7 @@ abc2m_summary <- function(p, s, f, tabs) {
                               sum(tabs$res_global$diff_abn, na.rm = TRUE), nrow(tabs$res_global), sum(tabs$res_global$diff_abn_upper, na.rm = TRUE)))
   if (isTRUE(s$pairwise) || isTRUE(s$dunnet))
     notes <- c(notes, paste0("NOTE: res_pair and res_dunn (ANCOM-BC2's mixed directional FDR): p is the two-sided t p-value of a taxon that passes the screen and 1 for the others; ",
-                             "q adjusts each taxon's p-values with fwer_ctrl_method at n = comparisons x taxa / R, where R is the number of taxa screened. ",
+                             "q adjusts each taxon's p-values with fwer_ctrl_method at n = comparisons x taxa / R, where R is the number of taxa that pass the screen. ",
                              "res_pair's screen is BH over the global test's p at alpha, res_dunn's BH over a simulated Dunnett-type test."))
   if (isTRUE(s$pairwise) && !is.null(up$screened))
     notes <- c(notes, sprintf("NOTE: res_pair: with fixed effects ANCOM-BC2 screens with its two-sided global p (see res_global): %d taxa pass. p_upper_, q_upper_ and diff_upper_ (and passed_ss_upper_, diff_robust_upper_) screen with the upper-tail p instead: %d taxa pass.",
@@ -855,6 +893,9 @@ abc2m_summary <- function(p, s, f, tabs) {
     notes <- c(notes, paste0("NOTE: res_trend: lfc are the estimates constrained to the best pattern, so they always fit it; patterns_consistent lists the patterns that the taxon's own estimates (res) fit. ",
                              "passed_ss uses the global test's sensitivity analysis (ANCOM-BC2 has none of its own for the trend test): ",
                              if (isTRUE(s$conservative)) "with conservative: true it is the global test's flag." else "with conservative: false it is ANCOM-BC2's ss_tab rule applied to ss_global and the trend test's own p_val."))
+  n <- length(f$trend_na)
+  if (n) notes <- c(notes, sprintf("NOTE: res_trend: %d %s without an estimate of one of the group's coefficients %s NA, and the q_val of the other taxa are adjusted without %s (ANCOM-BC2's trend test stops on such a taxon): %s.",
+                                   n, if (n == 1) "taxon" else "taxa", if (n == 1) "is" else "are", if (n == 1) "it" else "them", abc2m_show(abc2m_lookup(f$trend_na, p$names_map))))
   if (length(unfit))
     notes <- c(notes, sprintf("NOTE: %d %s that lme4 cannot fit with rand_formula on %s non-zero samples %s NA in every table (ANCOM-BC2 reports p = 1): %s; see not_tested.tsv.",
                               length(unfit), if (length(unfit) == 1) "taxon" else "taxa", if (length(unfit) == 1) "its" else "their", if (length(unfit) == 1) "is" else "are", abc2m_show(unfit)))
@@ -1055,6 +1096,8 @@ abc2m_waterfall <- function(tabs, s) {
   df$key <- paste(df$coefficient, df$taxon, sep = "\r")
   df$key <- factor(df$key, levels = df$key[order(abc2m_bytes(df$coefficient), -df$lfc, method = "radix")])
   df$coefficient <- factor(df$coefficient, levels = abc2m_bsort(df$coefficient))
+  # a turned name starts far to the left of its bar: the left margin is as wide as the longest name, so none is cut
+  room <- grid::grobWidth(grid::textGrob(df$taxon, rot = 60, gp = grid::gpar(fontsize = 7)))
   ggplot(df, aes(x = key, y = lfc, fill = lfc > 0)) + geom_col(colour = "black", width = 0.7) +
     geom_errorbar(aes(ymin = lfc - se, ymax = lfc + se), width = 0.2) +
     scale_x_discrete(labels = function(z) sub("^.*\r", "", z)) +
@@ -1062,7 +1105,8 @@ abc2m_waterfall <- function(tabs, s) {
     facet_wrap(~ coefficient, scales = "free_x") +
     labs(x = NULL, y = "log fold change (natural log) +- SE", title = title,
          caption = if (any(df$weak)) "* significant, but the taxon did not pass the pseudo-count sensitivity analysis (passed_ss FALSE)" else NULL) +
-    theme_minimal() + theme(axis.text.x = element_text(angle = 60, hjust = 1, size = 7))
+    theme_minimal() + theme(axis.text.x = element_text(angle = 60, hjust = 1, size = 7),
+                            plot.margin = grid::unit.c(unit(rep(5.5, 3), "pt"), room))
 }
 
 abc2m_write_tsv <- function(d, file) utils::write.table(d, file, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")

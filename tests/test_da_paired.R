@@ -111,6 +111,8 @@ expect(identical(paired_notes("CPLM", d3), paste0("4 subjects have samples in bo
   "CPLM's p-values with care")) && length(paired_problems("CPLM", d3)) == 0, "1d: CPLM runs with a WARNING")
 expect(identical(paired_notes("abc2r", d3), gsub("CPLM", "abc2r", paired_notes("CPLM", d3), fixed = TRUE)) && length(paired_problems("abc2r", d3)) == 0,
        "1d: abc2r runs with the same WARNING as CPLM and abc2")
+expect(identical(paired_notes("ma3p", d3), gsub("CPLM", "ma3p", sub("as random effect", "as fixed effect", sub("the random effect is", "the model is", paired_notes("CPLM", d3))), fixed = TRUE)),
+       "1d: ma3p fits the subject as fixed effect, and its WARNING says so")
 expect(identical(paired_notes("wil", d3), paste0("with 4 pairs, the exact Wilcoxon signed-rank test cannot give a p-value below 0.125, ",
   "so wil may find little or nothing whatever the data. Tied or zero differences make R use a normal approximation, whose ",
   "smallest p-value differs (with 5 pairs: 0.037 when every difference has the same size, 0.1 with one zero difference)")),
@@ -133,7 +135,7 @@ expect(identical(format(d9), c(design_line(0, 40, 0, 0, "."), paste0("  Left out
 d6 <- rd("reversed")
 expect(identical(format(d6), c("NOTE: the rows of A!B.txt were put in the order of the table's samples.", design_line(40, 40, 20, 20))) &&
        identical(d6$group, d0$group) && identical(d6$subject, d0$subject), "1f: reordered mapping")
-# 1g. numeric subject IDs (pairwise_biom.R pads them), numeric sample IDs, a subject column with a space
+# 1g. numeric subject IDs with a space before them, numeric sample IDs, a subject column with a space
 expect(identical(format(rd("numeric")), design_line(40, 40, 20, 20)) && nlevels(rd("numeric")$subject) == 20, "1g: padded numeric subject IDs")
 expect(identical(format(rd("numids")), design_line(40, 40, 20, 20)), "1g: numeric sample IDs")
 expect(rd("spaced", "subject ID")$n_paired == 20, "1g: a subject column with a space is found under read.csv's name")
@@ -196,13 +198,25 @@ builtin_ok <- setdiff(c(.paired_one_per_group, .paired_mixed, .paired_fixed), na
 expect(all(table(c(builtin_ok, names(.paired_refused), names(.removed_codes)))[all_codes] == 1) &&
        setequal(all_codes, c(builtin_ok, setdiff(names(.paired_refused), "mva"), names(.removed_codes))),
        "1n: every code of testDA() must be accepted, refused or removed (abc), once; mva is refused although testDA does not list it")
-for (v in c("complete", "missing", "repeated", "four")) {
-  d <- rd(v)
-  kept <- DAtest:::pruneTests(all_codes, d$group, d$subject, NULL, TRUE, FALSE, TRUE)
-  ours <- builtin_ok[vapply(builtin_ok, function(code) length(paired_problems(code, d)) == 0, logical(1))]
-  expect(setequal(ours, kept), paste0("1n: on ", v, ", paired_diff's verdicts differ from DAtest's pruneTests (only ours: ",
-                                       paste(setdiff(ours, kept), collapse = ", "), "; only DAtest: ", paste(setdiff(kept, ours), collapse = ", "), ")"))
+# pruneTests() also drops the codes whose R package is not installed, which paired_problems() does not look at (the job
+# script does): with a package missing, its codes are left out on both sides. `installed`: the names of the packages.
+verdicts_differ <- function(installed) {
+  prune <- DAtest:::pruneTests
+  environment(prune) <- list2env(list(installed.packages = function(...) matrix("", length(installed), 1, dimnames = list(installed, NULL))), parent = asNamespace("DAtest"))
+  left_out <- names(.paired_packages)[!.paired_packages %in% installed]
+  unlist(lapply(c("complete", "missing", "repeated", "four"), function(v) {
+    d <- rd(v)
+    kept <- setdiff(prune(all_codes, d$group, d$subject, NULL, TRUE, FALSE, TRUE), left_out)
+    ours <- setdiff(builtin_ok[vapply(builtin_ok, function(code) length(paired_problems(code, d)) == 0, logical(1))], left_out)
+    if (!setequal(ours, kept)) paste0("on ", v, " (only ours: ", paste(setdiff(ours, kept), collapse = ", "), "; only DAtest: ", paste(setdiff(kept, ours), collapse = ", "), ")")
+  }))
 }
+installed <- rownames(installed.packages())
+for (p in setdiff(.paired_packages, installed)) skip(paste("test_da_paired.R 1n for", paste(names(.paired_packages)[.paired_packages == p], collapse = ", ")), paste("the R package", p), "FALAPHYL_TEST_LIB")
+bad <- verdicts_differ(installed)
+expect(!length(bad), paste("1n: paired_diff's verdicts differ from DAtest's pruneTests:", paste(bad, collapse = "; ")))
+bad <- verdicts_differ(setdiff(installed, c("samr", "metagenomeSeq")))
+expect(!length(bad), paste("1n: without the R packages samr and metagenomeSeq, paired_diff's verdicts differ from DAtest's pruneTests:", paste(bad, collapse = "; ")))
 # 1o. the spike-in output checks
 tab <- function(n, flat = FALSE) data.frame(Method = "t-test (ttt)", AUC = if (flat) 0.5 else 0.9, FPR = 0, FDR = 0, Power = if (flat) 0 else 0.5, Run = seq_len(n))
 msgs_of <- function(expr) { w <- character(); withCallingHandlers(expr, message = function(m) { w <<- c(w, sub("\n$", "", conditionMessage(m))); invokeRestart("muffleMessage") }); w }
@@ -311,7 +325,7 @@ expect(any(grepl("cores = 1, effectSize = effectSize, R = R)", readLines(file.pa
 
 # ---- 3. The scripts ----
 design_run <- function(v, tests = "ttt,lli,msf,wil,CPLM,foo", subject = "subject_ID") {
-  out <- file.path(tmp, paste0(v, "_design.txt"))
+  out <- file.path(tmp, paste0(v, "_design.txt")); unlink(out)
   r <- run_script(file.path(scripts, "DApair_design.R"), c("-d", shQuote(file.path(tmp, v)), "-c", "condition",
                   "-u", shQuote(subject), paste0("--tests=", tests), "-o", shQuote(out)))
   r$record <- if (file.exists(out)) readLines(out) else character()
@@ -410,6 +424,12 @@ r <- design_run("complete", subject = "")
 expect(r$status != 0 && any(grepl(err_of(rd("complete", "")), r$stderr, fixed = TRUE)), paste("3e: empty -u:", fail_text(r)))
 r <- design_run("complete", subject = "patient")
 expect(r$status != 0 && any(grepl("Column 'patient' (config key subjectID) is not in the mapping file", r$stderr, fixed = TRUE)), paste("3e: -u patient:", fail_text(r)))
+# 3e2. no method code (an empty paired_DA_tests)
+for (none in c("", "' , '")) {
+  r <- design_run("complete", none)
+  expect(r$status != 0 && any(grepl("^Error: Config key paired_DA_tests lists no method for paired_diff", r$stderr)) && !length(r$record),
+         paste("3e2: no method code must stop the design check:", fail_text(r)))
+}
 # 3f. non-ASCII subjects in a folder with an en dash, in the C locale (radix sort() stops there on such text)
 if (nzchar(utf8_locale)) {
   old <- Sys.getlocale("LC_CTYPE"); Sys.setlocale("LC_CTYPE", utf8_locale)
@@ -491,8 +511,8 @@ tsv_smk <- readLines(file.path(root, "workflow", "rules", "make_tsv.smk"))
 expect("rule testDApair:" %in% pair_smk && !any(grepl("rule testDApair with", pair_smk, fixed = TRUE)), "4a: rule testDApair is named testDApair")
 expect(any(grepl("--runs {params.runs}", pair_smk, fixed = TRUE)) && any(grepl("runs=PAIRED_DA_RUNS", pair_smk, fixed = TRUE)) &&
        any(grepl("DApair_design.R", tsv_smk, fixed = TRUE)), "4a: the rules pass --runs and run the design check")
-# testDApair reads makeBiomForEffectSizePaired's copy of each comparison, not makeBiomForDAtest's: Snakemake deletes
-# those as temporary once a run has used them, so a later paired run could not find them
+# testDApair reads makeBiomForEffectSizePaired's copy of each comparison, which leaves out what paired_diff does not
+# analyse, not makeBiomForDAtest's
 tda <- pair_smk[seq(match("rule testDApair:", pair_smk), grep("^def ids_testDApair", pair_smk))]
 expect(sum(grepl("\"data/tmp/diffPaired/EffectSize–{sample}–", tda, fixed = TRUE)) == 2 && !any(grepl("tmp/diff/DAtest", tda, fixed = TRUE)) &&
        !any(grepl("makeBiomForDAtest.get", pair_smk, fixed = TRUE)), "4a: testDApair reads the paired checkpoint's files")

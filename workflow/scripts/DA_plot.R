@@ -14,7 +14,8 @@ option_list = list(
   make_option(c("-s", "--score"), type="character", default=NULL, help="Path for Score graph", metavar="Path for Scores graph"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Name of the output tsv file", metavar="Output tsv File name"),
   make_option(c("-t", "--tests"), type="character", default=NULL, help="Comma-separated method codes to read (DA_tests, or paired_DA_tests); goes with --effect_sizes. Without both, every result folder is read", metavar="Method codes"),
-  make_option(c("-e", "--effect_sizes"), type="character", default=NULL, help="Comma-separated effect sizes to read, spelled as in the folder names (DA_effectSize); goes with --tests", metavar="Effect sizes")
+  make_option(c("-e", "--effect_sizes"), type="character", default=NULL, help="Comma-separated effect sizes to read, spelled as in the folder names (DA_effectSize); goes with --tests", metavar="Effect sizes"),
+  make_option(c("-c", "--comparisons"), type="character", default=NULL, help="The comparisons to read, <levelA>!<levelB>, separated by / (which no file name can have). Without it, every comparison is read", metavar="Comparisons")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -110,6 +111,16 @@ resultFiles = bind_rows(lapply(seq_len(nrow(effectFolders)), function(i) {
   files = files[endsWith(files, ".tsv") & !dir.exists(files)]
   tibble(file = files, effect_size = effectFolders$effect_size[i], test_type = effectFolders$test_type[i])
 }))
+# With --comparisons (the rules pass the comparisons of this run), files of other comparisons are left from an earlier
+# mapping file or subject column: they are not read, and are named on one WARNING line.
+if (!is.null(opt$comparisons) && nrow(resultFiles) > 0) {
+  current = sub("\\.tsv$", "", basename(resultFiles$file)) %in% strsplit(opt$comparisons, "/", fixed = TRUE)[[1]]
+  if (any(!current)) {
+    message("WARNING: ignoring comparison(s) in ", opt$input, " that are not part of this run (left from an earlier one): ",
+            paste(unique(sub("\\.tsv$", "", basename(resultFiles$file[!current]))), collapse = ", "))
+  }
+  resultFiles = resultFiles[current, ]
+}
 if (nrow(resultFiles) == 0) {
   stop("No DAtest result files in ", opt$input,
        ": expected <input>/effectSize–<N>–<code>/<levelA>!<levelB>.tsv", call. = FALSE)
@@ -468,7 +479,7 @@ plotScore = function(){
 }
 ########################
 
-
+set.seed(1234)   # the points are spread sideways at random (jitter): the same results give the same plots
 AUC = plotAUC()
 Power = plotPower()
 FDR = plotFDR()

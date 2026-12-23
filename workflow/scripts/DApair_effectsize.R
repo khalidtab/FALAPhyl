@@ -49,7 +49,7 @@ suppressWarnings(suppressMessages(library("tidyverse")))
 
 # Load the biom tsv file
 df = opt$input
-df = read_tsv(df)
+df = read_tsv(df, col_types = cols(...1 = "c"))   # the sample IDs as text: 1.1 and 1.10 are two samples
 dfRows = as.data.frame(df[,1])
 df = as.data.frame(df)
 rownames(df) = dfRows[,1]

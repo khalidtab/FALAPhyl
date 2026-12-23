@@ -20,7 +20,7 @@
 .paired_mixed <- c("lli", "lli2", "vli", "neb", "poi", "zig", "lia", "lic")
 # DAtest's methods with the subject as a fixed term:
 .paired_fixed <- c("ds2", "ds2x", "erq", "erq2")
-# FALAPhyl's methods with the subject as random effect (they run below 5 subjects, with a WARNING):
+# FALAPhyl's methods with the subject as random effect, in ma3p as fixed effect (they run below 5 subjects, with a WARNING):
 .paired_custom_random <- c("abc2", "abc2r", "lin", "ma3a", "ma3p", "CPLM", "ZICP", "ZSCP", "ZACP")
 # Codes paired_diff cannot rank, with the reason.
 .paired_refused <- c(
@@ -144,17 +144,27 @@ paired_design <- function(map, totals, group_col, subject_col, comparison, mappi
     class = "paired_design")
 }
 
+# The mapping of one comparison. The sample IDs stay text, and so does a column in which two different texts would become the
+# same number: 1.1 and 1.10 are two samples, or two subjects.
+.paired_map <- function(mapping_file) {
+  map <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE)
+  text <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE, colClasses = "character")
+  for (v in seq_along(map)) if (v == 1 || length(unique(as.character(map[[v]]))) < length(unique(text[[v]]))) map[[v]] <- text[[v]]
+  map
+}
+
 # Reads one comparison with base R (no DAtest, no tidyverse) and returns its paired_design.
 paired_read_design <- function(table_file, mapping_file, group_col, subject_col) {
-  counts <- utils::read.delim(table_file, check.names = FALSE, row.names = 1)   # samples x features, as pairwise_biom.R writes
+  n <- length(strsplit(readLines(table_file, n = 1), "\t", fixed = TRUE)[[1]])
+  counts <- utils::read.delim(table_file, check.names = FALSE, row.names = 1, colClasses = c("character", rep(NA, n - 1)))   # samples x features, as pairwise_biom.R writes
   totals <- stats::setNames(rowSums(as.matrix(counts)), trimws(rownames(counts)))
-  map <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE)
+  map <- .paired_map(mapping_file)
   paired_design(map, totals, group_col, subject_col, sub("\\.txt$", "", basename(mapping_file)), mapping_file)
 }
 
 # The samples of a comparison with no value in the group column (pairwise_biom.R makes comparisons such as "A!" of them).
 paired_no_group <- function(mapping_file, group_col) {
-  map <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE)
+  map <- .paired_map(mapping_file)
   group <- as.character(map[[.paired_column(map, group_col, "group", mapping_file)]])
   trimws(as.character(map[[1]]))[is.na(group) | !nzchar(trimws(group))]
 }
@@ -226,9 +236,10 @@ paired_problems <- function(code, d) {
 paired_notes <- function(code, d) {
   out <- character()
   if (code %in% .paired_custom_random && d$n_paired < .paired_min_subjects) {
-    out <- c(out, paste0(d$n_paired, " subjects have samples in both groups. ", code, " fits the subject as random effect, ",
-                         "and DAtest leaves its own mixed models out below ", .paired_min_subjects, " subjects: with this ",
-                         "few, the random effect is poorly estimated, so treat ", code, "'s p-values with care"))
+    fixed <- code == "ma3p"
+    out <- c(out, paste0(d$n_paired, " subjects have samples in both groups. ", code, " fits the subject as ", if (fixed) "fixed" else "random",
+                         " effect, and DAtest leaves its own mixed models out below ", .paired_min_subjects, " subjects: with this ",
+                         "few, the ", if (fixed) "model" else "random effect", " is poorly estimated, so treat ", code, "'s p-values with care"))
   }
   if (code == "wil" && d$n_paired <= 5) {
     out <- c(out, paste0("with ", d$n_paired, " pairs, the exact Wilcoxon signed-rank test cannot give a p-value below ",

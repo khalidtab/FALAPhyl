@@ -157,8 +157,9 @@ abc2_options <- function(json = "") {
 #    h, N holds the directions c of W for which h * c is in the span of the intercept, the compared column and the
 #    columns of the terms that stay, and C those of N with one value in the first group plus those with one value in the
 #    second. A direction of N beyond C lets c's effect differ between the groups, so that the comparison would be tested
-#    where c is 0 (age_B, age in one group and 0 in the other, with age; (age + bmi) in one group, with age and bmi): with
-#    what the intercept, the compared column and W hold taken out of h * c and of each term's basis, the terms in the
+#    at one value of c, where the column that holds h * c is 0 (age_B, age in one group and 0 in the other, with age: at
+#    age 0; age - 50 in one group and 0 in the other, with age: at age 50; (age + bmi) in one group, with age and bmi):
+#    with what the intercept, the compared column and W hold taken out of h * c and of each term's basis, the terms in the
 #    shortest combination that gives h * c leave, again until none does. A direction of C is the exception below. This
 #    does not see a nonlinear function of a covariate in one group and constant in the other (age^2 in one group and 0 in
 #    the other, with age), nor a product carried by a column that itself varies within both groups (age times a number
@@ -501,7 +502,7 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
           add(w, sprintf("covariate%s %s %s the compared column %s times %s in %s, so the comparison would be tested %s; left out of this comparison's fits.",
                          s_(length(w), "", "s"), paste(labs[w], collapse = ", "), s_(length(w), "holds", "together hold"), group_col,
                          if (length(h$names) == 1) h$names else paste("a combination of", and_(h$names)), IN,
-                         if (length(h$names) > 1) "where that combination is 0" else if (h$num) paste0("where ", h$names, " is 0") else paste("at one level of", h$names)))
+                         if (length(h$names) > 1) "at a fixed value of that combination" else paste(if (h$num) "at a fixed value of" else "at one level of", h$names)))
           done <- c(done, w)
         }
         if (!length(done)) break
@@ -602,7 +603,8 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
 # combination of the terms' bases (.abc2_basis()) that gives h * c, both net of the intercept, g and W. names: the
 # smallest set of anchors that makes up those directions plus some of C's, which change nothing there (h * c is in the
 # span of the intercept, g and W for c in C) (mapping-file columns, else R's variables, else terms; of sets as small,
-# the first in byte order of the names), num FALSE for one text column or factor.
+# the first in byte order of the names). num: whether there is one name and it has values and not levels: a number, or a
+# term with a number in it (smoking:age).
 .abc2_products <- function(live, E, X, cov_term, fs, tv, g, Gd, cols, colm, labs, um, numv, tol = 1e-7) {
   if (!length(live) || nlevels(g) < 2) return(list())
   an <- list(); kind <- character(); nm <- character(); num <- logical()
@@ -612,7 +614,7 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
       an[[length(an) + 1]] <<- M; kind <<- c(kind, k); nm <<- c(nm, name); num <<- c(num, isnum)
     }
   }
-  for (t in live) add(X[, cov_term == t, drop = FALSE], "term", labs[t], all(vapply(fs[[t]], numv, NA)))
+  for (t in live) add(X[, cov_term == t, drop = FALSE], "term", labs[t], any(vapply(fs[[t]], numv, NA)))
   for (e in unique(unlist(fs[live]))) add(cols(e), "var", e, numv(e))
   for (m in unique(unlist(tv[E]))) add(colm(m), "col", m, is.numeric(um[[m]]))
   if (!length(an)) return(list())
@@ -715,8 +717,9 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   o <- abc2_options(json)
   usual <- factor(as.character(vec))
   if (nlevels(vec) == 2 && levels(usual)[1] != levels(vec)[1]) {
-    message("abc2: ", comparison, " is fitted with ", levels(usual)[1], " as ANCOM-BC2's reference, as without config key reference_levels (its p-values ",
-            "change with the reference); the signs of logFC and W are turned, so that they compare ", levels(vec)[2], " with ", levels(vec)[1], ", the key's reference.")
+    message(code, ": NOTE: ", comparison, " is fitted with ", levels(usual)[1], " as ANCOM-BC2's reference, as without config key reference_levels, so the key ",
+            "does not change the p-values (ANCOM-BC2 gives other p-values with ", levels(vec)[1], " as its reference). Only the signs of logFC and W are turned: ",
+            "they compare ", levels(vec)[2], " with ", levels(vec)[1], ", the key's reference.")
     o$turn <- TRUE
     vec <- usual
     out$vec <- vec
@@ -756,6 +759,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   up <- unique(pat)
   msg <- vapply(up, function(u) {
     use <- as.logical(as.integer(strsplit(u, "")[[1]]))
+    if (!any(use)) return("no reads in the samples of this fit")
     d <- meta[use, , drop = FALSE]
     d$y <- 0
     tryCatch({ lme4::lFormula(stats::as.formula(paste("y ~", fix, "+ (1 | paired)")), data = d, control = ctrl); "" },
@@ -824,7 +828,9 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     dropped <- character()
     why <- character()
     if (x$paired && o$pseudo == 0) {
-      ord <- .abc2_row_order(counts, meta, fix, ctrl)
+      # by the samples that ancombc2() keeps: those with at least lib_cut reads of the taxa that prv_cut keeps
+      kept <- colSums(counts[rowSums(counts != 0) / ncol(counts) >= o$prv_cut, , drop = FALSE]) >= o$lib_cut
+      ord <- .abc2_row_order(counts[, kept, drop = FALSE], meta[kept, , drop = FALSE], fix, ctrl)
       dropped <- rownames(counts)[ord$drop]
       why <- ord$why
       counts <- counts[ord$order, , drop = FALSE]
@@ -967,28 +973,62 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     on.exit(unlink(out_dir, recursive = TRUE), add = TRUE)
     meta <- x$meta
     meta$predictor <- as.character(meta$predictor)
+    # small_random_effects: with one sample per subject in each group, a random intercept in the prevalence (logistic) model
+    # gives p-values near 1, or far too small ones, to taxa that all the subjects gain (or all lose). The subject is then a
+    # fixed effect in this model, as MaAsLin 3 advises for fewer than 4 samples per subject; the abundance model keeps the
+    # random intercept.
     fit <- suppressWarnings(suppressMessages(maaslin3::maaslin3(
       input_data = as.data.frame(t(x$counts)), input_metadata = meta, output = out_dir,
       fixed_effects = "predictor", reference = paste0("predictor,", levels(x$meta$predictor)[1]),
-      random_effects = if (x$paired) "paired" else NULL,
+      random_effects = if (x$paired) "paired" else NULL, small_random_effects = x$paired,
       min_abundance = 0, min_prevalence = 0, plot_summary_plot = FALSE, plot_associations = FALSE,
       save_models = FALSE, cores = 1, verbosity = "ERROR")))
     r <- fit[[paste0("fit_data_", model)]]$results
     r <- r[r$metadata == "predictor", ]
+    # Taxa found in the same samples have the same prevalence p-value but for the last digits, which differ between computers
+    # and which the AUC of the spike-ins would rank
+    if (model == "prevalence") r$pval_individual <- signif(r$pval_individual, 10)
     if (x$nlev == 2) {
-      return(.da_result(x, r$feature, r$pval_individual, r$qval_individual, r$coef, label))
+      out <- .da_result(x, r$feature, r$pval_individual, r$qval_individual, r$coef, label)
+    } else {
+      pm <- tapply(r$pval_individual, list(r$feature, r$value), function(v) v[1])
+      p <- .min_bonferroni(pm)
+      out <- .da_result(x, rownames(pm), p, p.adjust(p, "BH"), NULL, label)
     }
-    pm <- tapply(r$pval_individual, list(r$feature, r$value), function(v) v[1])
-    p <- .min_bonferroni(pm)
-    .da_result(x, rownames(pm), p, p.adjust(p, "BH"), NULL, label)
+    # MaAsLin 3's own notes on its fits, for the log (run_custom_DA): one line per note, with the taxa
+    noted <- split(x$features[match(r$feature, x$safe)], gsub("\\s+", " ", trimws(r$error)))
+    attr(out, "notes") <- vapply(names(noted), function(n) {
+      taxa <- unique(noted[[n]])
+      paste0(if (model == "abundance") "ma3a" else "ma3p", ": MaAsLin 3's note on ", length(taxa), " of ", nrow(out), " taxa: ", n, " (",
+             paste(utils::head(taxa, 10), collapse = ", "), if (length(taxa) > 10) paste(" and", length(taxa) - 10, "more"), ")")
+    }, "")
+    out
   }
 }
 
 # ---- zic: ZicoSeq (GUniFrac) -----------------------------------------------------------------
 .da_zic <- function(count_table, predictor, paired = NULL, covars = NULL) {
   x <- .da_prep(count_table, predictor, paired)
+  # ZicoSeq stops when a taxon has the same count in every sample, also when this is so only after it has cut the highest
+  # 3% of the taxon's proportions (outlier.pct), as for a taxon found in one of 40 samples. Such taxa are left out, and
+  # so is a sample that has reads of these taxa only.
+  test <- rep(TRUE, nrow(x$counts)); use <- rep(TRUE, ncol(x$counts))
+  repeat {
+    y <- x$counts[test, use, drop = FALSE]
+    depth <- colSums(y)
+    if (any(depth == 0)) { use[use] <- depth > 0; next }
+    flat <- apply(y, 1, function(v) { q <- v / depth; w <- round(pmin(q, stats::quantile(q, 0.97)) * depth); all(v == v[1]) || all(w == w[1]) })
+    if (!any(flat)) break
+    test[test] <- !flat
+  }
+  if (!all(test)) {
+    left_out <- x$features[!test]
+    message("WARNING: zic: ", length(left_out), " of ", length(test), " taxa not tested (p = 1), because too few samples have them for ZicoSeq: ",
+            paste(utils::head(left_out, 10), collapse = ", "), if (length(left_out) > 10) paste(" and", length(left_out) - 10, "more"))
+  }
+  if (!any(test)) return(.da_result(x, character(), NULL, NULL, NULL, "ZicoSeq (zic)"))
   fit <- suppressWarnings(suppressMessages(GUniFrac::ZicoSeq(
-    meta.dat = x$meta, feature.dat = x$counts, grp.name = "predictor", feature.dat.type = "count",
+    meta.dat = x$meta[use, , drop = FALSE], feature.dat = x$counts[test, use, drop = FALSE], grp.name = "predictor", feature.dat.type = "count",
     prev.filter = 0, perm.no = 99, strata = if (x$paired) "paired" else NULL,
     verbose = FALSE, return.feature.dat = FALSE)))
   ids <- names(fit$p.raw)
@@ -1029,17 +1069,20 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
 }
 
 # ---- CPLM / ZICP / ZSCP / ZACP: Tweedieverse models (input is relative abundance) ---------------
-# Paired fit (subject as random intercept), done here because Tweedieverse 5b45cd7 cannot do it: its
-# fit.CPLM/ZICP/ZSCP/ZACP rebuild the mixed-model formula from all.vars() (fit_CPLM.R:54-56), which turns
-# the offset(log(offset)) term into a plain covariate called "offset", and the results step then stops
-# at `if (x == y)` (fit_CPLM.R:227). This fits the model Tweedieverse means to fit, per feature:
+# Tweedieverse fits unpaired CPLM. The other fits are done here with glmmTMB, because Tweedieverse 5b45cd7 cannot do them:
+# - Unpaired ZICP, ZSCP and ZACP: its zero-inflated fits call zcpglm(), which the R package cplm no longer has. Every ZICP
+#   and ZACP run fails, and ZSCP gives no p-value for a feature with more than 30% zeros.
+# - Paired fits (subject as random intercept): its fit.CPLM/ZICP/ZSCP/ZACP rebuild the mixed-model formula from all.vars()
+#   (fit_CPLM.R:54-56), which turns the offset(log(offset)) term into a plain covariate called "offset", and the results
+#   step then stops at `if (x == y)` (fit_CPLM.R:227).
+# This fits the model Tweedieverse means to fit, per feature, with (1 | paired) only when there are pairs:
 #   glmmTMB(expr ~ predictor + offset(log(offset)) + (1 | paired), family = tweedie(link = "log"))
 # with zero inflation ~0 (CPLM), ~1 (ZICP), ~1 only above 30% zeros (ZSCP), or the lower-BIC fit of the
 # two (ZACP). Then a Wald test per predictor level, BH, and Tweedieverse's median comparison, with
 # Tweedieverse 5b45cd7's defaults. The Tweedie power is held in [1.01, 1.99], the range cpglm uses in
-# the unpaired fit. Never raises: a failure returns list(table = NULL, error = <reason>).
+# Tweedieverse's fit. Never raises: a failure returns list(table = NULL, error = <reason>).
 .tweedie_bound_p <- c(1.01, 1.99)
-.tweedie_paired <- function(x, base_model) {
+.tweedie_glmmTMB <- function(x, base_model) {
   fail <- function(reason) list(table = NULL, error = reason)
   if (!requireNamespace("glmmTMB", quietly = TRUE)) return(fail("glmmTMB is not installed"))
   if (utils::packageVersion("glmmTMB") < "1.1.5") {
@@ -1052,9 +1095,10 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   feats <- feats[, colSums(feats > 0) > 0, drop = FALSE]          # Tweedieverse's filters at the thresholds
   feats <- feats[, apply(feats, 2, stats::sd) > 0, drop = FALSE]  # FALAPhyl passes (abd, prev, var = 0)
   if (ncol(feats) == 0) return(fail("no feature varies across samples"))
-  md <- data.frame(predictor = as.character(x$meta$predictor), paired = x$meta$paired,
+  md <- data.frame(predictor = as.character(x$meta$predictor),
                    offset = rowSums(feats))                       # Tweedieverse's default offset
-  fml <- expr ~ predictor + offset(log(offset)) + (1 | paired)
+  if (x$paired) md$paired <- x$meta$paired
+  fml <- if (x$paired) expr ~ predictor + offset(log(offset)) + (1 | paired) else expr ~ predictor + offset(log(offset))
   probe <- tryCatch(glmmTMB::fitTMB(glmmTMB::glmmTMB(fml, data = cbind(expr = feats[, 1], md),
                                                      family = glmmTMB::tweedie(link = "log"), doFit = FALSE),
                                     doOptim = FALSE), error = function(e) e)
@@ -1094,7 +1138,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
                coef = cf[, 1], stderr = cf[, 2], pval = cf[, 4], stringsAsFactors = FALSE)
   })
   tab <- do.call(rbind, rows)
-  if (is.null(tab)) return(fail("the mixed model failed for every feature"))
+  if (is.null(tab)) return(fail(paste("the", if (x$paired) "mixed model" else "model", "failed for every feature")))
   tab$qval <- stats::p.adjust(tab$pval, method = "BH")
   tab <- tab[!is.na(tab$qval), , drop = FALSE]
   if (nrow(tab) == 0) return(fail("no feature gave a p-value"))
@@ -1145,27 +1189,35 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
       if (nrow(tab) == 0) return(fail_results("Tweedieverse returned no results (every feature failed)"))
       list(table = tab, error = err)
     }
+    run_glmmTMB <- function(x) tryCatch(.tweedie_glmmTMB(x, base_model),   # an unforeseen error is a failure with a reason too
+                                        error = function(e) list(table = NULL, error = paste0("unexpected error: ",
+                                          if (nzchar(trimws(conditionMessage(e)))) conditionMessage(e) else "no error message")))
+    fitter <- if (base_model == "CPLM") "Tweedieverse" else "glmmTMB"     # of the fit without pairs
+    run_unpaired <- function() {
+      if (fitter == "Tweedieverse") return(run_once(predictor_df))
+      x$paired <- FALSE
+      run_glmmTMB(x)
+    }
     label <- base_model
     paired_error <- NULL
     if (x$paired) {
       print(paste("Running", base_model, "with the subject as random effect (glmmTMB)"))
-      run <- tryCatch(.tweedie_paired(x, base_model),   # an unforeseen error falls back too, with its reason
-                      error = function(e) list(table = NULL, error = paste0("unexpected error: ",
-                        if (nzchar(trimws(conditionMessage(e)))) conditionMessage(e) else "no error message")))
+      run <- run_glmmTMB(x)
       if (is.null(run$table)) {
         paired_error <- run$error
         message("WARNING: the paired ", base_model, " fit (glmmTMB, subject as random effect) failed (",
-                paired_error, "); refitting with Tweedieverse without the random effect. Method is labelled '",
+                paired_error, "); refitting with ", fitter, " without the random effect. Method is labelled '",
                 base_model, " (unpaired fallback)'.")
         label <- paste0(base_model, " (unpaired fallback)")
-        run <- run_once(predictor_df)
+        run <- run_unpaired()
       }
     } else {
-      print(paste("Running Tweedieverse", base_model))
-      run <- run_once(predictor_df)
+      print(paste("Running", fitter, base_model))
+      if (fitter == "glmmTMB") label <- paste0(base_model, " (glmmTMB)")
+      run <- run_unpaired()
     }
     if (is.null(run$table)) {
-      stop("Tweedieverse ", base_model, " failed: ", run$error,
+      stop(fitter, " ", base_model, " failed: ", run$error,
            if (!is.null(paired_error)) paste0(" (the paired fit had failed first: ", paired_error, ")"),
            call. = FALSE)
     }
@@ -1176,7 +1228,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     if (!is.null(lfc) && x$nlev == 2 && "value" %in% colnames(myTable))   # the level of each coefficient: Tweedieverse and glmmTMB
       lfc <- ifelse(myTable$value == levels(x$meta$predictor)[1], -lfc, lfc)   # sort the text themselves (Task 11e)
     out <- .da_result(x, myTable$feature, myTable$pval, NULL, lfc, label)
-    # features Tweedieverse did not report stay at pval = 1; FDR over all features as before
+    # features without a result stay at pval = 1; FDR over all features as before
     out$pval.adj <- p.adjust(out$pval, method = "fdr")
     out
   }
@@ -1212,7 +1264,8 @@ falaphyl_custom_methods <- list(
 }
 
 # Run one custom method on the real data (the "diff" output table). abc2 and abc2r add their columns after the five
-# DAtest columns (se, W, q, diff, passed_ss, diff_robust, structural_zero, note).
+# DAtest columns (se, W, q, diff, passed_ss, diff_robust, structural_zero, note). The last column, ordering, says which of
+# the two groups has more of the taxon, as DAtest's own tables do ("B>A"): the sign of logFC, NA without one.
 run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options = NULL) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
@@ -1221,8 +1274,17 @@ run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options =
   if (!all(c("pval", "Feature", "Method") %in% colnames(res))) {
     stop("The following columns has to be present in output: pval, Feature and Method")
   }
+  for (l in attr(res, "notes")) message(l)
+  attr(res, "notes") <- NULL
   details <- attr(res, "details")
   if (!is.null(details)) { attr(res, "details") <- NULL; res <- cbind(res, details) }
+  lv <- levels(droplevels(as.factor(vec)))
+  if (length(lv) == 2) {
+    if (isTRUE(options$turn)) lv <- rev(lv)   # abc2_job(): the signs are turned to the level that reference_levels names
+    res$ordering <- NA_character_
+    res$ordering[which(res$logFC > 0)] <- paste0(lv[2], ">", lv[1])
+    res$ordering[which(res$logFC < 0)] <- paste0(lv[1], ">", lv[2])
+  }
   res
 }
 
