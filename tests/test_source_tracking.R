@@ -1,5 +1,5 @@
 # Task 3: source tracking. Design checks (Review Focus 5), FEAST, SourceTracker2 (only when `sourcetracker2` is on
-# PATH) and the summary tables, plots and comparison.
+# PATH), the summary tables, plots and comparison, and the rules (only with snakemake).
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 
@@ -15,9 +15,9 @@ fixture <- read.delim(map, check.names = FALSE, colClasses = "character")
 read_tab <- function(f) read.delim(f, check.names = FALSE, stringsAsFactors = FALSE)
 errtext <- function(r) paste(c(r$stdout, r$stderr), collapse = " ")
 
-design <- function(out, map_file = map, id = "", ss = "SourceSink", env = "Env", table = tsv)
+design <- function(out, map_file = map, id = "", ss = "SourceSink", env = "Env", table = tsv, compare_by = "")
   run_script(sc("source_tracking_design.R"), c("-i", shQuote(table), "-m", shQuote(map_file), "-s", shQuote(ss),
-                                               "-e", shQuote(env), "-d", shQuote(id), "-o", shQuote(out)))
+                                               "-e", shQuote(env), "-d", shQuote(id), if (nzchar(compare_by)) c("-c", shQuote(compare_by)), "-o", shQuote(out)))
 feast <- function(des, analysis, run, out, iters = 100, table = tsv)
   run_script(sc("source_tracking_feast.R"), c("-i", shQuote(table), "-g", shQuote(des), "-a", analysis, "-n", run,
                                               "-t", iters, "-o", shQuote(out)))
@@ -99,6 +99,23 @@ r <- design(p("x.tsv"), id = "not_an_id")
 expect(r$status != 0 && any(grepl("not_an_id", r$stderr)) && any(grepl("source_tracking: id_column", r$stderr)),
        paste("missing id column message:", errtext(r)))
 
+# compare_by is for the summary, which comes after hours of engine runs. So the design checks it as well: the column must be
+# there and give the sinks at least 2 groups. A column of measurements gets a warning. The design itself stays the same.
+has <- function(lines, text) grepl(text, paste(lines, collapse = " "), fixed = TRUE)
+r <- design(p("x.tsv"), compare_by = "conditon")
+expect(r$status != 0 && has(r$stderr, "Column 'conditon' is not in the mapping file (config key source_tracking: compare_by)."),
+       paste("a misspelt compare_by must stop the design:", errtext(r)))
+r <- design(p("x.tsv"), compare_by = "SourceSink")   # every sink has the value sink
+expect(r$status != 0 && has(r$stderr, "Column 'SourceSink' (config key source_tracking: compare_by) has fewer than 2 groups among the sinks."),
+       paste("one group among the sinks must stop the design:", errtext(r)))
+expect(!file.exists(p("x.tsv")), "no design on error")
+measured <- "WARNING: Column 'age' (config key source_tracking: compare_by) has 16 different values among 29 sinks"
+r <- design(p("design_age.tsv"), compare_by = "age")
+expect(r$status == 0 && has(r$stdout, measured), paste("a column of measurements must give a warning:", errtext(r)))
+r <- design(p("design_condition.tsv"), compare_by = "condition")
+expect(r$status == 0 && !has(r$stdout, "WARNING"), paste("a column of groups must give no warning:", errtext(r)))
+for (f in c("design_age.tsv", "design_condition.tsv")) expect(identical(readLines(p(f)), readLines(des_all)), "compare_by must not change the design")
+
 # ---- 3. FEAST, every sink against all sources: shape and sanity ---------------------------------------------------
 fs1 <- p("feast_sink_1.tsv"); fl1 <- p("feast_loo_1.tsv")
 for (a in list(c("sink", fs1), c("loo", fl1))) {
@@ -130,6 +147,17 @@ expect(setequal(by$source, srcs) && all(by$test == "Kruskal-Wallis"), "compare_b
 expect(all(by$p.adj >= 0 & by$p.adj <= 1) && all(by$p.adj >= by$p.value - 1e-12), "BH-adjusted p-values in [0, 1]")
 expect(all(c("median_A", "median_B", "median_C") %in% names(by)), "group medians in the comparison table")
 
+r <- summarise_runs("feast", des_all, c(fs1, fl1), "age", compare_by = "age")
+expect(r$status == 0 && has(readLines(r$s), measured), paste("the summary must warn about a column of measurements:", errtext(r)))
+expect(!has(readLines(p("feast_all_summary.txt")), "WARNING: Column"), "no such warning for condition")
+# The settings runs: 1 and rarefaction_depth: 0 are allowed. The summary must say what they mean.
+expect(has(readLines(r$s), "# 1 run (seed 1): there is no SD over runs, so the sd columns are NA."), paste("one run:", paste(head(readLines(r$s), 6), collapse = " | ")))
+r <- summarise_runs("sourcetracker2", des_all, c(fs1, fl1), "depth0", depth = 0)
+expect(r$status == 0 && has(readLines(r$s), "# SourceTracker2 used all reads of each sink and of each collapsed source environment (rarefaction_depth: 0)") &&
+       !has(readLines(r$s), "rarefied"), paste("no rarefaction:", paste(head(readLines(r$s), 6), collapse = " | ")))
+r <- summarise_runs("sourcetracker2", des_all, c(fs1, fl1), "depth500", depth = 500)
+expect(r$status == 0 && has(readLines(r$s), "rarefied each sink and each collapsed source environment to 500 reads (rarefaction_depth)"), "the depth of the rarefaction")
+
 # ---- 4. FEAST with id_column: two runs give _sd values; a run is reproducible with its seed -------------------------
 # The leave-one-out check ignores id (it pools all sources), so LOO run 1 from section 3 is reused here
 runs_id <- c(p("feast_sink_1_id.tsv"), p("feast_sink_2_id.tsv"), fl1, p("feast_loo_2.tsv"))
@@ -142,6 +170,7 @@ expect(r$status == 0 && identical(readLines(p("again.tsv")), readLines(runs_id[1
 res <- check_outputs(summarise_runs("feast", des_id, runs_id, "feast_id", compare_by = "smoking"), "FEAST id_column")
 expect(all(!is.na(res$prop$Unknown_sd)) && any(res$prop$Unknown_sd > 0), "two runs must give SD values")
 expect(all(!is.na(res$loo$own_sd)), "two LOO runs must give an SD")
+expect(has(readLines(p("feast_id_summary.txt")), "# 2 runs (seeds 1, 2): values are means over runs, with the SD over runs."), "two runs in the summary")
 by <- read_tab(p("feast_id_by.tsv"))
 expect(all(by$test == "Wilcoxon rank-sum") && nrow(by) == 4, "compare_by smoking: one Wilcoxon row per source")
 
@@ -241,6 +270,50 @@ if (nzchar(Sys.which("sourcetracker2"))) {
   expect(r$status != 0 && any(grepl("rarefaction_depth", r$stderr)), paste("too-high rarefaction depth must stop:", errtext(r)))
 } else {
   cat("SKIP SourceTracker2 checks: sourcetracker2 is not on PATH\n")
+}
+
+# ---- 8. The rules, on 6 sinks and 6 source samples of the test data --------------------------------------------------
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) {
+  skip("test_source_tracking.R part 8 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
+} else {
+  wd <- p("rules"); dir.create(file.path(wd, "data", "tsv"), recursive = TRUE); invisible(file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")))
+  few <- c(unlist(lapply(envs, function(e) head(fixture[fixture$SourceSink == "source" & fixture$Env == e, 1], 2))),
+           unlist(lapply(c("A", "B", "C"), function(x) head(fixture[fixture$SourceSink == "sink" & fixture$condition == x, 1], 2))))
+  write.table(fixture[fixture[[1]] %in% few, ], file.path(wd, "data", "test.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+  z <- read.delim(text = readLines(tsv)[-1], check.names = FALSE, quote = "", comment.char = "")
+  write.table(z[c(1, which(names(z) %in% few))], file.path(wd, "data", "tsv", "test.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+  st <- function(..., dry = "-n") {   # snakemake source_tracking with these settings; after tests/falaphyl_test.yaml
+    writeLines(c("source_tracking:", paste0("     ", c("sourcetracker2: false", "id_column: \"\"", "runs: 1", ...))), file.path(wd, "c.yaml")); log <- file.path(wd, "snakemake.out")
+    status <- system2(smk, c("-s", shQuote(file.path(wd, "workflow", "snakefile")), "-d", shQuote(wd), dry, "--cores", "1", "--keep-going", "source_tracking",
+                             "--configfile", shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(file.path(wd, "c.yaml"))),
+                      stdout = log, stderr = log, env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
+    out <- readLines(log, warn = FALSE)
+    list(status = status, out = out, jobs = sort(unique(sub("^Job [0-9]+: Source tracking: ", "", grep("^Job [0-9]+: Source tracking", out, value = TRUE)))))
+  }
+  end <- function(r) paste(tail(r$out, 8), collapse = " | ")
+  # A setting that does not exist stops the run, and so does a depth that is not a plain number. "no" in quotes counts as false.
+  for (case in list(c("run: 20", "Config key source_tracking: unknown setting 'run' (did you mean 'runs'?)"),
+                    c("feast: maybe", "Config key source_tracking: feast must be true or false, got 'maybe'."),
+                    c("rarefaction_depth: \"\\u00b2\"", "Config key source_tracking: rarefaction_depth must be a whole number of at least 0"))) {
+    r <- st(case[1])
+    expect(r$status != 0 && has(r$out, case[2]) && !has(r$out, "ValueError"), paste("must stop with:", case[2], "- got:", end(r)))
+  }
+  r <- st("feast: \"no\"")
+  expect(r$status == 0 && !length(r$jobs), paste("feast \"no\" switches the engine off:", end(r)))
+  # A misspelt compare_by stops at the design, before any FEAST run
+  r <- st("compare_by: conditon", dry = character())
+  log <- list.files(file.path(wd, "data", "logs"), pattern = "design", full.names = TRUE)
+  expect(r$status != 0 && length(log) == 1 && has(readLines(log), "Column 'conditon' is not in the mapping file (config key source_tracking: compare_by)."),
+         paste("a misspelt compare_by must stop at the design:", end(r)))
+  expect(!length(list.files(file.path(wd, "data", "source_tracking"), recursive = TRUE)), "...and no engine may run")
+  # Another compare_by after a finished run makes the summary again. The FEAST runs, which can take hours, stay.
+  r <- st("compare_by: condition", dry = character())
+  expect(r$status == 0 && file.exists(file.path(wd, "data", "source_tracking", "test", "feast_by_condition.tsv")), paste("the run failed:", end(r)))
+  r <- st("compare_by: condition")
+  expect(r$status == 0 && !length(r$jobs), paste("nothing is left to do after the run:", paste(r$jobs, collapse = "; ")))
+  r <- st("compare_by: smoking")
+  expect(r$status == 0 && identical(r$jobs, "summarising the feast runs for test"), paste("another compare_by must plan the summary only:", paste(r$jobs, collapse = "; "), end(r)))
 }
 
 unlink(tmp, recursive = TRUE)

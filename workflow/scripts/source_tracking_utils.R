@@ -33,6 +33,27 @@ first_n <- function(x, n = 10) {
   if (length(x) > n) paste0(paste(x[seq_len(n)], collapse = ", "), " and ", length(x) - n, " more") else paste(x, collapse = ", ")
 }
 
+# The group of each sink in the column compare_by (NA: no value). Stops when the column is not in the mapping file, or when
+# it gives the sinks fewer than 2 groups.
+compare_groups <- function(map, column, sinks) {
+  if (!column %in% names(map)) stop("Column '", column, "' is not in the mapping file (", st_key("compare_by"), ").", call. = FALSE)
+  group <- map[[column]][match(sinks, map$SampleID)]
+  if (length(unique(group[!is.na(group)])) < 2) stop("Column '", column, "' (", st_key("compare_by"), ") has fewer than 2 groups among the sinks.", call. = FALSE)
+  group
+}
+
+# A column of measurements, such as age, makes a group of nearly every sink. Returns a warning when the column has more than
+# 10 different numbers, or fewer than 2 sinks per group on average, else "".
+compare_warning <- function(group, column) {
+  group <- group[!is.na(group)]; n <- length(unique(group))
+  measured <- n > 10 && !anyNA(suppressWarnings(as.numeric(group)))
+  if (!measured && length(group) >= 2 * n) return("")
+  sprintf(paste("WARNING: Column '%s' (%s) has %d different values among %d sinks, and each value counts as a group of its own.",
+                "The tests need a few groups with several sinks in each. For a measurement such as age, add a column with classes",
+                "to the mapping file (for example below 50, and 50 or more) and name that column."),
+          column, st_key("compare_by"), n, length(group))
+}
+
 # FEAST rarefies every sample to COVERAGE, the lowest depth among the design samples, and its Unknown share shrinks as
 # COVERAGE falls: it seeds the Unknown profile from count thresholds (half the lowest count of the taxa that most
 # sources share) that rarefaction lowers. On the test data, one sink cut to 986 reads took the mean Unknown share over

@@ -1,4 +1,4 @@
-Source tracking ({{ snakemake.wildcards.engine }}) of {{ snakemake.wildcards.sample }}: the share of each sink sample that resembles each source environment, plus an Unknown share for what none of the sources explains. Values are the mean over repeated seeded runs, with the SD over runs in the _sd columns.
+Source tracking ({{ snakemake.wildcards.engine }}) of {{ snakemake.wildcards.sample }}: the share of each sink sample that resembles each source environment, plus an Unknown share for what none of the sources explains. Values are the mean over repeated seeded runs, with the SD over runs in the _sd columns (NA with one run).
 
 Shared ASVs indicate similarity to a source, not transmission: a sink can resemble a source because both draw on the same wider community, not because one seeded the other.
 

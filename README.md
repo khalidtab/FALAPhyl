@@ -355,9 +355,9 @@ To enable it, set `feast: true` and/or `sourcetracker2: true` under `source_trac
 - `sourcesink_column`: mapping column that marks each sample as `source` or `sink` (any case). Samples with another value or a blank are left out.
 - `env_column`: the environment of each source sample, for example saliva, plaque and tongue. Each environment needs at least 2 source samples, and none may be called `Unknown`.
 - `id_column` (optional), for example a subject ID: each sink is then compared only with the sources that share its value. A sink with no such source stops the run with "no sources for sink ...". FEAST also needs at least 2 source samples for each sink (see the caveats).
-- `rarefaction_depth`: SourceTracker2 rarefies each sink and each pooled source environment to this many reads, so every source and sink sample needs at least this many. FEAST rarefies to the lowest read depth among the source and sink samples (COVERAGE), which affects its `Unknown` share (see the caveats).
-- `runs`: repeated runs with the seeds 1 to `runs`. The tables give the mean over runs and, in the `_sd` columns, the SD.
-- `compare_by` (optional): a mapping column. Each source's share in the sinks is compared between its groups (Wilcoxon rank-sum for 2 groups, Kruskal-Wallis for more, Benjamini-Hochberg adjusted).
+- `rarefaction_depth`: SourceTracker2 rarefies each sink and each pooled source environment to this many reads, so every source and sink sample needs at least this many. With `0` it uses all reads, which takes much longer. FEAST rarefies to the lowest read depth among the source and sink samples (COVERAGE), which affects its `Unknown` share (see the caveats).
+- `runs`: repeated runs with the seeds 1 to `runs`. The tables give the mean over runs and, in the `_sd` columns, the SD (`NA` with one run).
+- `compare_by` (optional): a mapping column with groups, such as `condition`. Each source's share in the sinks is compared between its groups (Wilcoxon rank-sum for 2 groups, Kruskal-Wallis for more, Benjamini-Hochberg adjusted). Every value of the column is a group of its own, so for a measurement such as `age`, first add a column with classes to the mapping file. The tests treat the sinks as independent samples. Several sinks of one person are not independent, and with `id_column` they also share their sources: the p-values can then be too small.
 
 Run it with `snakemake source_tracking --cores all --use-conda`. With both checkboxes off, the target does nothing.
 

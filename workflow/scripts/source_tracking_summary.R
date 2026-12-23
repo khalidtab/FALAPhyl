@@ -98,12 +98,9 @@ write.table(loo, opt$loo, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA
 # ---- compare_by ---------------------------------------------------------------------------------------------------
 group = NULL
 if (nzchar(compare_by)) {
-  map = read_map(opt$mapping)
-  if (!compare_by %in% names(map)) stop("Column '", compare_by, "' is not in the mapping file (", st_key("compare_by"), ").", call.=FALSE)
-  group = trimws(map[[compare_by]])[match(sinks, map$SampleID)]
+  group = compare_groups(read_map(opt$mapping), compare_by, sinks)
   ok = !is.na(group)
   g = factor(group[ok])
-  if (nlevels(g) < 2) stop("Column '", compare_by, "' (", st_key("compare_by"), ") has fewer than 2 groups among the sinks.", call.=FALSE)
   test = if (nlevels(g) == 2) "Wilcoxon rank-sum" else "Kruskal-Wallis"
   res = t(vapply(srcs, function(s) {
     x = M[ok, s]
@@ -148,6 +145,8 @@ show = function(df) capture.output(print(format(df, digits = 3), row.names = FAL
 per_run = apply(S, 3, colMeans)   # sources x runs: mean share across sinks in each run
 rarefaction = if (opt$engine == "feast") {
   sprintf("# FEAST rarefied every sample to %.0f reads, the lowest depth among the samples (COVERAGE).", min(design$depth))
+} else if (opt$depth == 0) {
+  "# SourceTracker2 used all reads of each sink and of each collapsed source environment (rarefaction_depth: 0); in the leave-one-out check each source sample was the sink."
 } else {
   sprintf("# SourceTracker2 rarefied each sink and each collapsed source environment to %d reads (rarefaction_depth); in the leave-one-out check each source sample was the sink.", opt$depth)
 }
@@ -158,7 +157,8 @@ txt = c(paste("#", caveat),
                 if (all(design$id == "all")) "all source samples" else "the source samples sharing its id_column value"),
         rarefaction,
         if (nzchar(cov_warn)) paste("#", strwrap(cov_warn, width = 116)),
-        sprintf("# %d run%s (seeds %s): values are means over runs, with the SD over runs.", length(runs), if (length(runs) > 1) "s" else "", paste(runs, collapse = ", ")),
+        if (length(runs) > 1) sprintf("# %d runs (seeds %s): values are means over runs, with the SD over runs.", length(runs), paste(runs, collapse = ", "))
+        else sprintf("# 1 run (seed %s): there is no SD over runs, so the sd columns are NA.", runs),
         "", "Mean share across sinks:",
         show(data.frame(source = srcs, mean = rowMeans(per_run), sd = apply(per_run, 1, sd))),
         "", "Leave-one-out: each source sample classified against the other source samples. own_mean: the share it gets from",
@@ -166,7 +166,11 @@ txt = c(paste("#", caveat),
         "(Unknown aside). A low own_mean with a high Unknown means the samples are poorly explained by the other samples of",
         "their environment, not that two environments are alike:",
         show(loo[, c("env", "n", "own_mean", "own_sd", "n_assigned_back", "Unknown")]))
-if (!is.null(group)) txt = c(txt, "", sprintf("Sink shares by %s (%s, BH-adjusted; %d sinks):", compare_by, test, sum(ok)),
-                             show(cmp[, c("source", "statistic", "p.value", "p.adj")]))
+if (!is.null(group)) {
+  by_warn = compare_warning(group, compare_by)
+  txt = c(txt, "", sprintf("Sink shares by %s (%s, BH-adjusted; %d sinks):", compare_by, test, sum(ok)),
+          if (nzchar(by_warn)) strwrap(by_warn, width = 116),
+          show(cmp[, c("source", "statistic", "p.value", "p.adj")]))
+}
 writeLines(txt, opt$summary)
 cat(txt, sep = "\n")
