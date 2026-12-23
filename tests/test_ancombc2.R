@@ -924,13 +924,17 @@ if (!isTRUE(v216)) {
   mb <- map; mb[["smoking status"]] <- mb$smoking; mb[["run-batch"]] <- rep(c("r1", "r2", "r3"), length.out = nrow(mb))
   sp <- sl(name = "sp", fix_formula = "age + `smoking status` + condition", group = "smoking status", pseudo_sens = FALSE)
   pp <- abc2m_prepare(cnt0, mb, notax, sp)
-  tp <- abc2m_tables(pp, sp, quiet(abc2m_fit(pp, sp, 1, quiet = TRUE)))
+  fp <- quiet(abc2m_fit(pp, sp, 1, quiet = TRUE)); tp <- abc2m_tables(pp, sp, fp)
   e <- err_of(abc2m_prepare(cnt0, mb, notax, sl(name = "bad", fix_formula = "age + age:`smoking status`", group = "smoking status")))
   pr <- abc2m_prepare(cnt0, mb, notax, sl(name = "rb", fix_formula = "condition", rand_formula = "(1 | subject_ID) + (1 | `run-batch`)", group = "condition"))
   expect(pp$fix == "1 + c1_ + c2_ + c3_ + g1_" && identical(pp$levels, c("no", "yes")) && identical(pp$c_labels, c("age", "conditionB", "conditionC")) &&
          "lfc_smoking statusyes" %in% names(tp$res) && pr$rand == "(1 | b1_) + (1 | b2_)" &&
          e == "group smoking status must be a term of its own in fix_formula (age + age:`smoking status`), e.g. fix_formula: \"age + age:`smoking status` + `smoking status`\" (config key ancombc2 (analysis 'bad'): group).",
          paste("2d: names with a space or a hyphen:", pp$fix, pr$rand, e))
+  # ANCOM-BC2 warns for every group of two levels that the tests of three or more levels are switched off: the module stops when
+  # one of them is asked for (above), so without them its summary does not repeat that warning
+  expect(!any(grepl("3 categories", c(fp$warnings, abc2m_summary(pp, sp, fp, tp)), fixed = TRUE)),
+         paste("2d: ANCOM-BC2's warning on a group of two levels:", paste(fp$warnings, collapse = " | ")))
   # names in byte order whatever the collation (ruling R1): the random effect's grouping levels, the heatmap's columns
   # and rows, the waterfall's panels and bars (en_US.UTF-8 collates _r3 < r1 < R2; bytes give R2 < _r3 < r1)
   oc <- Sys.getlocale("LC_COLLATE"); if (!nzchar(suppressWarnings(Sys.setlocale("LC_COLLATE", "en_US.UTF-8")))) invisible(suppressWarnings(Sys.setlocale("LC_COLLATE", "C.UTF-8")))
@@ -988,8 +992,15 @@ if (!isTRUE(v216)) {
   # group's values (README, ruling R6); reference_levels instead refuses unquoted numbers (Task 11e)
   pv1 <- abc2m_prepare(cnt0, map, notax, sl(name = "vn", fix_formula = "visit", group = "visit", levels = list("2", "1")))
   ev1 <- err_of(abc2m_prepare(cnt0, map, notax, sl(name = "vn", fix_formula = "visit", group = "visit", levels = list("1.0", "2"))))
-  expect(identical(pv1$levels, c("2", "1")) && identical(ev1, "level(s) '1.0' of visit are not in the mapping file (its values: 1, 2, 3) (config key ancombc2 (analysis 'vn'): levels)."),
-         paste("2d: numeric levels as YAML gives them:", paste(pv1$levels, collapse = ", "), "|", ev1))
+  # codes such as 010 in the mapping file are read as numbers: the message says so and gives the text to write
+  mz <- map; mz$code <- c(A = 10, B = 20, C = 30)[as.character(mz$condition)]
+  ev2 <- err_of(abc2m_prepare(cnt0, mz, notax, sl(name = "vn", fix_formula = "code", group = "code", levels = list("010", "020", "40"))))
+  ev3 <- err_of(abc2m_prepare(cnt0, mz, notax, sl(name = "vn", fix_formula = "code", group = "code", levels = list("10", "40"))))
+  expect(identical(pv1$levels, c("2", "1")) &&
+         identical(ev1, "level(s) '1.0' of visit are not in the mapping file (its values: 1, 2, 3). The column is read as numbers, so write 1 for '1.0' (config key ancombc2 (analysis 'vn'): levels).") &&
+         identical(ev2, "level(s) '010', '020' and '40' of code are not in the mapping file (its values: 10, 20, 30). The column is read as numbers, so write 10 for '010' and 20 for '020' (config key ancombc2 (analysis 'vn'): levels).") &&
+         identical(ev3, "level(s) '40' of code are not in the mapping file (its values: 10, 20, 30) (config key ancombc2 (analysis 'vn'): levels)."),
+         paste("2d: numeric levels as YAML gives them:", paste(pv1$levels, collapse = ", "), "|", ev1, "|", ev2, "|", ev3))
   r <- run_fit(settings(name = "rl", fix_formula = "smoking + condition", group = "condition"), "rl", extra = "--reference_levels='condition=C&smoking=yes&'")
   sm <- if (r$status == 0) readLines(out("rl", "summary.txt")) else r$log
   expect(r$status == 0 && "# group: condition (levels C, A, B; reference C, from reference_levels)" %in% sm &&
@@ -1018,9 +1029,10 @@ if (!isTRUE(v216)) {
   e <- err_of(quiet(abc2m_fit(pt2, st2, 1, quiet = TRUE)))
   expect(startsWith(e, "ANCOM-BC2 (analysis 'tr'): Estimation failed for the following covariates:\nconditionC\n") && !grepl("g1_", e, fixed = TRUE),
          paste("2d: ANCOM-BC2's error in the user's names:", e))
-  r <- run_fit(full, "old", libs = character())     # the test library's ANCOMBC (2.12.1 when this was written)
-  if (utils::packageVersion("ANCOMBC", lib.loc = test_lib) < "2.16.0")
+  if (tryCatch(utils::packageVersion("ANCOMBC", lib.loc = test_lib) < "2.16.0", error = function(e) FALSE)) {
+    r <- run_fit(full, "old", libs = character())     # the test library's ANCOMBC (2.12.1 when this was written)
     expect(r$status != 0 && any(grepl("The ancombc2 module needs ANCOMBC 2.16.0 or later; this environment has", r$log, fixed = TRUE)), failed("2d: version guard", r))
+  } else skip("test_ancombc2.R part 2d (the module stops with an older ANCOMBC)", "a test library with ANCOMBC before 2.16.0", "FALAPHYL_TEST_LIB")
 
   # 2e. the checks: null permutations (free: no rand_formula) and conservative TRUE vs FALSE
   chk <- settings(name = "chk", fix_formula = "age + smoking + condition", group = "condition", global = TRUE, null_permutations = 2, compare_conservative = TRUE)
@@ -1502,7 +1514,8 @@ if (!isTRUE(v216)) {
          "2i: the summary's NOTEs on the group term and on res_trend's passed_ss")
   sm2 <- abc2m_summary(mu$p, mu$s, mu$f, mu$tb)
   expect(any(grepl("NOTE: res_pair: with fixed effects ANCOM-BC2 screens with its two-sided global p (see res_global): 10 taxa pass.", sm2, fixed = TRUE)) &&
-         any(grepl("screen with the upper-tail p instead: 2 taxa pass.", sm2, fixed = TRUE)), paste("2i: summary:", paste(grep("res_pair", sm2, value = TRUE), collapse = " | ")))
+         any(grepl("screen with the upper-tail p instead: 2 taxa pass.", sm2, fixed = TRUE)) &&
+         any(grepl("at n = comparisons x taxa / R, where R is the number of taxa that pass the screen.", sm2, fixed = TRUE)), paste("2i: summary:", paste(grep("res_pair", sm2, value = TRUE), collapse = " | ")))
 }
 
 # ---- 3. The rules ----
@@ -1541,6 +1554,7 @@ if (!nzchar(smk)) {
   r <- dry("ancombc2", base = file.path(wd, "data", "falaphyl.yaml"))
   expect(r$status == 0 && count(r, "ancombc2_fit") == 0, paste("3b: shipped config:", paste(tail(r$out, 8), collapse = " | ")))
   # 3c. refusals at parse time
+  gr <- rawToChar(as.raw(c(0x67, 0x72, 0xc3, 0xb6, 0xc3, 0x9f, 0x65)))       # a name with letters beyond a-z
   for (case in list(
       list("ancombc2: [{name: x, fix_formula: \"y ~ condition\"}]", "Config key ancombc2 (analysis 'x'): fix_formula: give only the right-hand side of the formula, without '~' or a response"),
       list("ancombc2: [{name: x, fix_formula: condition, rank: genus}]", "Config key ancombc2 (analysis 'x'): unknown setting 'rank' (use tax_level)."),
@@ -1556,6 +1570,14 @@ if (!nzchar(smk)) {
       list("ancombc2: [{name: x, fix_formula: condition, s0_perc: 2}]", "Config key ancombc2 (analysis 'x'): s0_perc must be a number of at least 0 and at most 1, not 2."),
       list("ancombc2: [{name: x, fix_formula: condition, pseudo: -1}]", "Config key ancombc2 (analysis 'x'): pseudo must be a number of at least 0, not -1."),
       list("abc2: {s0_perc: 1.5}", "Config key abc2: s0_perc must be a number of at least 0 and at most 1, not 1.5."),
+      list("ancombc2: [{name: x, fix_formula: condition, lib_cut: .inf}]", "Config key ancombc2 (analysis 'x'): lib_cut must be a number of at least 0, not Infinity."),
+      list("abc2: {em_control: {tol: .inf}}", "Config key abc2: em_control: tol must be a number above 0, not Infinity."),
+      list("abc2: {lme_control: {boundary.tol: .nan}}",
+           "Config key abc2: lme_control must be a block of lme4::lmerControl() arguments with single values, e.g. lme_control: {optimizer: Nelder_Mead}, not {\"boundary.tol\": NaN}."),
+      list("ancombc2: [{name: x, fix_formula: condition, group: condition, levels: [A, B, C], trend: true, trend_control: {contrasts: {p: {rows: [[1, 0], [-1, .inf]], node: 1}}}}]",
+           "and node between 1 and the number of rows; it is {\"rows\": [[1, 0], [-1, Infinity]], \"node\": 1}."),
+      list(paste0("ancombc2: [{name: ", gr, ", fix_formula: condition}]"),
+           paste0("Config key ancombc2: analysis name \"", gr, "\" may only contain the letters A-Z and a-z, digits, '_', '.' and '-', and must start with a letter, a digit or '_' (it becomes part of file names).")),
       list("ancombc2: [{name: 2024, fix_formula: condition}]", "Config key ancombc2: YAML read an analysis name as the number 2024 (it reads 12:30 as 750 and 010 as 8, for example); write the name in double quotes, e.g. name: \"run1\"."),
       list("ancombc2: [{name: 12:30, fix_formula: condition}]", "Config key ancombc2: YAML read an analysis name as the number 750 (it reads 12:30 as 750 and 010 as 8, for example); write the name in double quotes, e.g. name: \"run1\"."),
       list("ancombc2: [{name: yes, fix_formula: condition}]", "Config key ancombc2: YAML read an analysis name as true (it reads yes, no, on, off, true and false without quotes as true or false); write the name in double quotes, e.g. name: \"yes\"."),

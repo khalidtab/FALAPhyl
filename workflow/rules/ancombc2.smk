@@ -7,6 +7,7 @@
 #     ruleorder for the codes abc2 and abc2r only, so the other methods' jobs and results stay as they are.
 
 import json as _abc2_json
+import math as _abc2_math
 import re as _abc2_re
 import os as _abc2_os
 import datetime as _abc2_dt
@@ -20,13 +21,13 @@ def _abc2_kind(v):
             "a list" if isinstance(v, list) else "a block" if isinstance(v, dict) else "empty" if v is None else "text")
 
 def _abc2_show(v):
-    # a value of the config in a message: YAML reads 2024-12-15 as a date, which json.dumps writes only with default=str,
-    # and as a key of a block not even then
+    # a value of the config in a message, its letters as they are written there (not \u00f6): YAML reads 2024-12-15 as a
+    # date, which json.dumps writes only with default=str, and as a key of a block not even then
     def plain(x):
         if isinstance(x, dict):
             return {(k if k is None or isinstance(k, (str, int, float, bool)) else str(k)): plain(y) for k, y in x.items()}
         return [plain(y) for y in x] if isinstance(x, list) else x
-    return _abc2_json.dumps(plain(v), default=str)
+    return _abc2_json.dumps(plain(v), default=str, ensure_ascii=False)
 
 def _abc2_fail(where, text):
     raise WorkflowError("%s%s" % (where, text))
@@ -35,8 +36,12 @@ def _abc2_bool(where, key, v):
     if not isinstance(v, bool):
         _abc2_fail(where, "%s must be true or false, not %s." % (key, _abc2_show(v)))
 
+def _abc2_finite(v):
+    # a number that the jobs can read: YAML's .inf and .nan are numbers too, but R's jsonlite cannot read them
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and _abc2_math.isfinite(v)
+
 def _abc2_num(where, key, v, lo=None, hi=None, whole=False, lo_open=False):
-    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and (not whole or float(v).is_integer())
+    ok = _abc2_finite(v) and (not whole or float(v).is_integer())
     ok = ok and (lo is None or (v > lo if lo_open else v >= lo)) and (hi is None or v <= hi)
     if not ok:
         what = ("a whole number" if whole else "a number") + \
@@ -87,7 +92,7 @@ def _abc2_block(where, key, v, defaults):
 def _abc2_lme_control(where, v):
     if v is None:
         return {}
-    if not isinstance(v, dict) or any(isinstance(x, (dict, list)) for x in v.values()) or not all(isinstance(k, str) for k in v):
+    if not isinstance(v, dict) or any(isinstance(x, (dict, list)) or (isinstance(x, float) and not _abc2_finite(x)) for x in v.values()) or not all(isinstance(k, str) for k in v):
         _abc2_fail(where, "lme_control must be a block of lme4::lmerControl() arguments with single values, e.g. lme_control: {optimizer: Nelder_Mead}, not %s." % _abc2_show(v))
     return dict(v)
 
@@ -130,7 +135,7 @@ def _ancombc2_analysis(a, seen):
     if isinstance(name, _abc2_dt.date):
         raise WorkflowError("Config key ancombc2: YAML read an analysis name as the date %s; write it in double quotes, e.g. name: \"%s\"." % (name, name.isoformat()[:10]))
     if not isinstance(name, str) or not _abc2_re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name):
-        raise WorkflowError("Config key ancombc2: analysis name %s may only contain letters, digits, '_', '.' and '-', and must "
+        raise WorkflowError("Config key ancombc2: analysis name %s may only contain the letters A-Z and a-z, digits, '_', '.' and '-', and must "
                             "start with a letter, a digit or '_' (it becomes part of file names)." % _abc2_show(name))
     if name in seen:
         raise WorkflowError("Config key ancombc2: the analysis name '%s' is used twice." % name)
@@ -203,7 +208,7 @@ def _ancombc2_analysis(a, seen):
         rows = c.get("rows") if isinstance(c, dict) else None
         node = c.get("node") if isinstance(c, dict) else None
         if not (isinstance(c, dict) and set(c) == {"rows", "node"} and isinstance(rows, list) and rows and
-                all(isinstance(r, list) and len(r) == len(rows) and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in r) for r in rows) and
+                all(isinstance(r, list) and len(r) == len(rows) and all(_abc2_finite(x) for x in r) for r in rows) and
                 isinstance(node, int) and not isinstance(node, bool) and 1 <= node <= len(rows)):
             _abc2_fail(w, "trend_control: contrast '%s' must be increasing, decreasing, {umbrella: <level>} or {rows: [[...], ...], node: <n>} "
                           "with a square matrix (one row and one column per level after the reference) and node between 1 and the number of rows; it is %s." % (cn, _abc2_show(c)))

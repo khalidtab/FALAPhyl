@@ -523,7 +523,7 @@ netcomi:
 # ANCOM-BC2 (ANCOMBC::ancombc2, ANCOMBC 2.16.0) with every argument of ancombc2(). Run with the target "ancombc2". One fit
 # per sample in mysample and analysis below; [] = off. Settings have ancombc2()'s names and defaults; only name and
 # fix_formula are required.
-#   name: letters, digits, _ . and - only, starting with a letter, a digit or _ (part of the output file names).
+#   name: the letters A-Z and a-z, digits, _ . and - only, starting with a letter, a digit or _ (part of the output file names).
 #   fix_formula: right-hand side of the fixed effects; mapping-file columns, e.g. "age + smoking + condition". Interactions
 #     (a*b), functions (log(age), poly(age, 2), ns(age, 3)) and I() work as in R. Numeric terms enter as they are: in an
 #     interaction the other variables' main effects are effects where the numeric term is 0 (log(age) = 0 is age 1; the

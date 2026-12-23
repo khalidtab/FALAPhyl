@@ -139,8 +139,13 @@ abc2m_prepare <- function(counts, map, tax, s, refs = character()) {
     if (length(s$levels)) {
       lv <- vapply(s$levels, as.character, "")
       absent <- setdiff(lv, as.character(g))
-      if (length(absent)) abc2m_stop(name, "levels", "level(s) ", abc2m_and(paste0("'", absent, "'")), " of ", group,
-                                     " are not in the mapping file (its values: ", abc2m_show(formula_levels(g)), ")")
+      if (length(absent)) {
+        n <- if (is.numeric(g)) suppressWarnings(as.numeric(absent)) else NA       # 010 and 1.0 are the numbers 10 and 1 there
+        same <- !is.na(n) & n %in% g
+        abc2m_stop(name, "levels", "level(s) ", abc2m_and(paste0("'", absent, "'")), " of ", group,
+                   " are not in the mapping file (its values: ", abc2m_show(formula_levels(g)), ")",
+                   if (any(same)) paste0(". The column is read as numbers, so write ", abc2m_and(paste0(n[same], " for '", absent[same], "'"))))
+      }
       if (keyed && !identical(reference_value(g, refs[[group]]), lv[1]))
         note(sprintf("NOTE: levels (config key ancombc2 (analysis '%s')) puts %s first, and this analysis uses it; config key reference_levels names %s for %s.",
                      name, lv[1], refs[[group]], group))
@@ -558,6 +563,7 @@ abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
     warning = function(w) {
       m <- conditionMessage(w)
       if (grepl("was built under R version", m, fixed = TRUE)) { if (!quiet) message(m); invokeRestart("muffleWarning") }   # a package load, not ANCOM-BC2
+      if (grepl("< 3 categories", m, fixed = TRUE)) invokeRestart("muffleWarning")   # any group of two levels; abc2m_prepare() stops when a test needs three
       warns <<- c(warns, tr(m))
       if (!quiet) message("WARNING: ANCOM-BC2: ", tr(m))
       invokeRestart("muffleWarning")
@@ -608,8 +614,8 @@ abc2m_not_estimable <- function(p, s, taxa_safe, coefs, samples) {
 # sensitivity analysis). The global test: the package refers W = b' V^- b to F(k, dof) without dividing by k and doubles
 # the smaller tail (ANCOMBC 2.16.0 ancombc_mult.R .ancombc_global_F); p is the Wald F test, P(F(k, dof) > W / k), and
 # q its p_adj_method adjustment. The pairwise test: the package screens taxa with BH over that same two-sided p and
-# then adjusts each screened taxon's two-sided t p-values with fwer_ctrl_method at n = comparisons x taxa / R, R the
-# taxa screened (utils.R .mdfdr); pair_p and pair_q repeat this with the screen BH(p) <= alpha over the upper-tail p.
+# then adjusts the two-sided t p-values of each taxon that passes with fwer_ctrl_method at n = comparisons x taxa / R, R
+# the number of taxa that pass (utils.R .mdfdr); pair_p and pair_q repeat this with the screen BH(p) <= alpha over the upper-tail p.
 # dof = the taxon's samples with a value in the run's bias_correct_log_table minus the rank of the design on them (lm's
 # residual degrees of freedom), the dof that reproduces the package's own p_val (to a relative 1e-6, so that a tiny p
 # must be matched too); rows where it does not are NA (unmatched). mm: the model matrix on the samples ancombc2() kept. screen_p: the p-values to screen with, in place of
@@ -873,7 +879,7 @@ abc2m_summary <- function(p, s, f, tabs) {
                               sum(tabs$res_global$diff_abn, na.rm = TRUE), nrow(tabs$res_global), sum(tabs$res_global$diff_abn_upper, na.rm = TRUE)))
   if (isTRUE(s$pairwise) || isTRUE(s$dunnet))
     notes <- c(notes, paste0("NOTE: res_pair and res_dunn (ANCOM-BC2's mixed directional FDR): p is the two-sided t p-value of a taxon that passes the screen and 1 for the others; ",
-                             "q adjusts each taxon's p-values with fwer_ctrl_method at n = comparisons x taxa / R, where R is the number of taxa screened. ",
+                             "q adjusts each taxon's p-values with fwer_ctrl_method at n = comparisons x taxa / R, where R is the number of taxa that pass the screen. ",
                              "res_pair's screen is BH over the global test's p at alpha, res_dunn's BH over a simulated Dunnett-type test."))
   if (isTRUE(s$pairwise) && !is.null(up$screened))
     notes <- c(notes, sprintf("NOTE: res_pair: with fixed effects ANCOM-BC2 screens with its two-sided global p (see res_global): %d taxa pass. p_upper_, q_upper_ and diff_upper_ (and passed_ss_upper_, diff_robust_upper_) screen with the upper-tail p instead: %d taxa pass.",
