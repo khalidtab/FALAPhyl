@@ -1558,6 +1558,8 @@ if (!nzchar(smk)) {
   for (case in list(
       list("ancombc2: [{name: x, fix_formula: \"y ~ condition\"}]", "Config key ancombc2 (analysis 'x'): fix_formula: give only the right-hand side of the formula, without '~' or a response"),
       list("ancombc2: [{name: x, fix_formula: condition, rank: genus}]", "Config key ancombc2 (analysis 'x'): unknown setting 'rank' (use tax_level)."),
+      list("ancombc2: [{name: x, fix_formula: condition, em_control: {tolerance: 0.1}}]", "Config key ancombc2 (analysis 'x'): em_control: unknown setting 'tolerance'. Its settings are: tol, max_iter."),
+      list("abc2: {covariate: age}", "Config key abc2: unknown setting 'covariate'. The settings are: covariates, p_adj_method, alpha, "),
       list("ancombc2: [{name: x, fix_formula: condition, group: condition, reference: B}]",
            "Config key ancombc2 (analysis 'x'): unknown setting 'reference' (list the group's levels under levels, reference first, or set reference_levels: {<group>: <value>})."),
       list("ancombc2: [{name: x, fix_formula: condition, global: true}]", "Config key ancombc2 (analysis 'x'): global needs group"),
