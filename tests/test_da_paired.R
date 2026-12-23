@@ -311,7 +311,7 @@ expect(any(grepl("cores = 1, effectSize = effectSize, R = R)", readLines(file.pa
 
 # ---- 3. The scripts ----
 design_run <- function(v, tests = "ttt,lli,msf,wil,CPLM,foo", subject = "subject_ID") {
-  out <- file.path(tmp, paste0(v, "_design.txt"))
+  out <- file.path(tmp, paste0(v, "_design.txt")); unlink(out)
   r <- run_script(file.path(scripts, "DApair_design.R"), c("-d", shQuote(file.path(tmp, v)), "-c", "condition",
                   "-u", shQuote(subject), paste0("--tests=", tests), "-o", shQuote(out)))
   r$record <- if (file.exists(out)) readLines(out) else character()
@@ -410,6 +410,12 @@ r <- design_run("complete", subject = "")
 expect(r$status != 0 && any(grepl(err_of(rd("complete", "")), r$stderr, fixed = TRUE)), paste("3e: empty -u:", fail_text(r)))
 r <- design_run("complete", subject = "patient")
 expect(r$status != 0 && any(grepl("Column 'patient' (config key subjectID) is not in the mapping file", r$stderr, fixed = TRUE)), paste("3e: -u patient:", fail_text(r)))
+# 3e2. no method code (an empty paired_DA_tests)
+for (none in c("", "' , '")) {
+  r <- design_run("complete", none)
+  expect(r$status != 0 && any(grepl("^Error: Config key paired_DA_tests lists no method for paired_diff", r$stderr)) && !length(r$record),
+         paste("3e2: no method code must stop the design check:", fail_text(r)))
+}
 # 3f. non-ASCII subjects in a folder with an en dash, in the C locale (radix sort() stops there on such text)
 if (nzchar(utf8_locale)) {
   old <- Sys.getlocale("LC_CTYPE"); Sys.setlocale("LC_CTYPE", utf8_locale)
@@ -491,8 +497,8 @@ tsv_smk <- readLines(file.path(root, "workflow", "rules", "make_tsv.smk"))
 expect("rule testDApair:" %in% pair_smk && !any(grepl("rule testDApair with", pair_smk, fixed = TRUE)), "4a: rule testDApair is named testDApair")
 expect(any(grepl("--runs {params.runs}", pair_smk, fixed = TRUE)) && any(grepl("runs=PAIRED_DA_RUNS", pair_smk, fixed = TRUE)) &&
        any(grepl("DApair_design.R", tsv_smk, fixed = TRUE)), "4a: the rules pass --runs and run the design check")
-# testDApair reads makeBiomForEffectSizePaired's copy of each comparison, not makeBiomForDAtest's: Snakemake deletes
-# those as temporary once a run has used them, so a later paired run could not find them
+# testDApair reads makeBiomForEffectSizePaired's copy of each comparison, which leaves out what paired_diff does not
+# analyse, not makeBiomForDAtest's
 tda <- pair_smk[seq(match("rule testDApair:", pair_smk), grep("^def ids_testDApair", pair_smk))]
 expect(sum(grepl("\"data/tmp/diffPaired/EffectSize–{sample}–", tda, fixed = TRUE)) == 2 && !any(grepl("tmp/diff/DAtest", tda, fixed = TRUE)) &&
        !any(grepl("makeBiomForDAtest.get", pair_smk, fixed = TRUE)), "4a: testDApair reads the paired checkpoint's files")

@@ -522,8 +522,7 @@ ruleorder: EffSizePowerTestPaired_abc2 > EffSizePowerTestPaired
 
 def ids_testDA_abc2(wildcards):
     # The comparisons of abc2 and abc2r in diff. testDA_abc2 reads makeBiomForEffectSize's copy of them (make_tsv.smk),
-    # not makeBiomForDAtest's, as testDApair reads makeBiomForEffectSizePaired's: Snakemake deletes makeBiomForDAtest's
-    # files as temporary once testDA has read them, so a later change of the abc2 block would not make the tables again.
+    # as testDApair reads makeBiomForEffectSizePaired's, not makeBiomForDAtest's: that copy follows abc2's covariates.
     d = checkpoints.makeBiomForEffectSize.get(sample=wildcards.sample, group=wildcards.group, minabund=wildcards.minabund, minread=wildcards.minread, minsample=wildcards.minsample).output[0]
     return expand("data/diff/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/diff–{pairwiseCats}–{theTest}.tsv", sample=wildcards.sample, group=wildcards.group, theTest=wildcards.theTest, minabund=wildcards.minabund, minread=wildcards.minread, minsample=wildcards.minsample, pairwiseCats=glob_wildcards(_abc2_os.path.join(d, "{pairwiseCats}.tsv")).pairwiseCats)
 

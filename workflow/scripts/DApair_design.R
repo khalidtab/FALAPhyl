@@ -5,8 +5,8 @@
 #   - writes the paired design of each comparison, and the jobs that will stop (with why), to --output, and prints it;
 #   - removes from --dir the comparisons it does not analyse ("Not analysed"): those with fewer than 2 subjects with
 #     samples in both groups, and those with samples that have no group value (pairwise_biom.R makes "A!" of them);
-#   - stops when the subject column is unusable (not given, not in the mapping file, or with no value for any sample),
-#     or no comparison of the group is left.
+#   - stops when --tests has no code, when the subject column is unusable (not given, not in the mapping file, or with no
+#     value for any sample), or no comparison of the group is left.
 # It does not stop for a method that cannot run on a comparison: that job stops on its own, and the others run.
 
 suppressWarnings(suppressMessages(library("optparse")))
@@ -25,6 +25,7 @@ option_list = list(
 opt = parse_args(OptionParser(option_list = option_list))
 codes = strsplit(trimws(opt$tests), "[[:space:],]+")[[1]]
 codes = codes[nzchar(codes)]
+if (!length(codes)) stop("Config key paired_DA_tests lists no method for paired_diff. List at least one code, for example wil (data/falaphyl.yaml has them all).", call. = FALSE)
 
 maps = .sort_bytes(list.files(opt$dir, pattern = "\\.txt$", full.names = TRUE))
 if (!length(maps)) stop("pairwise_biom.R wrote no comparisons to ", opt$dir, call. = FALSE)
