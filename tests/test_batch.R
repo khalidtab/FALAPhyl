@@ -329,6 +329,22 @@ if (!nzchar(smk) || !nzchar(biom)) {
   expect(length(clog) == 1 && any(grepl("MMUPHin cannot correct: condition and batch_full", readLines(clog, warn = FALSE), fixed = TRUE)),
          "the correction log must say why it stopped")
   expect(!any(file.exists(file.path(wd, "data", c("test_batchcorrected.biom", "test_batchcorrected.txt")))), "no corrected table on error")
+
+  # 15. The settings (dry runs): a list of one item names the batch column, and "false" in quotes switches the correction
+  #     off. A longer list, a setting that does not exist, another word for the switch, or a value where the block belongs
+  #     stops the run with the key.
+  wd <- setup_wd("smk_settings")
+  r <- run_smk(wd, "batch", c("batch:", "     column: [batch]", "     correct: \"false\""), "-n")
+  expect(r$status == 0 && any(grepl("Checking the batch column batch against condition", r$out, fixed = TRUE)) && !scheduled(r, "batch_correct_"),
+         paste("column: [batch] and correct: \"false\":", paste(tail(r$out, 10), collapse = "\n")))
+  for (case in list(
+      list(c("batch:", "     column: [batch, smoking]"), "Config key batch: column takes one value, got a list of 2 (batch, smoking)."),
+      list(c("batch:", "     colum: batch"), "Config key batch: unknown setting 'colum' (did you mean 'column'?)"),
+      list(c("batch:", "     correct: maybe"), "Config key batch: correct must be true or false, got 'maybe'."),
+      list("batch: run", "Config key batch must be a block of settings (column, correct), got 'run'."))) {
+    r <- run_smk(wd, "batch", case[[1]], "-n")
+    expect(r$status != 0 && any(grepl(case[[2]], r$out, fixed = TRUE)), paste("must stop with:", case[[2]], "- got:", paste(tail(r$out, 5), collapse = "\n")))
+  }
 }
 
 unlink(tmp, recursive = TRUE)

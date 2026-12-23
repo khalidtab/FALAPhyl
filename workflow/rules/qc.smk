@@ -9,16 +9,12 @@
 import collections.abc
 import shlex
 
-for _block in ("qc", "decontam"):
-    if not isinstance(config.get(_block) or {}, dict):
-        raise WorkflowError("Config key %s must be a block of keys (see data/falaphyl.yaml)." % _block)
 QC = {"rarefaction_steps": 50}
-QC.update(config.get("qc") or {})
+QC.update(config_block(config.get("qc"), "Config key qc", QC))
 DECONTAM = {"enabled": False, "method": "prevalence", "neg_column": "neg_control", "neg_value": "yes",
             "conc_column": "dna_conc", "threshold": 0.1}
-DECONTAM.update(config.get("decontam") or {})
-if not isinstance(DECONTAM["enabled"], bool):
-    raise WorkflowError("Config key decontam: enabled must be true or false (unquoted).")
+DECONTAM.update(config_block(config.get("decontam"), "Config key decontam", DECONTAM))
+DECONTAM["enabled"] = config_flag(DECONTAM["enabled"], "Config key decontam: enabled")
 if isinstance(QC["rarefaction_steps"], bool) or not isinstance(QC["rarefaction_steps"], int) or QC["rarefaction_steps"] < 2:
     raise WorkflowError("Config key qc: rarefaction_steps must be a whole number of at least 2.")
 if DECONTAM["enabled"]:

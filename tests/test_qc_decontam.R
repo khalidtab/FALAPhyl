@@ -309,4 +309,21 @@ expect(r$status == 0, paste("qc with DA_minread: 5 and group: condition failed:"
 fe <- read_out(file.path(d, "data", "qc", "test", "DA_filter_effect.tsv"))
 expect(nrow(fe) == 1 && fe$minabund == 0.001 && fe$minread == 5 && fe$minsample == 2, "qc must read DA_minread: 5 as the list [5]")
 
+# 15. The settings (dry runs): one that does not exist stops the run and is named, "false" in quotes switches decontam off,
+#     and a value where the block belongs stops with the key
+add_in <- function(l, block, line) append(l, paste0("     ", line), grep(paste0("^", block, ":"), l))
+d <- pipe_dir(c("test.txt" = map, "test.biom" = "", "tsv/test.tsv" = tsv))
+for (case in list(
+    list(add_in(cfg_lines, "qc", "rarefaction_step: 20"), "Config key qc: unknown setting 'rarefaction_step' (did you mean 'rarefaction_steps'?)"),
+    list(add_in(cfg_lines, "decontam", "treshold: 0.5"), "Config key decontam: unknown setting 'treshold' (did you mean 'threshold'?)"),
+    list(set_in(cfg_lines, "decontam", "enabled", "maybe"), "Config key decontam: enabled must be true or false, got 'maybe'."),
+    list(c(drop_block(cfg_lines), "decontam: on"), "Config key decontam must be a block of settings (enabled, method, "))) {
+  r <- run_smk(d, case[[1]], c("-n", "decontam"))
+  expect(r$status != 0 && any(grepl(case[[2]], r$out, fixed = TRUE)), paste("must stop with:", case[[2]], "- got:", smk_err(r, d, "")))
+}
+for (on in c("true", "false")) {
+  r <- run_smk(d, set_in(cfg_lines, "decontam", "enabled", paste0("\"", on, "\"")), c("-n", "decontam"))
+  expect(r$status == 0 && "decontam_" %in% names(job_counts(r$out)) == (on == "true"), paste0("enabled: \"", on, "\" in quotes: ", smk_err(r, d, "")))
+}
+
 unlink(tmp, recursive = TRUE)

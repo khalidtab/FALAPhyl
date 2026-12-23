@@ -5,15 +5,12 @@
 # with mysample: {sample}_batchcorrected), the corrected .biom and .txt are plain inputs that no rule re-runs or deletes,
 # whatever changes in group, batch or the mapping file.
 
-def _batch_flag(value):  # YAML booleans; `--config batch=...` passes nested values as strings
-    flag = {"true": True, "yes": True, "on": True, "false": False, "no": False, "off": False, "": False, "none": False}.get(str(value).strip().lower())
-    if flag is None:
-        raise WorkflowError("Config key batch: correct must be true or false, got '%s'." % value)
-    return flag
-
-BATCH_CFG = config.get("batch") or {}
-BATCH_COLUMN = str(BATCH_CFG.get("column") or "").strip()
-BATCH_CORRECT = _batch_flag(BATCH_CFG.get("correct", False))
+BATCH = config_block(config.get("batch"), "Config key batch", ("column", "correct"))
+_batch_column = config_list(BATCH.get("column"))   # one column, also when it is given as a list
+if len(_batch_column) > 1:
+    raise WorkflowError("Config key batch: column takes one value, got a list of %d (%s)." % (len(_batch_column), ", ".join(map(str, _batch_column))))
+BATCH_COLUMN = str((_batch_column or [""])[0] or "").strip()
+BATCH_CORRECT = config_flag(BATCH.get("correct"), "Config key batch: correct")
 if BATCH_CORRECT and not BATCH_COLUMN:
     raise WorkflowError("Config key batch: correct is true but batch: column is empty; name the batch column of the mapping file.")
 
