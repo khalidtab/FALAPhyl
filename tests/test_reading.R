@@ -144,11 +144,12 @@ both("alpha_div_subjectlevel_nonparam.R", function(k) c("-i", path(k, "_Observed
 expect(any(grepl(">n = 8 ", lines_of(path("num_pairs/A_B.svg")), fixed = TRUE)), "6: the 8 subjects of A and B are compared")
 
 # ---- 7. the older scripts that read distances and feature tables --------------------------------------------------------
-ids <- list(num = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24), signs = paste0("S", c("'", "#"), 1:24))
+ids <- list(num = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24), signs = paste0("S", c("'", "#"), 1:24),
+            x = paste0("X", 1:24))                              # X1 is also a name that R packages give to a column without a name
 write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)            # text.txt has a #q2:types row too
-for (k in c("zeros", "count", "signs")) {
+for (k in c("zeros", "count", "signs", "x")) {
   rename(k, ids[[k]])
-  for (f in c(".tsv", "_bray.tsv")) writeLines(swap(lines_of(path("plain", f)), ids[[k]]), path(k, f))
+  for (f in c(".tsv", "_bray.tsv", "_PhILR.tsv")) writeLines(swap(lines_of(path("plain", f)), ids[[k]]), path(k, f))
 }
 # The results of the plain names and of the names in `ks`; `made`: a file or a folder. The order of the lines (in a plot, of
 # the points) follows the IDs, so the lines are sorted before they are compared.
@@ -172,8 +173,8 @@ older("adonis_anosim_betadisper.R", function(k) c("-i", path(k, "_bray.tsv"), "-
 older("Dunn.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-c", "condition", "-o", path(k, "_dunn.txt")), "dunn.txt", ks = c("num", "text"))
 older("friedman.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-c", "condition", "-s", "subject_ID", "-o", path(k, "_friedman.txt")), "friedman.txt", ks = c("num", "text"))
 parts <- function(k) c("-i", path(k, "_bray.tsv"), "-r", path(k, "_bray.tsv"), "-n", path(k, "_PhILR.tsv"), "-d", "bray", "-m", path(k, ".txt"), "-c", "condition")
-older("betapart_pairwise_write.R", function(k) c(parts(k), "-o", path(k, "_pairwise")), "pairwise")
-older("betapart_subjectlevel.R", function(k) c(parts(k), "-p", "subject_ID", "-o", path(k, "_subjects")), "subjects",
+older("betapart_pairwise_write.R", function(k) c(parts(k), "-o", path(k, "_pairwise")), "pairwise", ks = c("num", "x"))
+older("betapart_subjectlevel.R", function(k) c(parts(k), "-p", "subject_ID", "-o", path(k, "_subjects")), "subjects", ks = c("num", "x"),
       lines = function(f) sub("^[^\t]*\t", "", drawn("<circle|n =|P-value")(f)))        # the IDs decide which group of a pair comes first
 older("separate_bioms.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_groups")), "groups", ks = c("num", "count"))
 f <- path("num_groups/condition+A.tsv"); writeLines(sub("^1[.]8\t", "1.20\t", lines_of(f)), f)         # 1.2 and 1.20 in one group

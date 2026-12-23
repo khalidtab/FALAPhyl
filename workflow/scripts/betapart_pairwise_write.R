@@ -31,9 +31,8 @@ dist_type = opt$distance
 
 # Load distance (the first column holds the sample IDs, which are text: as numbers, 1.1 and 1.10 are the same)
 dist = opt$input 
-dist = suppressWarnings(suppressMessages(read_tsv(dist,progress = FALSE,col_types = cols(X1 = "c",`...1` = "c")))) %>% as.matrix(.)
+dist = suppressWarnings(suppressMessages(read_tsv(dist,progress = FALSE,col_types = cols(`...1` = "c")))) %>% as.matrix(.)
 rownames(dist) = dist[,1]
-dist = dist[, colnames(dist) != "X1"]
 
 dist[upper.tri(dist)] = NA
 dist = reshape2::melt(dist, na.rm = TRUE, as.is = TRUE)
@@ -41,9 +40,8 @@ colnames(dist) = c("v1","v2",dist_type)
 
 # Load Replacement
 repl = opt$repl 
-repl = suppressWarnings(suppressMessages(read_tsv(repl,progress = FALSE,col_types = cols(X1 = "c",`...1` = "c")))) %>% as.matrix(.)
+repl = suppressWarnings(suppressMessages(read_tsv(repl,progress = FALSE,col_types = cols(`...1` = "c")))) %>% as.matrix(.)
 rownames(repl) = repl[,1]
-repl = repl[, colnames(repl) != "X1"]
 
 repl[upper.tri(repl)] = NA
 repl = reshape2::melt(repl, na.rm = TRUE, as.is = TRUE)
@@ -51,9 +49,8 @@ colnames(repl) = c("v1","v2","repl")
 
 # Load No Replacement
 noRepl = opt$norepl 
-noRepl = suppressWarnings(suppressMessages(read_tsv(noRepl,progress = FALSE,col_types = cols(X1 = "c",`...1` = "c")))) %>% as.matrix(.)
+noRepl = suppressWarnings(suppressMessages(read_tsv(noRepl,progress = FALSE,col_types = cols(`...1` = "c")))) %>% as.matrix(.)
 rownames(noRepl) = noRepl[,1]
-noRepl = noRepl[, colnames(noRepl) != "X1"]
 
 noRepl[upper.tri(noRepl)] = NA
 noRepl = reshape2::melt(noRepl, na.rm = TRUE, as.is = TRUE)
