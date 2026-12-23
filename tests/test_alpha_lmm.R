@@ -134,6 +134,21 @@ expect(near(aov[aov$Term == "condition", "Pr(>F)"], jt[jt[["model term"]] == "co
 expect("# n = 60" %in% r$out, "no NA in condition/smoking: n = 60")
 expect(any(grepl("^# NOTE: Results may be misleading due to involvement in interactions", r$out)), "emmeans interaction note lost")
 
+# 6b. each note stands once in the header: emmeans' notes say whose contrasts they are about, and lme4's warning on the scales
+#     (from the formula, and again from the fit) is not repeated. The warnings of summary() are in the header too
+notes_of <- function(r) grep("^# (NOTE|WARNING): ", r$out, value = TRUE)
+r <- run_lmm(shannon, formula = "condition * smoking - 1")
+expect(r$status == 0 && !anyDuplicated(notes_of(r)) &&
+       all(paste0("# NOTE: Results may be misleading due to involvement in interactions (pairwise contrasts of ", c("condition", "smoking"), ")") %in% r$out),
+       paste("6b: the interaction notes must name their factor:", paste(notes_of(r), collapse = " | ")))
+md <- read.delim(map, check.names = FALSE); md$depth <- 20000 + 1500 * ((seq_len(nrow(md)) * 7) %% 60)
+r <- run_lmm(shannon, formula = "condition + depth", mapping = write_tab(md, file.path(tmp, "depth.txt")))
+expect(r$status == 0 && sum(grepl("very different scales", r$out)) == 1, paste("6b: lme4's warning on the scales must stand once:", paste(notes_of(r), collapse = " | ")))
+exact <- write_tab(data.frame(Samples = md[[1]], Shannon = ifelse(is.na(md$age), 1, md$age / 10)), file.path(tmp, "calc_exact.txt"))
+r <- run_lmm(exact, formula = "age", random = "")
+expect(r$status == 0 && "# WARNING: essentially perfect fit: summary may be unreliable" %in% r$out && !any(grepl("^Warning message", r$stderr)),
+       paste("6b: the warning of summary() belongs in the header:", paste(notes_of(r), collapse = " | "), "- log:", paste(r$stderr, collapse = " | ")))
+
 # 7. sample IDs that are not R names: alpha_generate.R writes them as the table has them. The alpha files of an earlier
 # version hold them as make.names() rewrites them ("P-01" -> "P.01"); those are still matched
 ids <- sprintf("P-%02d", 1:60)
@@ -431,18 +446,21 @@ expect(r$status == 0 && "# model: lm(Shannon ~ condition + offset(log(age))) (no
 # (fix round 3) the NOTE says what the factor's coefficients and its test are with other terms in the model, as checked
 # against direct fits: the fitted values of its levels where the other terms' columns are 0; lm's Type III test (the refit
 # with sum-to-zero contrasts) averages them over the levels of every other factor, while lmerTest's takes every other
-# factor at its first level, with the differences between the levels averaged over the levels of a factor of order 1 it
-# interacts with (not of one that is only part of the interaction, as smoking in condition + condition:smoking). When an
+# factor at its first level. For a factor of order 1 that it interacts with (not one that is only part of the interaction,
+# as smoking in condition + condition:smoking), it asks two things: whether the mean of the values at that first level is 0,
+# and whether the differences between the levels, averaged over the levels of the other factor, are 0. When an
 # interaction of factors holds the intercept, the fit is the same too, and the NOTE says so
 nh <- "# NOTE: '- 1' removes the intercept, as in R: condition is then coded with one column per level, so its coefficients are "
 nt <- ", not differences from a reference level, and its test asks whether these values"
+nd <- ", not differences from a reference level, and its test asks whether the mean of these values"
 age_mean <- sprintf("%.6g", mean(mt$age, na.rm = TRUE))
 for (cs in list(list("condition - 1", "", "the means of its levels, not differences from a reference level, and its test asks whether those means are all 0, not whether they differ."),
                 list("condition + offset(log(age)) - 1", "", "the means (of Shannon minus log(age)) of its levels, not differences from a reference level, and its test asks whether those means are all 0, not whether they differ."),
                 list("condition + smoking - 1", "", paste0("the fitted values of its levels with smoking = no", nt, ", with smoking averaged over its levels, are all 0, not whether they differ.")),
                 list("condition + smoking - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no", nt, " are all 0, not whether they differ.")),
                 list("condition * smoking - 1", "", paste0("the fitted values of its levels with smoking = no", nt, ", with smoking averaged over its levels, are all 0, not whether they differ.")),
-                list("condition * smoking - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no", nt, ", with the differences between them averaged over the levels of smoking, are all 0, not whether they differ.")),
+                list("condition * smoking - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no", nd, " is 0 and the differences between them, averaged over the levels of smoking, are 0, not only whether they differ.")),
+                list("condition * smoking + ordered(batch) - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no and ordered(batch) averaged over its levels", nd, ", with ordered(batch) at its first level (run1), is 0 and the differences between them, averaged over the levels of smoking, are 0, not only whether they differ.")),
                 list("condition + age - 1", "", paste0("the fitted values of its levels with age at its mean (", age_mean, ")", nt, " are all 0, not whether they differ.")),
                 list("condition + log(age) - 1", "subject_ID", paste0("the fitted values of its levels with log(age) = 0", nt, " are all 0, not whether they differ.")),
                 list("condition + ordered(batch) - 1", "subject_ID", paste0("the fitted values of its levels with ordered(batch) averaged over its levels", nt, ", with ordered(batch) at its first level (run1), are all 0, not whether they differ.")),

@@ -106,18 +106,19 @@ d$.alpha = unname(if (logged) log1p(y[rownames(d)]) else y[rownames(d)])
 env = formula_env()
 
 # Warnings and messages of the fits (convergence, singular fit, emmeans notes) go to the output header, and to the log
-# at once, so that they are not lost if a later step fails. One is left out because it is not true: "variable '`arm-group`'
+# at once, so that they are not lost if a later step fails. Each is written once; `about` says which part of the output a
+# note belongs to. One is left out because it is not true: "variable '`arm-group`'
 # is not a factor", for a column whose name needs backticks. For an lmer fit, emmeans has base R look for the column under
 # its name with the backticks, which no column has; the contrasts are right (for lm, emmeans hides the message itself)
 notes = character()
-add_note = function(txt) { notes <<- c(notes, txt); cat(txt, "\n", sep = "", file = stderr()) }
+add_note = function(txt) if (!txt %in% notes) { notes <<- c(notes, txt); cat(txt, "\n", sep = "", file = stderr()) }
 one_line = function(x) gsub("\\s*\n\\s*", " ", trimws(x))
-keep_notes = function(expr) withCallingHandlers(expr,
+keep_notes = function(expr, about = "") withCallingHandlers(expr,
   warning = function(w) {
-    if (!grepl("^variable '`.*`' is not a factor$", conditionMessage(w))) add_note(paste("WARNING:", one_line(conditionMessage(w))))
+    if (!grepl("^variable '`.*`' is not a factor$", conditionMessage(w))) add_note(paste0("WARNING: ", one_line(conditionMessage(w)), about))
     invokeRestart("muffleWarning")
   },
-  message = function(m) { add_note(sub("^(NOTE: )?", "NOTE: ", one_line(conditionMessage(m)))); invokeRestart("muffleMessage") })
+  message = function(m) { add_note(paste0(sub("^(NOTE: )?", "NOTE: ", one_line(conditionMessage(m))), about)); invokeRestart("muffleMessage") })
 
 # Variables that emmeans and lmer cannot take as written become columns of d (.v1., .v2., ...), and back() restores
 # their text in every output: text constants (relevel(smoking, ref = "yes")), a '|' (lme4 would read I(a | b) as a random
@@ -308,7 +309,7 @@ if (length(bars)) {
   titles = c(aov = "Type III ANOVA (F tests, each term dropped from the full model with sum-to-zero contrasts)", df = "residual df", emm = "")
 }
 
-cf = as.data.frame(coef(summary(fit)), check.names = FALSE)
+cf = as.data.frame(coef(keep_notes(summary(fit))), check.names = FALSE)
 if (is.null(cf$df)) cf$df = df.residual(fit)
 coefs = data.frame(Term = rownames(cf), cf[, c("Estimate", "Std. Error", "df", "t value", "Pr(>|t|)")], check.names = FALSE)
 coefs = coefs[!back(unname(term_of[coefs$Term])) %in% covs, , drop = FALSE]   # Condition(): not tested
@@ -332,10 +333,10 @@ ref_pairs = function(p, q) {   # p: pairs(), first - second; q: the same pairs r
   for (j in which(cp[1, ] != 0)) a[j, ] = b[which(colSums(abs(cq + cp[, j])) == 0)[1], ]
   a
 }
-pairwise = lapply(setNames(factors, back(factors)), function(f) tryCatch({   # one factor's failure (e.g. a nested design emmeans cannot grid) does not stop the others
-  em = keep_notes(emmeans(fit, specs = f, lmer.df = "satterthwaite")); p = keep_notes(pairs(em, adjust = "tukey"))
+pairwise = lapply(setNames(factors, back(factors)), function(f) tryCatch(keep_notes({   # one factor's failure (e.g. a nested design emmeans cannot grid) does not stop the others
+  em = emmeans(fit, specs = f, lmer.df = "satterthwaite"); p = pairs(em, adjust = "tukey")
   if (ref_first(f)) ref_pairs(p, suppressWarnings(suppressMessages(pairs(em, adjust = "tukey", reverse = TRUE)))) else as.data.frame(p)
-}, error = function(e) { add_note(sprintf("NOTE: no pairwise contrasts of %s: emmeans could not compute them: %s", back(f), one_line(conditionMessage(e)))); NULL }))
+}, about = sprintf(" (pairwise contrasts of %s)", back(f))), error = function(e) { add_note(sprintf("NOTE: no pairwise contrasts of %s: emmeans could not compute them: %s", back(f), one_line(conditionMessage(e)))); NULL }))
 pairwise = Filter(Negate(is.null), pairwise)
 
 res = residuals(fit)
@@ -392,8 +393,9 @@ noint = if (!v$intercept) {   # R's meaning of '- 1' (vegan's models always keep
     # condition:smoking) where its columns in them are 0. Its Type III test asks whether such values are all 0, with the
     # other factors where that test takes them: lm's (each term dropped from the refit with sum-to-zero contrasts)
     # averages every other factor over its levels; lmerTest's, built with treatment contrasts, takes every other factor at
-    # its first level and averages the differences between f1's levels over the levels of each factor of order 1 that f1
-    # interacts with. These were checked against direct fits of lm and lmer (the report of fix round 3).
+    # its first level. When f1 interacts with factors of order 1, it asks two things at once: whether the mean of f1's values
+    # there is 0, and whether the differences between f1's levels, averaged over the levels of those factors, are 0. These
+    # were checked against direct fits of lm and lmer.
     lead = sprintf("# NOTE: %s removes the intercept, as in R: %s is then coded with one column per level, so its coefficients are", rm_txt, f1)
     sh = shared(f1, "level", "its levels")
     f_others = setdiff(which(v$terms$order == 1), i1)
@@ -420,14 +422,16 @@ noint = if (!v$intercept) {   # R's meaning of '- 1' (vegan's models always keep
                         stringsAsFactors = FALSE)   # the other factors: where their columns are 0 (NA: averaged), first level, whether f1 interacts with them
       test_at = if (length(bars)) {
         moved = is.na(ofac$zero) | ofac$zero != ofac$first
-        c(sprintf("%s at its first level (%s)", ofac$name, ofac$first)[moved],
-          if (any(ofac$inter)) sprintf("the differences between them averaged over the levels of %s", and_list(ofac$name[ofac$inter])))
+        sprintf("%s at its first level (%s)", ofac$name, ofac$first)[moved]
       } else {
         moved = ofac$name[!is.na(ofac$zero)]
         if (length(moved)) sprintf("%s averaged over %s levels", and_list(moved), if (length(moved) > 1) "their" else "its")
       }
-      sprintf("%s the fitted values%s of its levels with %s, not differences from a reference level, and its test asks whether these values%s are all 0, not whether they differ.",
-              lead, of_off, and_list(c(vapply(f_others, at_zero, ""), vapply(loose, loose_at, ""))), if (length(test_at)) paste0(", with ", and_list(test_at), ",") else "")
+      with_at = if (length(test_at)) paste0(", with ", and_list(test_at), ",") else ""
+      asks = if (length(bars) && any(ofac$inter)) sprintf("the mean of these values%s is 0 and the differences between them, averaged over the levels of %s, are 0, not only whether they differ", with_at, and_list(ofac$name[ofac$inter]))
+             else sprintf("these values%s are all 0, not whether they differ", with_at)
+      sprintf("%s the fitted values%s of its levels with %s, not differences from a reference level, and its test asks whether %s.",
+              lead, of_off, and_list(c(vapply(f_others, at_zero, ""), vapply(loose, loose_at, ""))), asks)
     }
   } else if (v$intercept_span) {   # a term of order 2 or more holds the intercept (condition:smoking - 1): the fit is the same
     h = Filter(function(t) spans(term_cols(t)), hi)[1]
