@@ -26,7 +26,7 @@ myTSV = read_tsv(tsv, skip = 1) %>% as.data.frame(.)
 row.names(myTSV) = myTSV[,1]
 myTSV[,1] = NULL
 
-mapping_file = read_tsv(mapping_file)
+mapping_file = read_tsv(mapping_file, col_types = cols(.default = "c")) # As text: read as numbers, the sample IDs 1.1 and 1.10 would be the same
 sampleIDs = mapping_file[,1] %>% unlist(.) %>% as.character(.)
 
 myTSV = myTSV %>% .[,which(colnames(.) %in% sampleIDs)] %>% filter(rowSums(.) != 0)  # Keep samples that are in the mapping file, then keep features which the sum of the rows is not zero

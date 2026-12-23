@@ -3,11 +3,24 @@
 # Variables used by a model formula (right-hand side only), e.g. "condition + age" -> c("condition", "age")
 model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 
-# Read the mapping file; first column is the sample ID. Character columns become factors.
-read_mapping <- function(file) {
-  map <- read.delim(file, check.names = FALSE, stringsAsFactors = FALSE, na.strings = c("NA", ""))
-  colnames(map)[1] <- "SampleID"
+# Read the mapping file. The first column holds the sample IDs, which stay text as the file has them (001, 1.10, 1e5);
+# it gets the name `id` (NULL: the file's own). Rows below the header whose first cell begins with # (comments, QIIME 2's
+# #q2:types row) and other columns without a name (left behind by a spreadsheet) are not read. Every other column gets its
+# type from its values, as read.delim() gives it.
+read_mapping <- function(file, id = "SampleID") {
+  map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
+  if (!is.null(id)) colnames(map)[1] <- id
+  map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, nzchar(trimws(colnames(map)))[-1]), drop = FALSE]
+  rownames(map) <- NULL
+  for (v in seq_along(map)[-1]) map[[v]] <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
   map
+}
+
+# Read a distance matrix or PhILR coordinates (sample IDs in the first column, which stay text) as a numeric matrix
+read_matrix <- function(file) {
+  n <- length(strsplit(readLines(file, n = 1), "\t", fixed = TRUE)[[1]])
+  as.matrix(read.table(file, sep = "\t", header = TRUE, row.names = 1, quote = "", comment.char = "", check.names = FALSE,
+                       colClasses = c("character", rep(NA, n - 1))))
 }
 
 # Validate the model against the mapping file, keep complete cases among `ids`.
@@ -982,6 +995,21 @@ reference_left_out <- function(all, ref, keep, map) {
   cols <- colnames(map)[vapply(map, function(m) any(is.na(m[sel])), logical(1))]
   sprintf("; its %d sample%s left out for missing values in %s", sum(sel), if (sum(sel) == 1) " was" else "s were", paste(cols, collapse = ", "))
 }
+# The columns a model (pf: parse_formula()) uses other than only as a grouping (of a random effect, or MaAsLin 3's strata())
+own_columns <- function(pf) unique(c(if (nzchar(pf$fixed)) all.vars(str2lang(pf$fixed)), unlist(lapply(pf$bars, `[[`, "lhs_vars")),
+                                     unlist(lapply(Filter(function(x) x$name != "strata", pf$specials), `[[`, "vars")),
+                                     unlist(lapply(c(pf$conditions, pf$offsets), function(t) all.vars(str2lang(t))))))
+# A WARNING line for each column of `vars` that is text in `map` although more than half of its values are numbers: one
+# value that is not (unknown, <5, 45,5 with a decimal comma) makes R read the whole column as text, and a model then
+# compares its values as groups. It names up to 3 of these values; none are in `map` when another sample's row holds them.
+stray_text <- function(map, vars) unlist(lapply(vars, function(v) {
+  x <- map[[v]]; if (!is.character(x)) return(NULL)
+  x <- x[!is.na(x)]; is_number <- function(x) !is.na(suppressWarnings(as.numeric(x)))
+  if (!isTRUE(mean(is_number(sub(",", ".", x, fixed = TRUE))) > 0.5)) return(NULL)
+  odd <- unique(x[!is_number(x)])
+  shown <- if (length(odd)) paste0(paste0("'", utils::head(odd, 3), "'", collapse = ", "), if (length(odd) > 3) ", ...") else "in the row of another sample"
+  sprintf("# WARNING: column '%s' is mostly numbers but also holds text (%s), so the model compares its values as groups. If it is meant as a number, correct these values in the mapping file (decimals take a point) or leave the cells empty.", v, shown)
+}))
 # The listed columns (refs) whose levels a model (pf: parse_formula()) takes in the key's order: the columns it uses
 # other than only as a grouping (of a random effect, or MaAsLin 3's strata()), and not inside ordered(), as.ordered() or
 # C(), which code the levels themselves, nor inside a function that reads the order of their levels: as.numeric(),
@@ -1000,10 +1028,7 @@ reference_in_formula <- function(pf, refs, map = NULL) {
   refs <- refs[names(refs) %in% pf$vars]
   if (!length(refs)) return(list(refs = refs, notes = character(), own = character()))
   grp <- unique(c(unlist(lapply(pf$bars, `[[`, "group_vars")), unlist(lapply(Filter(function(x) x$name == "strata", pf$specials), `[[`, "vars"))))
-  own <- unique(c(if (nzchar(pf$fixed)) all.vars(str2lang(pf$fixed)), unlist(lapply(pf$bars, `[[`, "lhs_vars")),
-                  unlist(lapply(Filter(function(x) x$name != "strata", pf$specials), `[[`, "vars")),
-                  unlist(lapply(c(pf$conditions, pf$offsets), function(t) all.vars(str2lang(t))))))
-  refs <- refs[!names(refs) %in% setdiff(grp, own)]
+  refs <- refs[!names(refs) %in% setdiff(grp, own_columns(pf))]
   notes <- character(); coded <- character(); relevelled <- character(); outside <- character()
   levelled <- function(v) is.null(map) || !(is.numeric(map[[v]]) || is.logical(map[[v]]))
   arg_x <- function(e) {                                         # the argument x of a call: named x, else the first one not named
@@ -1084,6 +1109,8 @@ expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
 # whose levels the model takes with that level first) and NOTE lines that name it (ruling 5).
 validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character()) {
   pf <- parse_formula(rhs, colnames(map), consumer, where, map)
+  stray <- stray_text(map, own_columns(pf)); pf$notes <- c(pf$notes, stray); done <- FALSE
+  on.exit(if (!done) for (l in stray) message(sub("^# ", "", l)))   # often the reason why a check below stops
   extra <- extra[nzchar(extra)]
   absent <- setdiff(extra, colnames(map))
   if (length(absent)) fml_stop(where, sprintf("Column '%s' is not in the mapping file", paste(absent, collapse = "', '")))
@@ -1249,7 +1276,7 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
   out <- c(pf, list(keep = keep, header = header, frame = frame, mm = mm, terms = terms, term_vars = tv, formula = fml, Z = Z, aliased = aliased, intercept_span = int_span, references = references))
   cc <- centre_columns(out)
   terms$centrable <- terms$class == "numeric" & vapply(terms$label, function(l) all.vars(str2lang(l))[1] %in% names(cc$centres), logical(1), USE.NAMES = FALSE)
-  out$terms <- terms; out$centres <- cc
+  out$terms <- terms; out$centres <- cc; done <- TRUE
   out
 }
 

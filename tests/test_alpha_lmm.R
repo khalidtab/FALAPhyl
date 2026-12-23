@@ -134,18 +134,24 @@ expect(near(aov[aov$Term == "condition", "Pr(>F)"], jt[jt[["model term"]] == "co
 expect("# n = 60" %in% r$out, "no NA in condition/smoking: n = 60")
 expect(any(grepl("^# NOTE: Results may be misleading due to involvement in interactions", r$out)), "emmeans interaction note lost")
 
-# 7. non-syntactic sample IDs: Observed comes back from phyloseq as make.names() IDs ("P-01" -> "P.01"); still matched
+# 7. sample IDs that are not R names: alpha_generate.R writes them as the table has them. The alpha files of an earlier
+# version hold them as make.names() rewrites them ("P-01" -> "P.01"); those are still matched
 ids <- sprintf("P-%02d", 1:60)
 tl <- readLines(filt); hdr <- strsplit(tl[1], "\t")[[1]]; hdr[-1] <- ids[match(hdr[-1], sprintf("S%02d", 1:60))]
 tl[1] <- paste(hdr, collapse = "\t")
 pfilt <- file.path(tmp, "pids.tsv"); writeLines(tl, pfilt)
 ml <- readLines(map); ml[-1] <- sub("^S", "P-", ml[-1]); pmap <- file.path(tmp, "pids.txt"); writeLines(ml, pmap)
 pobs <- calc("Observed", pfilt)
-expect("P.01" %in% read.delim(pobs)$Samples, "fixture check: phyloseq should rewrite P-01 as P.01 for Observed")
-r <- run_lmm(pobs, mapping = pmap)
-ok(r, "lmer on Observed with non-syntactic IDs")
-expect("# n = 57 (3 dropped: missing age)" %in% r$out, "non-syntactic IDs: n header wrong")
-expect(any(grepl("^# response: log1p\\(Observed\\)", r$out)), "Observed must be modelled on log1p")
+a <- read.delim(pobs, check.names = FALSE)
+expect(identical(a$Samples, hdr[-1]), "alpha_generate.R must write the sample IDs of the table (P-01, not P.01)")
+a$Samples <- make.names(a$Samples)
+expect("P.01" %in% a$Samples, "fixture check: make.names() should rewrite P-01 as P.01")
+for (f in c(pobs, write_tab(a, file.path(tmp, "calc_earlier_version.txt")))) {
+  r <- run_lmm(f, mapping = pmap)
+  ok(r, paste("lmer on Observed with IDs that are not R names,", basename(f)))
+  expect("# n = 57 (3 dropped: missing age)" %in% r$out, paste("IDs that are not R names: n header wrong for", basename(f)))
+  expect(any(grepl("^# response: log1p\\(Observed\\)", r$out)), "Observed must be modelled on log1p")
+}
 
 # 8. a non-finite value (InvSimpson of an empty sample is Inf) is left out and reported, not dropped silently
 a <- read.delim(shannon, check.names = FALSE); a$Shannon[a$Samples == "S10"] <- Inf

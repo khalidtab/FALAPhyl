@@ -1,0 +1,139 @@
+# How the scripts read feature tables, mapping files, distances and PhILR coordinates: symbols in feature names, sample IDs
+# that are not R names or that look like numbers, QIIME 2's #q2:types row, columns without a name, and a stray text value
+# in a column of numbers
+root <- if (exists("here")) dirname(here) else normalizePath(".")
+if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
+.libPaths(c(test_lib, .libPaths()))
+script <- function(name) file.path(root, "workflow", "scripts", name)
+mu <- new.env(); sys.source(script("model_utils.R"), envir = mu)
+tmp <- tempfile("reading"); dir.create(tmp)
+path <- function(...) file.path(tmp, paste0(...))
+run <- function(name, args, must_work = TRUE) {
+  r <- run_script(script(name), shQuote(args))
+  if (must_work) expect(r$status == 0, paste(name, "failed:", paste(tail(r$stderr, 15), collapse = " ")))
+  r
+}
+lines_of <- function(f) readLines(f, warn = FALSE)
+
+# A small part of the fixture: 24 samples (8 per condition), 40 features
+counts <- read.delim(file.path(root, "tests", "data", "test.tsv"), skip = 1, check.names = FALSE, row.names = 1)
+map0 <- read.delim(file.path(root, "tests", "data", "test.txt"), check.names = FALSE, colClasses = "character", na.strings = character())
+pick <- c(1:8, 21:28, 41:48)
+counts <- as.matrix(counts[1:40, pick]); map0 <- map0[pick, ]
+rownames(counts) <- sprintf("feature%02d", 1:40)
+write_table <- function(x, file) {          # as `biom convert --to-tsv` writes it
+  writeLines(c("# Constructed from biom file", paste(c("#OTU ID", colnames(x)), collapse = "\t"),
+               paste(rownames(x), apply(x, 1, function(r) paste(sprintf("%.1f", r), collapse = "\t")), sep = "\t")), file)
+}
+write_map <- function(m, file, q2 = FALSE, tab = FALSE) {   # q2: QIIME 2's row of column types; tab: every line ends in a tab
+  l <- c(paste(names(m), collapse = "\t"), if (q2) paste(c("#q2:types", ifelse(names(m)[-1] %in% c("age", "visit", "probing_depth", "dna_conc"), "numeric", "categorical")), collapse = "\t"),
+         do.call(paste, c(unname(m), sep = "\t")))
+  writeLines(if (tab) paste0(l, "\t") else l, file)
+}
+plain_ids <- colnames(counts)
+write_table(counts, path("plain_full.tsv")); write_map(map0, path("plain.txt"))
+
+# ---- 1. symbols in feature names: the same richness, distances and coordinates as with plain names ----------------------
+odd <- counts
+rownames(odd)[c(3, 11, 12, 19, 25, 33)] <- c("5'-nucleotidase", "the \"odd\" one", "Crohn's bug", "OTU#19", "#25", "taxon@33")
+write_table(odd, path("symbols_full.tsv")); write_map(map0, path("symbols.txt"))
+make <- function(name, dist = c("bray", "PhILR")) {   # the rules filter_biom, alpha_div_calc and beta_div
+  run("filter_biom.R", c("-i", path(name, "_full.tsv"), "-o", path(name, ".tsv"), "-m", path(name, ".txt")))
+  run("alpha_generate.R", c("-i", path(name, ".tsv"), "-o", path(name, "_Observed.txt"), "-a", "Observed"))
+  for (d in dist) run("beta_diversity.R", c("-i", path(name, ".tsv"), "-o", path(name, "_", d, ".tsv"), "-d", d, if (d == "PhILR") c("-c", path(name, "_coords.tsv"))))
+}
+made <- c("_Observed.txt", "_bray.tsv", "_PhILR.tsv", "_coords.tsv")
+make("plain"); make("symbols")
+expect(all(read.delim(path("plain_Observed.txt"))$Observed == colSums(counts > 0)), "1: richness of the plain table")
+for (f in made) expect(identical(lines_of(path("symbols", f)), lines_of(path("plain", f))),
+                       paste0("1: a ', \" or # in feature names must not change ", sub("^_", "", f)))
+
+# ---- 2. sample IDs: every sample stays, with the ID that the table and the mapping file have ----------------------------
+ids_text <- c("S-01", "1A", "P 7", "x(1)", sprintf("%03d", 5:24))                      # 005 ... 024 among them
+ids_num <- paste0(rep(1:2, each = 12), ".", rep(1:12, 2)); ids_num[24] <- "1e5"       # 1.1 and 1.10 are two samples
+rename <- function(name, ids, ...) {
+  x <- counts; colnames(x) <- ids; m <- map0; m[[1]] <- ids
+  write_table(x, path(name, "_full.tsv")); write_map(m, path(name, ".txt"), ...)
+}
+rename("text", ids_text, q2 = TRUE); rename("num", ids_num, tab = TRUE)
+swap <- function(l, ids) { for (i in seq_along(ids)) l <- gsub(paste0("(^|\t)", plain_ids[i], "(\t|$)"), paste0("\\1", ids[i], "\\2"), l); l }   # plain IDs to ids, as whole cells
+for (k in list(list("text", ids_text, "bray"), list("num", ids_num, c("bray", "PhILR")))) {
+  make(k[[1]], dist = k[[3]])
+  got <- strsplit(lines_of(path(k[[1]], ".tsv"))[1], "\t")[[1]][-1]
+  expect(identical(got, k[[2]]), paste0("2: filter_biom.R must keep every sample with IDs like ", k[[2]][1], "; missing: ", paste(setdiff(k[[2]], got), collapse = ", ")))
+  for (f in made) if (file.exists(path(k[[1]], f)))
+    expect(identical(lines_of(path(k[[1]], f)), swap(lines_of(path("plain", f)), k[[2]])), paste0("2: ", sub("^_", "", f), " must have the numbers of the plain IDs, and IDs like ", k[[2]][1]))
+}
+
+# ---- 3. read_mapping() and read_matrix() --------------------------------------------------------------------------------
+fixture <- file.path(root, "tests", "data", "test.txt")
+old <- read.delim(fixture, check.names = FALSE, stringsAsFactors = FALSE, na.strings = c("NA", "")); names(old)[1] <- "SampleID"
+expect(identical(mu$read_mapping(fixture), old), "3: the fixture's mapping file is read as before")
+messy <- c("#SampleID\tage\tcode\tempty\tnote\t \t", "\"#q2:types\"\tnumeric\tcategorical\tcategorical\tcategorical\t\t", "001\t64\t01\t\tit's\tx\t", "#a comment\t\t\t\t\t\t",
+           "1.10\tNA\t02\t\t\"a b\"\t\t", "1e5\t7.5\t03\t\tT\t\ty")
+writeLines(messy, path("messy.txt"))
+m <- mu$read_mapping(path("messy.txt"))
+expect(identical(m, data.frame(SampleID = c("001", "1.10", "1e5"), age = c(64, NA, 7.5), code = 1:3, empty = NA, note = c("it's", "a b", "T"), stringsAsFactors = FALSE)),
+       paste("3: IDs as text, no # rows, no columns without a name, every other column typed as before; got", paste(utils::capture.output(str(m)), collapse = " ")))
+expect(identical(names(mu$read_mapping(path("messy.txt"), id = NULL))[1], "#SampleID"), "3: id = NULL keeps the file's name of the first column")
+writeLines(c("\tage", "S1\t30"), path("no_id_name.txt"))
+expect(identical(unlist(mu$read_mapping(path("no_id_name.txt"), id = NULL), use.names = FALSE), c("S1", "30")), "3: the first column holds the IDs, also without a name")
+writeLines("#SampleID\nS1", path("ids_only.txt"))
+expect(identical(mu$read_mapping(path("ids_only.txt")), data.frame(SampleID = "S1", stringsAsFactors = FALSE)), "3: a file with sample IDs only")
+con <- file(path("windows.txt"), "wb"); writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(paste0(messy, "\r\n", collapse = "")), charToRaw("\r\n")), con); close(con)
+expect(identical(mu$read_mapping(path("windows.txt")), m), "3: a byte-order mark, Windows line ends and a blank last line")
+for (f in c("_bray.tsv", "_coords.tsv")) {
+  M <- mu$read_matrix(path("plain", f))
+  expect(identical(M, as.matrix(read.table(path("plain", f), sep = "\t", header = TRUE, row.names = 1, check.names = FALSE))), "3: read_matrix() reads the numbers as before")
+  N <- mu$read_matrix(path("num", f))
+  expect(identical(rownames(N), ids_num) && identical(unname(N), unname(M)), "3: read_matrix() keeps IDs such as 1.10")
+}
+writeLines(c("\t1\t2", "1\t0\t0.5", "2\t0.5\t0"), path("numbers.tsv"))
+expect(identical(mu$read_matrix(path("numbers.tsv")), matrix(c(0, 0.5, 0.5, 0), 2, dimnames = list(c("1", "2"), c("1", "2")))), "3: read_matrix() keeps the IDs 1, 2 ...")
+
+# ---- 4. a stray text value in a column of numbers: the model takes the column as groups, with a WARNING that says so -----
+warned <- function(age, rhs = "condition + age", ids = seq_along(age), consumer = "adonis2") {   # the WARNING lines about text in columns of numbers
+  m <- map0; m$age <- age; write_map(m, path("stray.txt"), q2 = TRUE)
+  v <- mu$validate_formula(rhs, mu$read_mapping(path("stray.txt"))[ids, ], consumer, "W")
+  list(notes = grep("also holds text", v$notes, value = TRUE), class = v$terms$class[v$terms$label == "age"])
+}
+age <- as.character(rep(c(30, 42, 55, 61), 6))
+w <- warned(age); expect(!length(w$notes) && w$class == "numeric", "4: a #q2:types row must keep age numeric, without a WARNING")
+w <- warned(replace(age, 5, "unknown"))
+expect(identical(w$notes, paste("# WARNING: column 'age' is mostly numbers but also holds text ('unknown'), so the model compares its values as groups. If it is meant",
+                                "as a number, correct these values in the mapping file (decimals take a point) or leave the cells empty.")) && w$class == "factor", paste("4: the WARNING; got", w$notes))
+expect(grepl("('unknown', '<5', '42,5', ...)", warned(replace(age, c(5, 9, 14, 20), c("unknown", "<5", "42,5", "n/a")))$notes, fixed = TRUE), "4: up to 3 of the values")
+expect(length(warned(sub("$", ",5", age))$notes) == 1, "4: decimal commas")
+expect(grepl("(in the row of another sample)", warned(replace(age, 5, "unknown"), ids = -5)$notes, fixed = TRUE), "4: the text is in a row that the model does not use")
+expect(!length(warned(replace(age, 1:12, "young"))$notes), "4: half of the values are numbers: a column of groups, no WARNING")
+expect(!length(warned(replace(age, 5, "unknown"), "condition + (1 | age)", consumer = "alpha")$notes) && length(warned(replace(age, 5, "unknown"), "condition + (age | subject_ID)", consumer = "ancombc2_rand")$notes) == 1,
+       "4: a column that is only a grouping gives no WARNING")
+said <- character()                                          # a check that stops because of such a column says why
+stopped <- withCallingHandlers(tryCatch({ warned(replace(as.character(20 + seq_along(age)), 5, "unknown")); "" }, error = conditionMessage),
+                               message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+expect(grepl("independent columns", stopped, fixed = TRUE) && length(said) == 1 && startsWith(said, "WARNING: column 'age' is mostly numbers"), "4: the WARNING comes with the stop that such a column causes")
+m <- map0; m$age <- replace(as.character(20 + seq_along(age)), 5, "unknown"); write_map(m, path("stray.txt"))
+r <- run("clinical_association.R", c("-i", path("plain.tsv"), "-m", path("stray.txt"), "-v", "age", "-o", path("ca.tsv"), "-s", path("ca.svg")), must_work = FALSE)
+expect(r$status != 0 && any(grepl("WARNING: column 'age' is mostly numbers but also holds text ('unknown')", r$stderr, fixed = TRUE)), paste("4: clinical_association.R gives the WARNING; got", paste(r$stderr, collapse = " ")))
+
+# ---- 5. the model scripts on the plain files and on the files of IDs like 1.10, with a #q2:types row and a nameless column
+m <- map0; m[[1]] <- ids_num; write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)
+both <- function(name, args, made) {
+  for (k in c("plain", "num")) run(name, args(k))
+  for (f in made) expect(identical(lines_of(path("num_", f)), swap(lines_of(path("plain_", f)), ids_num)), paste0("5: ", name, " must give the numbers of the plain files (", f, ")"))
+}
+both("beta_models.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-f", "condition + age", "-p", "19", "-o", path(k, "_adonis2.txt")), "adonis2.txt")
+expect(any(grepl("^age\t1\t", lines_of(path("num_adonis2.txt")))), "5: age has 1 Df with a #q2:types row")
+ordination <- function(type, input) both("constrained_ordination.R", function(k)
+  c("-t", type, "-i", path(k, input), "-m", path(k, ".txt"), "-f", "condition + age", "-p", "19", "-o", path(k, "_", type, ".txt"), "-s", path(k, "_", type, ".svg")), paste0(type, ".txt"))
+ordination("dbrda", "_bray.tsv")
+for (k in c("plain", "num")) expect(file.copy(path(k, "_coords.tsv"), path(k, "_PhILR_coords.tsv")))   # the script knows them by this name
+ordination("rda", "_PhILR_coords.tsv")
+both("alpha_lmm.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-f", "condition + age", "-n", "main", "-o", path(k, "_lmm.txt")), "lmm.txt")
+both("batch_effects.R", function(k) c("-t", "diagnose", "-i", path(k, "_bray.tsv"), "-d", "bray", "-m", path(k, ".txt"), "-b", "batch", "-g", "condition", "-p", "19",
+                                      "-o", path(k, "_batch.tsv"), "-s", path(k, "_batch.svg")), "batch.tsv")
+both("batch_effects.R", function(k) c("-t", "correct", "-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-b", "batch", "-g", "condition", "-o", path(k, "_corrected.tsv"), "-a", path(k, "_corrected.txt")), "corrected.tsv")
+expect(identical(sub("\t.*", "", lines_of(path("num_corrected.txt"))), c("#SampleID", "#q2:types", ids_num)), "5: the corrected mapping file keeps every sample")
+both("clinical_association.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-v", "probing_depth", "-c", "age", "-o", path(k, "_clinical.tsv"), "-s", path(k, "_clinical.svg")), "clinical.tsv")
+
+unlink(tmp, recursive = TRUE)

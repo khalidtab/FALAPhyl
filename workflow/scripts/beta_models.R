@@ -27,7 +27,7 @@ if (is.na(opt$permutations) || opt$permutations < 2) stop("permutations must be 
 if (!opt$blocks_key %in% c("beta_models", "beta_blocks", "unset")) stop("-K must be beta_models, beta_blocks or unset, got '", opt$blocks_key, "'.", call.=FALSE)
 blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else trimws(opt$blocks)
 
-D = as.matrix(read.table(opt$input, sep="\t", header=TRUE, row.names=1, check.names=FALSE))
+D = read_matrix(opt$input)
 map0 = read_mapping(opt$mapping)
 blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
 where = paste0("config key beta_models", if (nzchar(opt$name)) paste0(" (model '", opt$name, "')"), ": formula")

@@ -22,13 +22,13 @@ alpha = opt$alpha
 output = opt$output
 
 
-biomFile = read.table(biom,comment.char = "@",sep = "\t",header=TRUE)
+biomFile = read.table(biom,quote = "",comment.char = "",sep = "\t",header=TRUE,check.names = FALSE)
 row.names(biomFile) = biomFile[,1]
 biomFile[,1] = NULL 
 biomFile = otu_table(biomFile,taxa_are_rows = TRUE)
 
 myAlpha = phyloseq::estimate_richness(biomFile,split=TRUE,measures=alpha)
-myAlpha = cbind(row.names(myAlpha),myAlpha)
+myAlpha = cbind(sample_names(biomFile),myAlpha) # The IDs of the table: estimate_richness() keeps the order of the samples but rewrites some row names (1A to X1A)
 colnames(myAlpha)[1] = "Samples"
 
 readr::write_delim(myAlpha,output,delim="\t")

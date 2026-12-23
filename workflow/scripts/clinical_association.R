@@ -47,7 +47,7 @@ read_features = function(f) {  # `biom convert --to-tsv` layout: optional "# ...
   read.delim(text = l[!grepl("^# ", l)], quote = "", comment.char = "", check.names = FALSE, row.names = 1)
 }
 counts = read_features(opt$input)
-map = read.delim(opt$mapping, check.names = FALSE, stringsAsFactors = FALSE, na.strings = c("NA", ""), quote = "\"", comment.char = "")
+map = read_mapping(opt$mapping, id = NULL)   # the ID column keeps the file's name, which messages use
 
 checks = list(list("variables", variable))
 if (legacy) checks = c(checks, list(list("covariates", covariates), list("random_effect", random[nzchar(random)])))
@@ -97,6 +97,7 @@ Pv = parse_formula(full, colnames(map), "maaslin3", where, map)
 
 used = unique(c(variable, Pv$vars))
 md = map[match(colnames(counts), map[[1]]), used, drop=FALSE]
+for (l in stray_text(md, own_columns(Pv))) message(sub("^# ", "", l))   # before the text columns become factors
 
 # complete cases only; say how many samples were dropped and why
 ok = complete.cases(md)

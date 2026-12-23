@@ -43,11 +43,11 @@ read_features = function(f) {   # `biom convert --to-tsv` layout: comment line(s
   read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1)
 }
 if (method == "dbrda") {
-  Y = as.matrix(read.table(opt$input, sep="\t", header=TRUE, row.names=1, check.names=FALSE))
+  Y = read_matrix(opt$input)
   ids = rownames(Y)
 } else if (is_coords) {
   if (method == "cca") stop("cca needs counts, not PhILR coordinates.", call.=FALSE)
-  Y = as.matrix(read.table(opt$input, sep="\t", header=TRUE, row.names=1, check.names=FALSE))
+  Y = read_matrix(opt$input)
   ids = rownames(Y)
 } else {
   Y = t(as.matrix(read_features(opt$input)))   # samples x features counts

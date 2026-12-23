@@ -134,7 +134,7 @@ diagnose = function() {
   suppressWarnings(suppressMessages(library(ggplot2)))
   files = split_arg(opt$input); dists = split_arg(opt$distances); svgs = split_arg(opt$svg)
   if (length(dists) != length(files) || length(svgs) != length(files)) stop("-i, -d and -s need one entry per distance.", call.=FALSE)
-  D = lapply(files, function(f) as.matrix(read.table(f, sep="\t", header=TRUE, row.names=1, check.names=FALSE)))
+  D = lapply(files, read_matrix)
   ids = rownames(D[[1]])
   for (k in seq_along(D)) if (!setequal(rownames(D[[k]]), ids)) stop("Distance ", dists[k], " does not hold the same samples as ", dists[1], ".", call.=FALSE)
 

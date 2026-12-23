@@ -51,8 +51,8 @@ if (nzchar(random)) {   # the random key is a random intercept, added to the for
   rhs = sprintf(if (loose) "(%s) + (1 | `%s`)" else "%s + (1 | `%s`)", pf$rhs, random)
 }
 
-# phyloseq::estimate_richness() passes Observed, Chao1 and ACE through data.frame(), which rewrites non-syntactic sample
-# IDs with make.names() ("P-01" -> "P.01", "1A" -> "X1A"). Map those back to the mapping-file IDs when that is unambiguous.
+# Alpha files made before alpha_generate.R kept the table's sample IDs hold them as make.names() rewrites them ("P-01" ->
+# "P.01", "1A" -> "X1A"). Map those back to the mapping-file IDs when that is unambiguous.
 restore_ids = function(ids, map_ids) {
   syn = make.names(map_ids)
   uniq = !(duplicated(syn) | duplicated(syn, fromLast = TRUE))
@@ -60,7 +60,7 @@ restore_ids = function(ids, map_ids) {
   ids[hit] = map_ids[uniq][match(ids[hit], syn[uniq])]
   ids
 }
-alpha = read.delim(opt$input, check.names = FALSE, stringsAsFactors = FALSE)
+alpha = read.delim(opt$input, check.names = FALSE, stringsAsFactors = FALSE, colClasses = c(Samples = "character"))
 metric = colnames(alpha)[2]
 ids = restore_ids(as.character(alpha[[1]]), map$SampleID)
 y = setNames(alpha[[2]], ids)
@@ -214,7 +214,7 @@ if (any(ord > 1)) {
 # columns made factors in the formula (factor(visit)) and the factors computed above
 tested = labs[!back(labs) %in% covs]
 used = if (length(labs)) rownames(fac)[rowSums(fac[, tested, drop = FALSE] > 0) > 0] else character()
-factors = unique(as.character(unlist(lapply(which(is_cat), function(i) if (names(mf)[i] %in% used && (is.name(vexpr[[i]]) || coerced(vexpr[[i]]))) vcols[[i]]))))
+factors = unique(as.character(unlist(lapply(which(is_cat), function(i) if (rownames(fac)[i + 1] %in% used && (is.name(vexpr[[i]]) || coerced(vexpr[[i]]))) vcols[[i]]))))
 X = model.matrix(fml, data = d)
 term_of = setNames(c("(Intercept)", labs)[attr(X, "assign") + 1], colnames(X))
 

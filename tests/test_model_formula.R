@@ -348,5 +348,6 @@ src <- readLines(mu); tok <- utils::getParseData(parse(mu, keep.source = TRUE))
 expect(!any(tok$token == "SYMBOL_FUNCTION_CALL" & tok$text %in% c("library", "require", "requireNamespace")) && !any(tok$token == "PIPE") &&
        !any(tok$token == "'\\\\'") && !any(tok$token == "SPECIAL" & tok$text == "%||%"),
        "5: no library() at source time, and nothing that R 4.3.3 cannot parse (%||%, |>, \\(x))")
-expect(startsWith(digest_sha256 <- tryCatch(system2("shasum", c("-a", "256"), input = src[1:34], stdout = TRUE), error = function(e) ""), "4c28d8e2b5a9399d") ||
-       !nzchar(Sys.which("shasum")), "5: lines 1-34 of model_utils.R (prepare_model() and its helpers) are byte-identical to master's")
+pm <- src[seq(grep("^# Validate the model against the mapping file", src), length.out = 21)]   # prepare_model() and its comment (read_mapping(): test_reading.R)
+expect(startsWith(digest_sha256 <- tryCatch(system2("shasum", c("-a", "256"), input = pm, stdout = TRUE), error = function(e) ""), "3585ea5ad201f1ae") ||
+       !nzchar(Sys.which("shasum")), "5: prepare_model() in model_utils.R is byte-identical to master's")
