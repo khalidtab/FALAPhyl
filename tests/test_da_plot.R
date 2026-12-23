@@ -233,6 +233,30 @@ expectedH3 <- rbind(
 expect_read(run_plot(inputH3, file.path(tmp, "outH3"), c("--tests=lin", "--effect_sizes=1.5,1e-05,2.0")), expectedH3,
             "configured effect sizes that are not whole numbers")
 
+# H4. The comparisons of this run, as the rules pass them: files of other comparisons in the configured folders (left from
+#     an earlier mapping file: the same two groups the other way round, or a group that is gone) are not read. One WARNING
+#     line names them, and none of this run's.
+inputH4 <- file.path(tmp, "stale_comparisons", "AUC_FDR_Power")
+now <- c("Group A!Group B", "Group A!v1.5, new"); old <- c("Group B!Group A", "Group A!Group D")
+expectedH4 <- NULL
+for (code in c("lin", "lli")) {
+  dirH4 <- file.path(inputH4, paste0("effectSize–2–", code))
+  for (comp in now) expectedH4 <- rbind(expectedH4, write_result(dirH4, paste0(comp, ".tsv"), label(code), 2, code))
+  for (comp in old) write_result(dirH4, paste0(comp, ".tsv"), decoy)
+}
+as_rule <- c("--tests=lin,lli", "--effect_sizes=2", paste0("--comparisons=", shQuote(paste(now, collapse = "/"))))
+r <- run_plot(inputH4, file.path(tmp, "outH4"), as_rule)
+check_rows(r, expectedH4, "this run's comparisons next to stale ones")
+expect(setequal(r$table$comparison, now), paste("comparisons read:", paste(unique(r$table$comparison), collapse = " | ")))
+warnH4 <- grep("WARNING", r$stderr, value = TRUE)
+expect(length(warnH4) == 1 && all(vapply(old, grepl, TRUE, x = warnH4, fixed = TRUE)) && !any(vapply(now, grepl, TRUE, x = warnH4, fixed = TRUE)),
+       paste("one WARNING line should name the stale comparisons only, got:", paste(warnH4, collapse = " | ")))
+for (f in list.files(inputH4, "Group B!Group A|Group D", recursive = TRUE, full.names = TRUE)) unlink(f)
+r2 <- run_plot(inputH4, file.path(tmp, "outH4b"), as_rule)
+expect(r2$status == 0 && identical(r2$table, r$table) && !any(grepl("WARNING", r2$stderr, fixed = TRUE)), "nothing stale: the same table, and no warning")
+# The same results give the same plots: the points are spread at random, always from the same seed
+for (k in c("a", "p", "f", "s")) expect(identical(readLines(r2$paths[[k]]), readLines(r$paths[[k]])), paste(basename(r$paths[[k]]), "changes from run to run"))
+
 # I. A configured folder that is missing, or holds no .tsv file, stops the run: its rows would be missing from every
 #    output. The message names the input folder, the missing folders (and no other) and the config keys.
 inputI <- file.path(tmp, "missing", "AUC_FDR_Power")

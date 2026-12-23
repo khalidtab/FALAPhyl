@@ -97,14 +97,15 @@ rule DA_EffectSize_plot:
       labels={
               "Description": "Composite test scores for differential abundance",
               "Data type": "svg file"})
-   params: # only the configured codes and effect sizes are plotted, as spelled in the effectSize–<N>–<code> folder names
+   params: # only the configured codes and effect sizes are plotted, as spelled in the effectSize–<N>–<code> folder names, and only this run's comparisons
       tests=",".join(expand("{theTest}", theTest=config["DA_tests"])),
-      effect_sizes=",".join(expand("{effectSize}", effectSize=config["DA_effectSize"]))
+      effect_sizes=",".join(expand("{effectSize}", effectSize=config["DA_effectSize"])),
+      comparisons=lambda w, input: "/".join(sorted({os.path.splitext(os.path.basename(f))[0] for f in input}))
    log: 
       "data/logs/EffectSize_plot–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Differential abundance: Plotting power analysis using {wildcards.sample}"
    shell:
-      "mkdir -p ./data/plots | Rscript --vanilla workflow/scripts/DA_plot.R -i data/diff/{wildcards.sample}–{wildcards.group}–minAbd{wildcards.minabund}minR{wildcards.minread}minS{wildcards.minsample}/AUC_FDR_Power -o {output.mytable} -a {output.myAUC} -p {output.myPower} -f {output.myFDR} -s {output.myScore} --tests={params.tests:q} --effect_sizes={params.effect_sizes:q} > {log} 2>&1 "
+      "mkdir -p ./data/plots | Rscript --vanilla workflow/scripts/DA_plot.R -i data/diff/{wildcards.sample}–{wildcards.group}–minAbd{wildcards.minabund}minR{wildcards.minread}minS{wildcards.minsample}/AUC_FDR_Power -o {output.mytable} -a {output.myAUC} -p {output.myPower} -f {output.myFDR} -s {output.myScore} --tests={params.tests:q} --effect_sizes={params.effect_sizes:q} --comparisons={params.comparisons:q} > {log} 2>&1 "
 
 
 
