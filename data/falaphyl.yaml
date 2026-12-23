@@ -40,7 +40,7 @@ distances:
 
 # Multi-variable PERMANOVA (adonis2). Run with the target "beta_models". One run per model x distance in `distances`. Empty list = off.
 #   name: a different one for each model; it becomes part of the output file names, so no '/' or en dash.
-#   formula: right-hand side only, in double quotes; columns of the mapping file and R's formula syntax (README: Model formulas): a*b, a:b, log(x), poly(x, 2), ns(x, 3), C(x, contr.sum), Condition(z) for a partial model (for adonis2 a partial db-RDA, whose sums of squares are adonis2's with z entered first; z is not tested) and strata(subject_ID) for the blocks. Samples with a missing value in any used column are dropped (stated in the output).
+#   formula: right-hand side only, in double quotes; columns of the mapping file and R's formula syntax (README: Model formulas): a*b, a:b, log(x), poly(x, 2), ns(x, 3), C(x, contr.sum), Condition(z) for a partial model (for adonis2 a partial db-RDA, whose sums of squares are adonis2's with z entered first; z is not tested) and strata(subject_ID) for the blocks. Samples without reads, or with a missing value in any used column, are left out (stated in the output).
 #   by: terms (each term adjusted only for the terms written before it, so the order matters: what two related variables share goes to the first one) | margin (each term adjusted for all the others; a term that an interaction contains is not tested; the default) | onedf (one degree of freedom at a time) | none (one omnibus test)
 #   blocks: mapping column of subjects for the permutations (e.g. subject_ID for repeated measures). Empty ("") or left out: the top-level beta_blocks, if it is set; none: free permutations. With blocks, a term that varies within subjects is permuted within them, and a subject-level term (constant within every subject) by relabelling whole subjects; the output header says which, and so does the Permutation column of each row. A sample with no value in the column stops the job. With neither set, the permutations are free, and the output warns when the subjectID column has subjects with several samples and the model has subject-level terms.
 #   permutations: number of permutations, at least 2 (default 999)
@@ -379,7 +379,7 @@ composition:
 # === Mixed-model alpha diversity ===
 # Linear (mixed) models of each alpha diversity metric listed in `alpha`. Run with the target "alpha_lmm". One run per metric x model. Empty list = off.
 #   name: letters, digits, _ . and - only, starting with a letter, a digit or _ (it becomes part of the output file name).
-#   formula: right-hand side, in double quotes; columns of the mapping file, R's formula syntax and lme4 random effects, e.g. "condition * visit + (1 + visit | subject_ID)" (README: Model formulas). Text and TRUE/FALSE columns are factors; a numeric column on its own is centred at its mean when that cannot change the fit (so main effects in an interaction such as condition * age are tested at the mean age). Samples with a missing value in any column of the model, or a non-finite alpha value, are dropped (stated in the output).
+#   formula: right-hand side, in double quotes; columns of the mapping file, R's formula syntax and lme4 random effects, e.g. "condition * visit + (1 + visit | subject_ID)" (README: Model formulas). Text and TRUE/FALSE columns are factors; a numeric column on its own is centred at its mean when that cannot change the fit (so main effects in an interaction such as condition * age are tested at the mean age). Samples without reads, with a missing value in any column of the model, or with a non-finite alpha value are left out (stated in the output).
 #   random: mapping column for a random intercept (e.g. subject_ID for repeated measures), the same as adding (1 | column) to the formula; "" = none. A model with a random effect is fitted with lmerTest::lmer, one without with lm.
 #   Output: Type III ANOVA (Satterthwaite df), coefficients with 95% CI, Tukey pairwise contrasts (emmeans) for factor terms, the random-effect variance and a Shapiro-Wilk test of the residuals. Observed and Chao1 are modelled on log1p.
 alpha_models: []
@@ -443,7 +443,7 @@ decontam:
 #   formula: instead of covariates and random_effect, the covariates as a model formula in double quotes, e.g. "age + smoking + (1 | subject_ID)": transforms, interactions (also with the variable: rows of their own, column term), random intercepts and slopes, strata(), group(), ordered() (README: Model formulas). Each variable's model is <variable> + <formula>. Set formula, or covariates and random_effect, not both.
 #   random_effect: mapping column for a random intercept when a person gives several samples (sites or visits), e.g. subject_ID; "" = none
 #   min_prevalence: keep features present in more than this fraction of the samples (at least 0, below 1)
-# Samples with a missing value in any of these columns are dropped; the log says how many.
+# Samples without reads, or with a missing value in any of these columns, are left out; the log says how many.
 clinical_association:
      variables: []
      covariates: []
