@@ -1,12 +1,13 @@
 # paired_diff. PAIRED_SUBJECT (config key subjectID) is set in make_tsv.smk, which the snakefile includes first.
 # paired_DA_runs: spike-in runs per method, effect size and comparison (DAtest's R) for paired_diff; 20 when absent.
+import re
 def _paired_da_runs(value):
     given = value
     if value is None or value == []:
         return 20
     if isinstance(value, list) and len(value) == 1:
         value = value[0]
-    if isinstance(value, str) and value.strip().isdigit():  # --config paired_DA_runs=5 arrives as text in some versions
+    if isinstance(value, str) and re.fullmatch("[0-9]+", value.strip()):  # --config paired_DA_runs=5 arrives as text in some versions
         value = int(value)
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise WorkflowError("Config key paired_DA_runs must be one whole number of at least 1, for example "

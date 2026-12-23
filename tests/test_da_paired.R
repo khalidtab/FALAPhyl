@@ -558,7 +558,8 @@ if (!nzchar(smk)) {
   r <- dry(extra = "--config paired_DA_runs=5")
   expect(r$status == 0, "4b: paired_DA_runs=5 is accepted")
   for (case in list(list(character(), "--config paired_DA_runs=0", "0."), list(character(), "--config paired_DA_runs=2.5", "2.5."),
-                    list("paired_DA_runs: [5, 6]", character(), "[5, 6]."), list("paired_DA_runs: [true]", character(), "[True]."))) {
+                    list("paired_DA_runs: [5, 6]", character(), "[5, 6]."), list("paired_DA_runs: [true]", character(), "[True]."),
+                    list("paired_DA_runs: \"\\u00b2\"", character(), "'"))) {   # a superscript 2, which Python counts as a digit
     r <- dry(case[[1]], case[[2]])
     expect(r$status != 0 && any(grepl(paste0(runs_error, case[[3]]), r$out, fixed = TRUE)),
            paste("4b: paired_DA_runs", case[[3]], "should stop the workflow:", paste(tail(r$out, 5), collapse = " | ")))
