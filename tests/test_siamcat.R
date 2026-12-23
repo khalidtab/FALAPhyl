@@ -261,7 +261,8 @@ if (!nzchar(smk)) {
                "while [ $# -gt 1 ]; do case \"$1\" in -o|-f|-e|-p) echo made > \"$2\";; esac; shift; done"), file.path(wd, "bin", "Rscript"))
   Sys.chmod(file.path(wd, "bin", "Rscript"), "755")
   run_smk <- function(block, args = character()) {   # block: lines of the siamcat block, read after tests/falaphyl_test.yaml
-    writeLines(c("siamcat:", paste0("     ", block)), file.path(wd, "block.yaml")); log <- file.path(wd, "snakemake.out")
+    # reference_levels is emptied: this mapping file has no column called condition
+    writeLines(c("reference_levels:", "siamcat:", paste0("     ", block)), file.path(wd, "block.yaml")); log <- file.path(wd, "snakemake.out")
     status <- system2(smk, c("-s", shQuote(file.path(wd, "workflow", "snakefile")), "-d", shQuote(wd), "--cores", "1", args, "siamcat", "--configfile",
                              shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(file.path(wd, "block.yaml"))),
                       stdout = log, stderr = log, env = paste0("PATH=", shQuote(paste(file.path(wd, "bin"), Sys.getenv("PATH"), sep = ":"))))

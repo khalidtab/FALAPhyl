@@ -223,7 +223,7 @@ if (!nzchar(smk)) {
   status <- system2(smk, c("-s", shQuote(file.path(wd, "workflow", "snakefile")), "-d", shQuote(wd), "--cores", "2", "clinical",
                            "--allowed-rules", "clinical_association", "clinical",
                            "--configfile", shQuote(file.path(root, "tests", "falaphyl_test.yaml")),
-                           "--config", shQuote('clinical_association={variables: [visit, age], covariates: [age], random_effect: ""}')),
+                           "--config", shQuote('clinical_association={variables: [visit, age], covariates: [age], random_effect: "", formula: ""}')),   # the test config has a formula
                     stdout = smk_out, stderr = smk_out,
                     env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
   rule_log <- function(v) {

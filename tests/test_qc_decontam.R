@@ -343,6 +343,7 @@ expect(r$status != 0 && any(grepl("No group column given (config key group)", lo
 # 14. a single value where the config has a list (DA_minread: 5, group: study arm) is read as a one-item list, as
 #     expand() reads it: every target still parses, and qc gets the right values
 cfg <- set_top(set_top(cfg_lines, "DA_minread", "5"), "group", "study arm")
+cfg <- sub("^( +)condition:", "\\1study arm:", cfg)   # reference_levels names the column too
 d <- pipe_dir(c("test.txt" = spaced(map, "condition", "study arm"), "tsv/test.tsv" = tsv))
 r <- run_smk(d, cfg, c("-n", "alpha"))
 expect(r$status == 0 && "alpha_div_calc" %in% names(job_counts(r$out)), paste("DA_minread: 5 breaks the alpha target:", smk_err(r, d, "")))

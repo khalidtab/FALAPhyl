@@ -483,7 +483,8 @@ if (nzchar(smk)) {
   s <- smk_run("--list", "reference_levels: {condition: \"B\", smoking: \"no\", visit: \"02\", batch: \"\"}")
   expect(s$status == 0 && grepl("Config key reference_levels: column 'batch' has no level (null or \"\"), so it keeps the usual order of its levels.", s$out, fixed = TRUE),
          paste("4: a valid key must parse (02 is 2 in a numeric column), and an unset column is reported:", s$out))
-  s <- smk_run("-n -p --cores 1 alpha_lmm clinical beta_models constrained_ordination paired_alpha", "reference_levels: {condition: \"B\", smoking: \"no\", subject_ID: \"subj01\"}")
+  refs <- "reference_levels: {condition: \"B\", smoking: \"no\", subject_ID: \"subj01\"}"
+  s <- smk_run("-n -p --cores 1 alpha_lmm clinical beta_models constrained_ordination paired_alpha", c(refs, "clinical_association: {covariates: [age, smoking], random_effect: subject_ID, formula: \"\"}"))
   cmds <- function(script) regmatches(s$out, gregexpr(sprintf("%s [^\n]*", script), s$out))[[1]]
   arg <- function(x) unique(sub(".*--reference_levels=(\\S*) .*", "\\1", x))
   expect(s$status == 0 && identical(arg(cmds("alpha_lmm\\.R")), "'condition=B&'"), paste("4: alpha_lmm gets only its formula's columns:", s$out))
@@ -491,6 +492,9 @@ if (nzchar(smk)) {
   expect(setequal(arg(cmds("clinical_association\\.R")), c("'condition=B&smoking=no&'", "'smoking=no&'")), "4: clinical gets the variable and covariates, not the random effect")
   expect(identical(arg(cmds("alpha_div_subjectlevel_nonparam\\.R")), "'condition=B&'"), "4: paired alpha gets its group column")
   expect(any(grepl("-v condition --formula= --covariates=age,smoking --random_effect=subject_ID -p 0.1 -o ", cmds("clinical_association\\.R"), fixed = TRUE)), "4: clinical's options before it are as in 11d")
+  s <- smk_run("-n -p --cores 1 clinical", refs)   # with the test config's formula, every listed column of the formula
+  expect(s$status == 0 && setequal(arg(cmds("clinical_association\\.R")), c("'condition=B&smoking=no&subject_ID=subj01&'", "'smoking=no&subject_ID=subj01&'")) &&
+         sum(grepl(" --formula='age + smoking + (1 | subject_ID)' --covariates= --random_effect= ", cmds("clinical_association\\.R"), fixed = TRUE)) == 2, paste("4: clinical gets the columns of its formula:", s$out))
   split <- readLines(file.path(root, "workflow", "rules", "make_tsv.smk"), encoding = "UTF-8")
   split <- split[seq(grep("^checkpoint makeBiomForDAtest:", split), length(split))]
   split <- split[seq_len(match(TRUE, grepl("^\\s*shell:", split)))]
@@ -504,8 +508,8 @@ if (nzchar(smk)) {
   }
   s <- smk_run("--list --config reference_levels=condition:B", "")
   expect(s$status != 0 && grepl("(on the command line: --config 'reference_levels={condition: \"B\"}')", s$out, fixed = TRUE), "4: --config reference_levels=condition:B shows the command-line form")
-  s <- smk_run("-n -p --cores 1 alpha_lmm --config 'reference_levels={condition: C}'", "")
-  expect(s$status == 0 && identical(arg(cmds("alpha_lmm\\.R")), "'condition=C&'"), "4: the command-line form works")
+  s <- smk_run("-n -p --cores 1 alpha_lmm --config 'reference_levels={condition: A}'", "")   # the test config has C
+  expect(s$status == 0 && identical(arg(cmds("alpha_lmm\\.R")), "'condition=A&'"), "4: the command-line form works")
   # the DA rules: the tables (testDA, testDApair) carry the key; the effect sizes (EffSizePowerTest, EffSizePowerTestPaired) do not, so a
   # change of the key does not make them again (DAtest shuffles the labels before it spikes them: the order of the levels is noise there)
   rule_of <- function(file, name) {

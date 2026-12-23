@@ -178,8 +178,12 @@ for (x in list(c("diff", "DA_tests"), c("paired_diff", "paired_DA_tests"))) {
   expect(r$status != 0 && said(r, paste("Config key", x[2], "lists no method")), paste("5:", x[1], "without a method must stop:", show(r)))
 }
 # the method list of falaphyl.yaml: diff accepts every code in it, and paired_diff leaves the ones without a paired version to its design check
-yaml <- readLines(file.path(root, "data", "falaphyl.yaml"), encoding = "UTF-8")
-yaml <- yaml[grep("^# Available DA methods", yaml):grep("^DA_tests:", yaml)]
+notes <- function(file) {   # what the file says above its two method lists
+  l <- readLines(file.path(root, file), encoding = "UTF-8")
+  l[c(grep("^# Available DA methods", l):grep("^DA_tests:", l), grep("^# paired_diff ranks", l):grep("^paired_DA_tests:", l))]
+}
+yaml <- notes("data/falaphyl.yaml")
+expect(identical(notes("tests/falaphyl_test.yaml"), yaml), "5: tests/falaphyl_test.yaml must say the same about the methods as data/falaphyl.yaml")
 listed <- sub("^#   ([A-Za-z0-9]+) += .*", "\\1", grep("^#   [A-Za-z0-9]+ += ", yaml, value = TRUE))
 for (x in list(c("diff", "DA_tests"), c("paired_diff", "paired_DA_tests"))) {
   r <- plan(x[1], x[2], listed); expect(r$status == 0, paste("5:", x[1], "must accept every code that falaphyl.yaml lists:", show(r)))

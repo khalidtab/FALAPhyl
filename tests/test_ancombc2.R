@@ -1565,7 +1565,8 @@ if (!nzchar(smk)) {
       list("ancombc2: [{name: x, fix_formula: condition, global: true}]", "Config key ancombc2 (analysis 'x'): global needs group"),
       list("ancombc2: [{name: x, fix_formula: condition, em_control: {tol: 1e-5}}]", "em_control: tol must be a number above 0, not \"1e-5\" (YAML reads a number such as 1e-5 as text: write 0.00001 or 1.0e-5)."),
       list("abc2: {fix_formula: \"age + condition\"}", "Config key abc2: fix_formula is not available in DAtest (abc2 always tests the column DAtest compares (config key group); adjust for other columns with covariates)."),
-      list(c("abc2: {pseudo_sens: false}", "DA_tests: [abc2r]"), "Config key abc2: DA_tests lists abc2r, which is abc2 with p set to 1 for taxa that fail the sensitivity analysis, so it needs pseudo_sens: true."),
+      list(c("abc2: {pseudo_sens: false}", "DA_tests: [abc2r]", "paired_DA_tests: [wil]"), "Config key abc2: DA_tests lists abc2r, which is abc2 with p set to 1 for taxa that fail the sensitivity analysis, so it needs pseudo_sens: true."),
+      list("abc2: {pseudo_sens: false}", "Config key abc2: DA_tests and paired_DA_tests list abc2r, which is abc2"),   # the test config's lists
       list("ancombc2: [{name: x, fix_formula: smoking, group: smoking, levels: [no, yes]}]", "Config key ancombc2 (analysis 'x'): levels [false, true]: YAML reads yes, no, true, false, on and off without quotes as true or false; quote the values, e.g. levels: [\"no\", \"yes\"]."),
       list("ancombc2: [{name: x, fix_formula: condition, group: condition, levels: [A, B, C], trend: true, trend_control: {contrasts: {p: {umbrella: yes}}}}]",
            "Config key ancombc2 (analysis 'x'): trend_control: contrast 'p' peaks at true: YAML reads yes, no, true, false, on and off without quotes as true or false; quote the level, e.g. {umbrella: \"yes\"}."),

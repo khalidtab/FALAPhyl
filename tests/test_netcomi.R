@@ -291,7 +291,8 @@ if (!nzchar(smk)) {
   l <- readLines(map); types <- paste(c("#q2:types", rep("categorical", length(strsplit(l[1], "\t")[[1]]) - 1)), collapse = "\t")
   writeLines(paste0(c(sub("\tcondition\t", "\tstudy arm\t", l[1]), types, l[-1]), "\t"), file.path(wd, "data", "test.txt"))
   plan <- function(..., target = "netcomi", snakefile = "workflow/snakefile", dry = "-n") {   # ...: yaml lines, read after tests/falaphyl_test.yaml
-    writeLines(c("group: [study arm]", ...), file.path(wd, "c.yaml")); log <- file.path(wd, "snakemake.out")
+    # reference_levels is emptied: this mapping file has no column called condition
+    writeLines(c("group: [study arm]", "reference_levels:", ...), file.path(wd, "c.yaml")); log <- file.path(wd, "snakemake.out")
     status <- system2(smk, c("-s", shQuote(file.path(wd, snakefile)), "-d", shQuote(wd), dry, "--cores", "4", target, "--configfile",
                              shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(file.path(wd, "c.yaml"))), stdout = log, stderr = log,
                       env = c(r_libs_env(netcomi_lib), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))

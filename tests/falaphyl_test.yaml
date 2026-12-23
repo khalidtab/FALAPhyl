@@ -12,7 +12,7 @@ group:
 # column, the level in quotes as the mapping file has it; a column that is not listed keeps the usual order of its
 # levels (README, "Reference levels").
 reference_levels:
-#   condition: "healthy"
+     condition: "C"   # not A, which is first without this key, so the results show that the key is used
 
 # The suffix to the color column in your mapping file. Only one entry possible. Every column in your "group" variable above needs a second column in the mapping file with the colors of its groups, ending with the suffix you have written here: for example condition and condition_color, with colors such as #1b9e77. Without it, alpha, beta (also adonis, anosim and permdisp) and breakdown stop.
 color: 
@@ -134,10 +134,10 @@ betapart_permutations: # How many permutations to create?
 # --- RNA-seq methods adapted for microbiome ---
 #   ds2  = DESeq2 with manual geometric means                  [DESeq2]
 #   ds2x = DESeq2 with default size factors                    [DESeq2]
-#   ere  = edgeR exact test                                    [edgeR]
-#   ere2 = edgeR exact test (TMM + prior.count)                [edgeR]
-#   erq  = edgeR quasi-likelihood F-test                       [edgeR]
-#   erq2 = edgeR quasi-likelihood (robust)                     [edgeR]
+#   ere  = edgeR exact test (TMM normalization)                [edgeR]
+#   ere2 = edgeR exact test (RLE normalization)                [edgeR]
+#   erq  = edgeR quasi-likelihood F-test (TMM normalization)   [edgeR]
+#   erq2 = edgeR quasi-likelihood F-test (RLE normalization)   [edgeR]
 #   bay  = baySeq                                              [baySeq]
 #
 # --- GLM-based methods ---
@@ -146,23 +146,25 @@ betapart_permutations: # How many permutations to create?
 #   qpo  = Quasi-Poisson GLM                                   [stats]
 #   znb  = Zero-inflated Negative Binomial                     [pscl]
 #   zpo  = Zero-inflated Poisson                               [pscl]
-#   lrm  = Logistic regression                                 [stats]
-#   llm  = Log-linear model                                    [stats]
-#   llm2 = Log-linear model (pseudocount 0.001)                [stats]
 #
 # --- Other methods ---
-#   abc2 = ANCOM-BC2, with pseudo-count sensitivity filter     [ANCOMBC]
+#   abc2 = ANCOM-BC2 (settings: abc2 block below)              [ANCOMBC]
+#   abc2r = ANCOM-BC2, p = 1 for taxa that fail the pseudo-count
+#          sensitivity analysis, so the spike-in scores show the
+#          filter on (abc2r) and off (abc2)                     [ANCOMBC]
 #   adx  = ALDEx2 (ANOVA-Like Differential Expression)         [ALDEx2]
-#   msf  = MetagenomeSeq feature model (fitZIG)                [metagenomeSeq]
+#   msf  = Zero-inflated log-normal model (fitFeatureModel)    [metagenomeSeq]
+#   zig  = Zero-inflated Gaussian model (fitZig)               [metagenomeSeq]
 #   per  = Permutation test                                    [stats]
 #   sam  = SAMseq (Significance Analysis of Microarrays)       [samr]
-#   kru  = Kruskal-Wallis test (used as baseline)              [stats]
 #
 # --- Tweedieverse models (added by FALAPhyl) ---
 #   CPLM = Compound Poisson Linear Model                       [Tweedieverse]
-#   ZICP = Zero-Inflated Compound Poisson                      [Tweedieverse]
-#   ZSCP = Zero-Squeezed Compound Poisson                      [Tweedieverse]
-#   ZACP = Zero-Adjusted Compound Poisson                      [Tweedieverse]
+#   ZICP = Zero-Inflated Compound Poisson                      [glmmTMB]
+#   ZSCP = Zero-Squeezed Compound Poisson                      [glmmTMB]
+#   ZACP = Zero-Adjusted Compound Poisson                      [glmmTMB]
+#   FALAPhyl fits ZICP, ZSCP and ZACP itself with glmmTMB, because Tweedieverse
+#   can no longer fit them. In diff's Method column they are "ZICP (glmmTMB)" etc.
 #
 # --- Newer methods (added by FALAPhyl, run inside DAtest) ---
 #   lin  = LinDA, linear models on CLR data                    [MicrobiomeStat]
@@ -173,11 +175,12 @@ betapart_permutations: # How many permutations to create?
 #   zic  = ZicoSeq, permutation-based                          [GUniFrac]
 #   adxs = ALDEx2 with a scale model (gamma = 0.5)             [ALDEx2]
 # abc2 and the methods above also accept paired_DA_tests (subject as random
-# effect, permutation stratum or paired t-test), and so do CPLM, ZICP, ZSCP and
-# ZACP (subject as random effect, fitted by FALAPhyl with glmmTMB). abc
-# (ANCOM-BC 1) was removed. In the Method column, "(unpaired fallback)" after a
-# Tweedieverse code (e.g. "CPLM (unpaired fallback)") means its paired fit failed
-# and that test ran unpaired; the job log has a WARNING line with the reason.
+# effect, in ma3p as fixed effect, permutation stratum or paired t-test), and so
+# do CPLM, ZICP, ZSCP and ZACP (subject as random effect, fitted by FALAPhyl with
+# glmmTMB). abc (ANCOM-BC 1) was removed. In the Method column, "(unpaired
+# fallback)" after a Tweedieverse code (e.g. "CPLM (unpaired fallback)") means
+# its paired fit failed and that test ran unpaired; the job log has a WARNING
+# line with the reason.
 # DAtest scores every method from its spike-in runs: AUC on raw p-values, FPR
 # as the share of non-spiked features with raw p <= 0.05, and FDR and Power at
 # adjusted p <= 0.1. Built-in methods use their own adjustment (BH for most of
@@ -187,6 +190,11 @@ betapart_permutations: # How many permutations to create?
 # If an added method fails in a spike-in run, that run is dropped (WARNING in the
 # log); if it fails in every run, the job stops with the method's own error.
 #
+# DAtest's codes kru, lrm, llm and llm2 are not in this list: its spike-in cannot
+# rank them when two groups are compared, and every comparison here has two.
+# diff and paired_diff stop at the start when their list has one of them, or a
+# code that does not exist.
+#
 # Uncomment methods below to include them in the evaluation.
 # More methods = more comprehensive evaluation, but longer runtime.
 # Each method is tested at each effect size (DA_effectSize) and for
@@ -194,6 +202,7 @@ betapart_permutations: # How many permutations to create?
 
 DA_tests:
      - abc2
+     - abc2r
      - lin
      - ma3a
      - ma3p
@@ -224,10 +233,14 @@ DA_tests:
      - ttt
      - vli
      - wil
+#     - zig
 #     - znb
 #     - zpo
 #     - adx
      - CPLM
+#     - ZICP
+#     - ZSCP
+#     - ZACP
 
 
 # paired_diff ranks these methods with the group labels shuffled within each
@@ -244,7 +257,9 @@ DA_tests:
 #     them in DA_tests), and the multi-group, correlation and mva codes cannot
 #     be used here.
 # Paired fits take longer than unpaired ones (neb about 100x, lin about 20x,
-# poi about 8x): see paired_DA_runs below.
+# poi about 8x). abc2, ma3a, ma3p and CPLM are slower than lin and poi: with a
+# table of 2,000 ASVs, one of their spike-in jobs takes 40 minutes to an hour.
+# See paired_DA_runs below.
 paired_DA_tests:
      - ds2
      - ds2x
@@ -263,6 +278,7 @@ paired_DA_tests:
      - wil
      - CPLM
      - abc2
+     - abc2r
      - lin
      - ma3a
      - ma3p
@@ -294,6 +310,11 @@ DA_effectSize:
 paired_DA_runs:
      - 2
 
+# Settings of abc2 and abc2r: see data/falaphyl.yaml for the options. Three samples have no age, and abc2 leaves them out.
+abc2:
+     covariates: "age"
+     p_adj_method: holm
+     iter_control: {max_iter: 50}
 
 
 DA_minsample: # Differential abundance (DA) prefiltering step. Integer. Minimal number of samples a feature must be present in to be retained. Otherwise it will be bundled with other features as "Others"
@@ -354,14 +375,13 @@ decontam:
      threshold: 0.1
 
 # === Clinical association ===
+# See data/falaphyl.yaml for the options. The formula is the same model as covariates: [age, smoking] with
+# random_effect: subject_ID.
 clinical_association:
      variables:
           - probing_depth
           - condition
-     covariates:
-          - age
-          - smoking
-     random_effect: subject_ID
+     formula: "age + smoking + (1 | subject_ID)"
      min_prevalence: 0.1
 
 # === SIAMCAT machine learning ===
