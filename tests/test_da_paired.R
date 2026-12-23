@@ -133,7 +133,7 @@ expect(identical(format(d9), c(design_line(0, 40, 0, 0, "."), paste0("  Left out
 d6 <- rd("reversed")
 expect(identical(format(d6), c("NOTE: the rows of A!B.txt were put in the order of the table's samples.", design_line(40, 40, 20, 20))) &&
        identical(d6$group, d0$group) && identical(d6$subject, d0$subject), "1f: reordered mapping")
-# 1g. numeric subject IDs (pairwise_biom.R pads them), numeric sample IDs, a subject column with a space
+# 1g. numeric subject IDs with a space before them, numeric sample IDs, a subject column with a space
 expect(identical(format(rd("numeric")), design_line(40, 40, 20, 20)) && nlevels(rd("numeric")$subject) == 20, "1g: padded numeric subject IDs")
 expect(identical(format(rd("numids")), design_line(40, 40, 20, 20)), "1g: numeric sample IDs")
 expect(rd("spaced", "subject ID")$n_paired == 20, "1g: a subject column with a space is found under read.csv's name")

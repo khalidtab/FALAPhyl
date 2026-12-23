@@ -50,12 +50,30 @@ biom = suppressMessages(readr::read_tsv(biomFile)) %>% as.data.frame(.)
 rownames(biom) = biom[,1]
 biom[,1] = NULL
 
+# The mapping file as text: read as numbers, the sample IDs 001 and 1.10 would be 1 and 1.1. Lines without a sample ID or with
+# a # before it (QIIME 2's #q2:types) and columns without a name are left out. Only the values of the group column are read as
+# numbers when they are numbers.
+mapping = read.delim(mappingFile, check.names = FALSE, colClasses = "character", na.strings = "NA")
+mapping = mapping[grepl("^[^#]", trimws(mapping[[1]])), c(TRUE, nzchar(trimws(colnames(mapping)))[-1])]
+mapping[[1]] = trimws(mapping[[1]])
+colnames(mapping) = make.names(colnames(mapping), unique = TRUE)
+condNum = which(colnames(mapping)==condition)
+if (length(condNum) != 1) stop("Column '", condition, "' (config key group) is not in the mapping file ", mappingFile, ". Its columns are: ", paste(colnames(mapping), collapse = ", "), ".", call. = FALSE)
+mapping[[condNum]] = type.convert(mapping[[condNum]], as.is = TRUE, na.strings = character())
+
+unknown = setdiff(colnames(biom), mapping[[1]])
+if (length(unknown)) stop("Samples not found in the mapping file ", mappingFile, ": ", paste(unknown, collapse = ", "), call. = FALSE)
+absent = setdiff(mapping[[1]], colnames(biom))
+if (length(absent)) message("NOTE: ", length(absent), " sample(s) of the mapping file ", mappingFile, " are not in the table, so no comparison has them: ", paste(absent, collapse = ", "))
+
+# phyloseq gives other names to samples called 1, 2, 3 ..., so it gets the IDs with a prefix
+rownames(mapping) = paste0("ID_", mapping[[1]])
+colnames(biom) = paste0("ID_", colnames(biom))
 biom = otu_table(biom, taxa_are_rows = TRUE)
+mapping = sample_data(mapping)
 
 # Now do the required calculations on each group at a time
 ## First, find what the groups are
-mapping = import_qiime_sample_data(mappingFile)
-condNum = which(colnames(mapping)==condition)
 condName = mapping[,condNum][[1]] %>% unique(.) %>% as.character(.) %>% combn(.,2,simplify=FALSE)
 
 myPhylo = merge_phyloseq(biom,mapping)
@@ -72,6 +90,7 @@ subsetMeta  = sample_data(subsetPhylo)  %>% as.matrix(.) %>% as.data.frame(.)
 subsetMeta2 = sample_data(subsetPhylo2) %>% as.matrix(.) %>% as.data.frame(.)
 
 combinedBiom = bind_rows(subsetTable, subsetTable2)
+rownames(combinedBiom) = sub("^ID_", "", rownames(combinedBiom))
 combinedmeta = bind_rows(subsetMeta,subsetMeta2)
 
 write.table(combinedBiom,file=paste0(output,"/",myCond[1],"!",myCond[2],".tsv"), 

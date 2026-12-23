@@ -134,8 +134,10 @@ for (p in c("difftmp", "diffPairedtmp")) {
   dir.create(temp(p, "other job"), recursive = TRUE); writeLines("in use", temp(p, "other job", "A!B.tsv"))
   dir.create(temp(p, S)); for (x in c(".tsv", ".txt")) writeLines("x\ty", temp(p, S, paste0("Left!Over", x)))      # of a job that was stopped
 }
+extra <- map[1, ]; extra[[1]] <- "S99"; write_map(d, rbind(map, extra))   # a sample that the table does not have, so pairwise_biom.R has a note to write
 groups <- c("condition", "visit"); of <- function(g) paste0("test–", g, "–minAbd0minR0minS0")
-targets <- c(paste0("data/tmp/diff/EffectSize–", of(groups), "–wil"), paste0("data/diffpaired/", of(groups), "/paired_design.txt"))
+targets <- c(paste0("data/tmp/diff/EffectSize–", of(groups), "–wil"), paste0("data/diffpaired/", of(groups), "/paired_design.txt"),
+             "data/tmp/testDA_test–condition–wil–minAbd0minR0minS0–done.txt")
 r <- run_smk(d, paste("--cores 2 --", paste(shQuote(targets), collapse = " ")))
 expect(r$status == 0, paste("4: the comparisons of two group columns made at the same time failed:", show(r)))
 for (g in groups) for (x in c("diff", "diffPaired")) for (code in c("wil", "lin")) {
@@ -144,6 +146,10 @@ for (g in groups) for (x in c("diff", "diffPaired")) for (code in c("wil", "lin"
 }
 expect(all(file.exists(temp(c("difftmp", "diffPairedtmp"), "other job", "A!B.tsv"))) && identical(list.files(temp("difftmp")), "other job") &&
        identical(list.files(temp("diffPairedtmp")), "other job"), "4: a job must remove its own temporary folder, and no other")
+for (x in c(paste0("pairwiseBiom–", of(groups)), paste0("pairedDesign–", of(groups)), paste0("pairwiseBiom–", of("condition"), "–wil"))) {
+  f <- file.path(d, "data/logs", paste0(x, ".txt")); said <- if (file.exists(f)) readLines(f) else "(no such file)"
+  expect(any(grepl("NOTE.*S99", said)), paste0("4: the log ", x, ".txt must hold what pairwise_biom.R says: ", paste(tail(said, 3), collapse = " | ")))
+}
 
 # ---- 5. Methods that cannot run -----------------------------------------------------------------------------------------
 # diff and paired_diff stop while Snakemake plans them, and say what to change; other targets run with the same list.
@@ -195,5 +201,67 @@ expect(r$status == 0 && shape("test") == "16 x 16" && shape("second") == "16 x 1
 edited <- map; edited$age <- "50"; write_map(d, edited)
 r <- run_smk(d, "--cores 2 include_biom_and_meta")
 expect(r$status == 0 && same_map("test") && identical(ran(r), "biom_and_meta 1, include_biom_and_meta 1"), paste("6: a corrected mapping file must be copied again, and only this one:", ran(r)))
+
+# ---- 7. Sample IDs that look like numbers, and lines and columns that are not data --------------------------------------
+# The scripts behind diff and paired_diff, one after the other, on copies of the same data. The result tables hold no sample
+# IDs, so a copy with other IDs must give the same tables; the comparisons must hold the same samples, by their own IDs.
+chain <- function(name, ids = map[[1]], m = map, extra = character(), whole = FALSE) {
+  d <- file.path(tmp, name); dir.create(file.path(d, "split"), recursive = TRUE)
+  f <- function(x) shQuote(file.path(d, x))
+  step <- function(script, args) {
+    r <- run_script(file.path(root, "workflow/scripts", script), args)
+    expect(r$status == 0, paste0("7: ", script, " stopped on ", name, ": ", paste(tail(r$stderr, 4), collapse = " | "))); r
+  }
+  cells[[1]] <- c(cells[[1]][1], ids[match(cells[[1]][-1], map[[1]])])   # the samples of the table that stay get their new IDs
+  keep <- c(1, match(intersect(ids, cells[[1]]), cells[[1]]))
+  writeLines(c(lines[1], vapply(seq_along(cells), function(i) paste(cells[[i]][keep], collapse = "\t"), "")), file.path(d, "test.tsv"))
+  m[[1]] <- ids; write.table(m, file.path(d, "test.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+  if (length(extra)) { txt <- readLines(file.path(d, "test.txt")); writeLines(c(txt[1], extra, txt[-1]), file.path(d, "test.txt")) }
+  step("filter_biom.R", c("-i", f("test.tsv"), "-m", f("test.txt"), "-o", f("filtered.tsv")))
+  r <- step("pairwise_biom.R", c("-i", f("filtered.tsv"), "-m", f("test.txt"), "-g", "condition", "-o", f("split")))
+  out <- list(files = list.files(file.path(d, "split")), said = r$stderr)
+  side <- function(ext) read.delim(file.path(d, "split", paste0("A!B.", ext)), colClasses = "character", check.names = FALSE, quote = "")
+  out$counts <- side("tsv"); out$map <- side("txt")
+  if (whole) {
+    job <- c("-i", f("split/A!B.tsv"), "-m", f("split/A!B.txt"), "-c", "condition", "-s", "0", "-r", "0", "-a", "0")
+    pair <- c("-u", "subject_ID"); spike <- c("-e", "4", "-p", shQuote(d))
+    design <- step("DApair_design.R", c("-d", f("split"), "-c", "condition", pair, "--tests=wil", "-o", f("design.txt")))
+    out$design <- sub("^.*Paired design", "Paired design", grep("Paired design of", c(design$stdout, design$stderr), value = TRUE))
+    step("DA_test.R", c(job, "-t", "lin", "-o", f("one.tsv"))); step("DA_effectsize.R", c(job, spike, "-t", "wil", "-o", f("two.tsv")))
+    step("DApair_test.R", c(job, pair, "-t", "lin", "-o", f("three.tsv"))); step("DApair_effectsize.R", c(job, pair, spike, "-t", "wil", "--runs", "2", "-o", f("four.tsv")))
+    out$tables <- lapply(paste0(c("one", "two", "three", "four"), ".tsv"), function(x) readLines(file.path(d, x)))
+  }
+  out
+}
+map$condition <- ifelse(map$condition == "Group A", "A", "B")
+plain <- chain("plain", whole = TRUE)
+expect(identical(plain$files, c("A!B.tsv", "A!B.txt")) && nrow(plain$counts) == 16 && identical(plain$counts[[1]], plain$map[[1]]), "7: the comparison of the plain copy")
+same_split <- function(x, ids, what) {
+  to <- setNames(ids, map[[1]]); counts <- plain$counts; counts[[1]] <- unname(to[counts[[1]]])
+  expect(identical(x$counts, counts), paste("7: the counts of the comparison must be those of the plain names, for", what))
+  expect(identical(x$map[[1]], counts[[1]]) && identical(x$map$condition, plain$map$condition), paste("7: the samples and groups of the comparison must be those of the plain names, for", what))
+}
+# 1.1 and 1.10 are two samples, and two subjects
+odd <- paste0("1.", 1:16); m <- map
+m$subject_ID <- c("1.1", "1.10", "1.2", "1.20", "1.3", "1.30", "1.4", "1.40")[match(m$subject_ID, sprintf("subj%02d", 1:8))]
+x <- chain("decimal", odd, m, whole = TRUE)
+same_split(x, odd, "the IDs 1.1 to 1.16")
+expect(identical(x$design, plain$design), paste("7: the paired design must have 8 subjects, not:", paste(x$design, collapse = " | ")))
+for (i in 1:4) expect(identical(x$tables[[i]], plain$tables[[i]]), paste("7: a result table differs from the one of the plain names:", c("DA_test.R", "DA_effectsize.R", "DApair_test.R", "DApair_effectsize.R")[i]))
+# IDs of which only some change when they are read as numbers, and the numbers 1 to 16
+odd <- c("001", "002", 103:116); same_split(chain("zeros", odd), odd, "the IDs 001, 002, 103, 104 ...")
+odd <- as.character(1:16); same_split(chain("numbers", odd), odd, "the IDs 1 to 16")
+# IDs that are no names in R, with QIIME 2's row of types, an apostrophe in a cell and a last column without a name
+odd <- c(sprintf("S-%02d", 1:8), paste0(9:16, "A")); m <- map; m$Env[3] <- "Crohn's"; m[[" "]] <- ""
+same_split(chain("hyphens", odd, m, paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t")), odd, "the IDs S-01, S-02 ..., 9A, 10A ... with a row of types and an apostrophe")
+# A sample that only one of the two files has is named: with a note when it is not in the table, with a stop when it is not in the mapping file
+x <- chain("absent", c(map[[1]], "S99"), rbind(map, map[16, ])); same_split(x, map[[1]], "a mapping file with a sample that the table does not have")
+expect(length(grep("NOTE.*S99", x$said)) == 1 && !length(grep("NOTE", plain$said)), paste("7: a sample of the mapping file that is not in the table must be named:", paste(x$said, collapse = " | ")))
+write.table(map[-5, ], file.path(tmp, "short.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+short <- function(group) run_script(file.path(root, "workflow/scripts/pairwise_biom.R"), c("-i", shQuote(file.path(tmp, "plain/filtered.tsv")), "-m", shQuote(file.path(tmp, "short.txt")), "-g", group, "-o", shQuote(tmp)))
+r <- short("condition")
+expect(r$status != 0 && any(grepl(paste0("not found in the mapping file.*", map[[1]][5]), r$stderr)), paste("7: a sample of the table that is not in the mapping file must stop the script:", paste(tail(r$stderr, 4), collapse = " | ")))
+r <- short("treatment")
+expect(r$status != 0 && any(grepl("Column 'treatment' (config key group) is not in the mapping file", r$stderr, fixed = TRUE)), paste("7: a group column that the mapping file does not have:", paste(tail(r$stderr, 4), collapse = " | ")))
 
 unlink(tmp, recursive = TRUE)

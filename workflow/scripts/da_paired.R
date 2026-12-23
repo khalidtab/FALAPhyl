@@ -144,17 +144,27 @@ paired_design <- function(map, totals, group_col, subject_col, comparison, mappi
     class = "paired_design")
 }
 
+# The mapping of one comparison. The sample IDs stay text, and so does a column in which two different texts would become the
+# same number: 1.1 and 1.10 are two samples, or two subjects.
+.paired_map <- function(mapping_file) {
+  map <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE)
+  text <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE, colClasses = "character")
+  for (v in seq_along(map)) if (v == 1 || length(unique(as.character(map[[v]]))) < length(unique(text[[v]]))) map[[v]] <- text[[v]]
+  map
+}
+
 # Reads one comparison with base R (no DAtest, no tidyverse) and returns its paired_design.
 paired_read_design <- function(table_file, mapping_file, group_col, subject_col) {
-  counts <- utils::read.delim(table_file, check.names = FALSE, row.names = 1)   # samples x features, as pairwise_biom.R writes
+  n <- length(strsplit(readLines(table_file, n = 1), "\t", fixed = TRUE)[[1]])
+  counts <- utils::read.delim(table_file, check.names = FALSE, row.names = 1, colClasses = c("character", rep(NA, n - 1)))   # samples x features, as pairwise_biom.R writes
   totals <- stats::setNames(rowSums(as.matrix(counts)), trimws(rownames(counts)))
-  map <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE)
+  map <- .paired_map(mapping_file)
   paired_design(map, totals, group_col, subject_col, sub("\\.txt$", "", basename(mapping_file)), mapping_file)
 }
 
 # The samples of a comparison with no value in the group column (pairwise_biom.R makes comparisons such as "A!" of them).
 paired_no_group <- function(mapping_file, group_col) {
-  map <- utils::read.csv(mapping_file, sep = "\t", stringsAsFactors = FALSE)
+  map <- .paired_map(mapping_file)
   group <- as.character(map[[.paired_column(map, group_col, "group", mapping_file)]])
   trimws(as.character(map[[1]]))[is.na(group) | !nzchar(trimws(group))]
 }
