@@ -561,7 +561,7 @@ rule testDA_abc2: # rule testDA (DAtest.smk) for abc2 and abc2r: their settings,
    message: "Differential abundance: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}."
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DA_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DA_test.R -i {input.tsv:q} -m {input.map:q} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile:q} -t {wildcards.theTest} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log:q} 2>&1
       '''
 
 rule EffSizePowerTest_abc2: # rule EffSizePowerTest (DAtest.smk) for abc2 and abc2r
@@ -582,7 +582,7 @@ rule EffSizePowerTest_abc2: # rule EffSizePowerTest (DAtest.smk) for abc2 and ab
    message: "Effect size power testing for {wildcards.sample} – {wildcards.pairwiseCats} – test {wildcards.theTest} – Effect size {wildcards.effectSize}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DA_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -p data/tmp/ --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt -o {output} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DA_effectsize.R -i {input.tsv:q} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map:q} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -p data/tmp/ --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt -o {output:q} > {log:q} 2>&1
       '''
 
 rule testDApair_abc2: # rule testDApair (DAtest_pair.smk) for abc2 and abc2r
@@ -610,7 +610,7 @@ rule testDApair_abc2: # rule testDApair (DAtest_pair.smk) for abc2 and abc2r
    message: "Differential abundance Paired: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subjectID} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv:q} -m {input.map:q} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile:q} -t {wildcards.theTest} -u {params.subjectID} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log:q} 2>&1
       '''
 
 rule EffSizePowerTestPaired_abc2: # rule EffSizePowerTestPaired (DAtest_pair.smk) for abc2 and abc2r
@@ -633,5 +633,5 @@ rule EffSizePowerTestPaired_abc2: # rule EffSizePowerTestPaired (DAtest_pair.smk
    message: "Effect size power testing for {wildcards.sample} – {wildcards.pairwiseCats} – test {wildcards.theTest} – Effect size {wildcards.effectSize}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -u {params.subjectID} -p data/tmp/ --runs {params.runs} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt -o {output} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DApair_effectsize.R -i {input.tsv:q} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map:q} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -u {params.subjectID} -p data/tmp/ --runs {params.runs} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt -o {output:q} > {log:q} 2>&1
       '''

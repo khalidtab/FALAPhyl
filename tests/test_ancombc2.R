@@ -1581,29 +1581,29 @@ if (!nzchar(smk)) {
   expect(any(grepl("d = checkpoints.makeBiomForEffectSize.get(sample=wildcards.sample, group=wildcards.group,", rules_smk, fixed = TRUE)) &&
          !any(grepl("checkpoints.makeBiomForDAtest", rules_smk, fixed = TRUE)), "3d: abc2's diff jobs list makeBiomForEffectSize's comparisons")
   expect(r$status == 0 && count(r, "testDA_abc2") == 2 && count(r, "testDA") == 1 &&
-         sum(grepl("DA_test.R -i data/tmp/diff/EffectSize–test–condition–minAbd0.001minR5minS2–abc2", r$out, fixed = TRUE)) == 2 &&
+         sum(grepl("DA_test.R -i 'data/tmp/diff/EffectSize–test–condition–minAbd0.001minR5minS2–abc2", r$out, fixed = TRUE)) == 2 &&
          sum(grepl("--abc2='{\"alpha\": 0.05, \"conservative\": true, \"covariates\": \"age + smoking\",", r$out, fixed = TRUE)) == 2 &&
          sum(grepl("--abc2_mapping=data/test.txt", r$out, fixed = TRUE)) == 2,
          paste("3d: abc2 routing:", paste(grep("rule |abc2|total", r$out, value = TRUE), collapse = " | ")))
   # 3f. config key reference_levels (Task 11e): the module's fit and both checks get the listed columns of the group and of
-  # both formulas, the same in each; abc2's rule copies pass it as their originals do: each copy's command has every option
-  # of its original, and --abc2 and --abc2_mapping, and no other (so the effect-size copies have no --reference_levels)
+  # both formulas, the same in each; abc2's rule copies pass it as their originals do: each copy's command is its
+  # original's, with the same quotes, plus --abc2 and --abc2_mapping (so the effect-size copies have no --reference_levels)
   r <- dry("ancombc2", "reference_levels: {condition: B, smoking: \"yes\", visit: \"2\"}")
   rl <- function(v) sum(grepl(sprintf("--reference_levels='%s' > ", v), r$out, fixed = TRUE))
   expect(r$status == 0 && rl("condition=B&smoking=yes&") == 3 && rl("condition=B&") == 1 &&
          sum(grepl("ancombc2_(fit|check).R .*--reference_levels=", r$out)) == 4,
          paste("3f: the module's rules pass reference_levels:", paste(grep("reference_levels", r$out, value = TRUE), collapse = " | ")))
-  opts <- function(file, rule) {
+  cmd <- function(file, rule) {
     l <- readLines(file.path(root, "workflow", "rules", file)); i <- grep(paste0("^rule ", rule, ":"), l)
-    j <- i + grep("Rscript --vanilla", l[(i + 1):length(l)])[1]
-    sort(sub("=.*", "", regmatches(l[j], gregexpr("(?<= )--?[A-Za-z][A-Za-z_0-9]*(=\\S+)?", l[j], perl = TRUE))[[1]]))
+    trimws(l[i + grep("Rscript --vanilla", l[(i + 1):length(l)])[1]])
   }
   pairs <- list(c("DAtest.smk", "testDA", "testDA_abc2"), c("DAtest.smk", "EffSizePowerTest", "EffSizePowerTest_abc2"),
                 c("DAtest_pair.smk", "testDApair", "testDApair_abc2"), c("DAtest_pair.smk", "EffSizePowerTestPaired", "EffSizePowerTestPaired_abc2"))
-  bad <- unlist(lapply(pairs, function(k) { o <- opts(k[1], k[2]); oc <- opts("ancombc2.smk", k[3])
-    if (!identical(sort(c(o, "--abc2", "--abc2_mapping")), oc)) paste(k[3], ":", paste(oc, collapse = " "), "against", k[2], ":", paste(o, collapse = " ")) }))
-  expect(!length(bad) && "--reference_levels" %in% opts("ancombc2.smk", "testDA_abc2") && !"--reference_levels" %in% opts("ancombc2.smk", "EffSizePowerTest_abc2"),
-         paste("3f: abc2's rule copies have their originals' options:", paste(bad, collapse = " || ")))
+  own <- " --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt"
+  bad <- unlist(lapply(pairs, function(k) { o <- cmd(k[1], k[2]); oc <- cmd("ancombc2.smk", k[3])
+    if (!grepl(own, oc, fixed = TRUE) || sub(own, "", oc, fixed = TRUE) != o) paste(k[3], ":", oc, "against", k[2], ":", o) }))
+  expect(!length(bad) && grepl("--reference_levels", cmd("ancombc2.smk", "testDA_abc2"), fixed = TRUE) && !grepl("--reference_levels", cmd("ancombc2.smk", "EffSizePowerTest_abc2"), fixed = TRUE),
+         paste("3f: abc2's rule copies run their originals' commands:", paste(bad, collapse = " || ")))
   # 3e. the report caption is valid reStructuredText: rendered as Snakemake 7.32.4 renders a caption (Jinja2, then
   # docutils' publish_parts with the HTML writer), it has no system message, and p_upper_ and " *" display as written
   py <- file.path(dirname(smk), "python")
