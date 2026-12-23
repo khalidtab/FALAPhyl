@@ -164,6 +164,10 @@ v <- validate_formula("condition + Condition(age - 1)", map, "alpha", "W")
 expect(isTRUE(v$intercept) && identical(v$covariates, "age") && identical(v$terms$label, c("condition", "age")) &&
        any(startsWith(v$notes, "# NOTE: '- 1' inside Condition(age - 1) has no effect: Condition() terms are always fitted together with the intercept")),
        "2: an intercept token inside Condition() is dropped with a NOTE, and does not remove the model's intercept")
+for (f in c("0 + age + 1", "age - 1 + 1")) {
+  v <- validate_formula(f, map, "alpha", "W")
+  expect(isTRUE(v$intercept) && identical(colnames(v$mm), c("(Intercept)", "age")), paste("2: a later + 1 brings the intercept back, as in R:", f))
+}
 v <- validate_formula("condition + Condition(0 + age)", map, "dbrda", "W")
 expect(identical(v$conditions, "Condition(age)") && identical(colnames(v$Z), "age"), "2: Condition(0 + age) is Condition(age) in vegan too")
 v <- validate_formula("(condition + smoking)^2", map, "adonis2", "W")
@@ -200,6 +204,9 @@ v <- validate_formula("condition * age + probing_depth + (0 + probing_depth | su
 expect(identical(names(v$centres$centres), "age") && identical(unname(v$centres$why["probing_depth"]), "slope"), "3: a random-slope column is never centred (C7)")
 v <- validate_formula("condition + age + log(age)", map, "alpha", "W")
 expect(!length(v$centres$centres) && identical(unname(v$centres$why["age"]), "inside"), "3: a column also used inside a function is not centred")
+v <- validate_formula("condition + age + log(age):condition", map, "alpha", "W")
+expect(!length(v$centres$centres) && identical(unname(v$centres$notes), "# NOTE: age is not centred, because it is also used in condition:log(age), which would change with it; its effects are at age = 0."),
+       paste("3: the NOTE names the terms that use the column inside a function:", paste(v$centres$notes, collapse = " | ")))
 v <- validate_formula("age + age:condition", map, "alpha", "W")
 expect(!length(v$centres$centres) && identical(unname(v$centres$why["age"]), "span"), "3: centring age would change age + age:condition (no main effect of condition)")
 
@@ -216,6 +223,13 @@ wc_line <- paste("# WARNING: the within-block p-values are NA: Condition(visit) 
 expect(identical(within_condition_line(v$frame, v$Z, v$frame$subject_ID, "subject_ID", v$conditions), wc_line), "4: Condition(visit) varies within subjects: the WARNING line, which names Condition(visit)")
 v2 <- validate_formula("condition + Condition(smoking)", map, "dbrda", "W")
 expect(is.null(within_condition_line(v2$frame, v2$Z, v2$frame$subject_ID, "subject_ID", v2$conditions)), "4: Condition(smoking) is constant within subjects: no WARNING")
+# a column that varies little within the blocks, compared with its size, is not constant: the age at each visit (years, 0.2
+# apart), and the time of sampling in seconds since 1970 (1.7e9, visits a minute apart). Only rounding errors are ignored
+m5 <- map; m5$age_visit <- m5$age + 0.2 * (m5$visit - 1); m5$taken <- 1.7e9 + 60 * m5$visit
+v5 <- validate_formula("condition + Condition(age_visit)", m5, "dbrda", "W")
+expect(identical(within_condition_line(v5$frame, v5$Z, v5$frame$subject_ID, "subject_ID", v5$conditions), gsub("Condition(visit)", "Condition(age_visit)", wc_line, fixed = TRUE)),
+       "4: Condition(age_visit) varies within subjects by 0.4 years: the WARNING")
+expect(identical(term_schemes(m5, "taken + smoking", m5$subject_ID), c(taken = "within", smoking = "whole")), "4: a time that varies within subjects by two minutes in 1.7e9 seconds is permuted within them")
 # Crosscheck item 18: a within-block term that also varies between blocks, next to another within-block term, earlier or
 # later (vegan divides by the full model's residual under every by). The share is that of the part of the term its test
 # uses: its columns after the Condition() columns and, by margin, all the other columns; by terms, those of the terms

@@ -889,6 +889,16 @@ expect(r$status == 0 && max(Ee) > 4 &&
 r <- run_bm("condition + Condition(probing_depth)", blocks = "subject_ID", perms = "19")
 expect(r$status == 0 && is.na(p_of(r, "condition")) && any(startsWith(r$out, "# WARNING: the within-block p-values are NA: Condition(probing_depth) varies within the blocks of subject_ID")),
        "14: a condition that varies within blocks: NA with the WARNING")
+r <- run_bm("condition + Condition(probing_depth)", by = "none", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && is.na(p_of(r, "Model")) && any(startsWith(r$out, "# WARNING: the within-block p-values are NA: Condition(probing_depth) varies within the blocks of subject_ID")),
+       "14: the same for the overall test, by none")
+# a column of Condition() that adds nothing to the others (age, constant within each subject, next to subject_ID) is left out
+# of the fit with a NOTE: vegan stops on it by terms
+for (by in c("terms", "margin")) {
+  r <- run_bm("condition + Condition(subject_ID + age)", by = by, blocks = "subject_ID", perms = "19")
+  expect(r$status == 0 && !is.na(p_of(r, "condition")) && any(startsWith(r$out, "# NOTE: age (in Condition(subject_ID + age)) adds nothing")),
+         paste("14: Condition(subject_ID + age) by", by, "- the NOTE and a p-value; got:", paste(c(tail(r$stderr, 2), grep("NOTE", r$out, value = TRUE)), collapse = " | ")))
+}
 r <- run_bm("condition + Condition(subject_ID)", blocks = "subject_ID", perms = "19")
 expect(r$status == 0 && !is.na(p_of(r, "condition")) && !any(grepl("WARNING", r$out)), "14: Condition(subject_ID) with blocks of subject_ID: tested within blocks")
 r <- run_bm("condition + Condition(probing_depth + subject_ID)", blocks = "subject_ID", perms = "19")
