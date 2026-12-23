@@ -215,9 +215,8 @@ expect(!any(file.exists(r$files)), "no decontam output when no sample is left")
 # ---- pipeline checks: Snakemake 7.32.4 with local R, no conda ------------------------
 # Each check runs in its own scratch directory holding a copy of workflow/ and the data files it needs. A filtered
 # table placed in data/tsv/ is used as it is (its biom file is absent), so no biom CLI is needed.
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
-expect(nzchar(smk) && file.exists(smk), "snakemake 7 not found: set FALAPHYL_SNAKEMAKE to its path")
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) skip_rest("test_qc_decontam.R parts 12 to 14 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
 cfg_lines <- readLines(file.path(root, "tests", "falaphyl_test.yaml"))
 set_top <- function(l, key, value) {   # top-level key: replace its line and its list items with "key: value"
   i <- grep(paste0("^", key, ":"), l); stopifnot(length(i) == 1)

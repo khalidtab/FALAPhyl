@@ -510,10 +510,9 @@ expect(identical(r4_syntax(probe), paste0(basename(probe), c(":1 \\", ":1 |>", "
        paste("4a: the syntax check missed R >= 4.0 syntax:", paste(r4_syntax(probe), collapse = "; ")))
 r4 <- unlist(lapply(file.path(scripts, c("da_paired.R", "da_custom_methods.R", "DApair_design.R")), r4_syntax))
 expect(!length(r4), paste("4a: R >= 4.0 syntax in a file the checkpoint runs on R 3.6.3:", paste(r4, collapse = "; ")))
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 if (!nzchar(smk)) {
-  message("SKIP test_da_paired.R part 4b (the rules): snakemake not found; set FALAPHYL_SNAKEMAKE")
+  skip("test_da_paired.R part 4b (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   wd <- file.path(tmp, "rules"); dir.create(file.path(wd, "data"), recursive = TRUE)
   invisible(file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")))

@@ -193,10 +193,9 @@ expect(nrow(r$tab) == 240 && all(grepl("^per SD", r$tab$contrast)), "renamed col
 #    and the only covariate) empty covariates too. Snakemake's :q leaves an empty value unquoted, so a "-c {...:q}"
 #    command stopped with 'short flag "c" requires an argument'. Only the clinical rules run: the feature table and
 #    the mapping file are put in place, as rules filter_biom and the user would.
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 if (!nzchar(smk)) {
-  message("SKIP test_clinical.R part 9 (the rule): snakemake not found; set FALAPHYL_SNAKEMAKE")
+  skip("test_clinical.R part 9 (the rule)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   wd <- file.path(tmp, "rule")
   dir.create(file.path(wd, "data", "tsv"), recursive = TRUE)

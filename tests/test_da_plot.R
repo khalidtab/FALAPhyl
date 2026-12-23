@@ -282,10 +282,9 @@ expect(r$status != 0 && any(grepl("DA_tests", r$stderr, fixed = TRUE)),
 # M. The rules pass the configured codes and effect sizes, spelled as Snakemake spells them in the folder names (2.5,
 #    1e-05 for 0.00001, 4.0): DA_tests to the diff plot and paired_DA_tests to the paired_diff plot, both with
 #    DA_effectSize. Seen in the commands of a dry run.
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 if (!nzchar(smk)) {
-  message("SKIP test_da_plot.R part M (the rules): snakemake not found; set FALAPHYL_SNAKEMAKE")
+  skip("test_da_plot.R part M (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   wd <- file.path(tmp, "rules"); dir.create(file.path(wd, "data"), recursive = TRUE)
   invisible(file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")))

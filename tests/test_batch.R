@@ -251,15 +251,10 @@ expect(r$status == 0 && any(startsWith(d$header, "# Note: SourceSink is determin
 expect(identical(d$sec$association$flag, c("none", "none")), "Env and SourceSink are not CONFOUNDED with the fixture batch")
 
 # 13-14. Snakemake level (fix round 1), on a copy of the fixture: needs snakemake and the biom CLI
-find_tool <- function(var, name, local) {
-  p <- Sys.getenv(var, Sys.which(name))
-  if (!nzchar(p) && file.exists(local)) p <- local
-  p
-}
-smk <- find_tool("FALAPHYL_SNAKEMAKE", "snakemake", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-biom <- find_tool("FALAPHYL_BIOM", "biom", "/Users/khaled/.local/share/mamba/envs/biom/bin/biom")
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+biom <- find_program("FALAPHYL_BIOM", "biom")
 if (!nzchar(smk) || !nzchar(biom)) {
-  message("test_batch.R: snakemake or biom not found (FALAPHYL_SNAKEMAKE, FALAPHYL_BIOM); skipping the Snakemake-level tests")
+  skip("test_batch.R parts 13 and 14 (the rules)", "snakemake or biom", "FALAPHYL_SNAKEMAKE and FALAPHYL_BIOM")
 } else {
   tool_env <- c(paste0("PATH=", shQuote(paste(dirname(biom), R.home("bin"), Sys.getenv("PATH"), sep = ":"))), r_libs_env())
   setup_wd <- function(name) {   # a working directory with the workflow and the fixture as sample "test"

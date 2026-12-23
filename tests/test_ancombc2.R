@@ -6,7 +6,7 @@
 # skipped without one. Part 3: the rules (ancombc2.smk), with snakemake -n.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
-ancombc_lib <- Sys.getenv("FALAPHYL_ANCOMBC_LIB", path.expand("~/.local/share/falaphyl/test-rlib-ancombc"))
+ancombc_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
 v216 <- tryCatch(utils::packageVersion("ANCOMBC", lib.loc = c(ancombc_lib, test_lib)) >= "2.16.0", error = function(e) FALSE)
 # Part 1 runs with ANCOMBC 2.16.0, as FALAPhyl's DAtest environment has it, when a library has it; abc2 also runs with older
 # versions (conservative: false then stops)
@@ -744,7 +744,7 @@ expect(is.data.frame(rp) && !"cov1_" %in% names(df_o) && abs(df_o[["predictorL2_
 
 # ---- 2. The module's scripts ----
 if (!isTRUE(v216)) {
-  message("SKIP test_ancombc2.R part 2 (the ancombc2 module): no library with ANCOMBC 2.16.0 or later; set FALAPHYL_ANCOMBC_LIB")
+  skip("test_ancombc2.R part 2 (the ancombc2 module)", "an R library with ANCOMBC 2.16.0 or later", "FALAPHYL_ANCOMBC_LIB")
 } else {
   defaults <- list(fix_formula = "", rand_formula = "", group = "", levels = list(), tax_level = "feature", p_adj_method = "holm",
     alpha = 0.05, prv_cut = 0.1, lib_cut = 0, s0_perc = 0.05, pseudo = 0, pseudo_sens = TRUE, conservative = TRUE,
@@ -1103,9 +1103,10 @@ if (!isTRUE(v216)) {
   # the rule's taxonomy file (ancombc2_taxonomy.py, in the biom environment) from an HDF5 biom whose taxonomy is a list
   # and missing for 100 features, and from a JSON biom whose taxonomy is one text (biom convert --header-key taxonomy
   # stops on the first and splits the second into characters)
-  biom_py <- Sys.getenv("FALAPHYL_BIOM_PYTHON", path.expand("~/.local/share/mamba/envs/biom/bin/python"))
-  if (!file.exists(biom_py)) {
-    message("SKIP test_ancombc2.R 2f, the taxonomy of biom files: no python with biom; set FALAPHYL_BIOM_PYTHON")
+  # a python with the package biom: the variable's, else the one next to the program biom
+  biom_py <- find_program("FALAPHYL_BIOM_PYTHON", file.path(dirname(find_program("FALAPHYL_BIOM", "biom")), "python"))
+  if (!nzchar(biom_py)) {
+    skip("test_ancombc2.R 2f (the taxonomy of biom files)", "a python with the package biom", "FALAPHYL_BIOM_PYTHON")
   } else {
     gen <- file.path(tmp, "mkbiom.py")
     writeLines(c("import sys, numpy as np", "from biom import Table", "from biom.util import biom_open",
@@ -1421,10 +1422,9 @@ if (!isTRUE(v216)) {
 }
 
 # ---- 3. The rules ----
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 if (!nzchar(smk)) {
-  message("SKIP test_ancombc2.R part 3 (the rules): snakemake not found; set FALAPHYL_SNAKEMAKE")
+  skip("test_ancombc2.R part 3 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   wd <- file.path(tmp, "rules"); dir.create(file.path(wd, "data"), recursive = TRUE)
   invisible(file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")))
@@ -1557,7 +1557,7 @@ if (!nzchar(smk)) {
                "sys.stdout.write(docutils.core.publish_parts(t, writer_name='html')['body'])"), pyf)
   cap <- if (file.exists(py)) suppressWarnings(system2(py, c(shQuote(pyf), shQuote(file.path(root, "workflow", "report", "ancombc2.rst"))), stdout = TRUE, stderr = FALSE)) else structure(character(), status = 3L)
   if (identical(attr(cap, "status"), 3L)) {
-    message("SKIP test_ancombc2.R 3e (the report caption): no python with jinja2 and docutils next to snakemake")
+    skip("test_ancombc2.R 3e (the report caption)", "a python with jinja2 and docutils next to snakemake", "FALAPHYL_SNAKEMAKE")
   } else {
     capt <- paste(cap, collapse = "\n")
     expect(is.null(attr(cap, "status")) && !grepl("system-message", capt, fixed = TRUE) && grepl("ANCOM-BC2 analysis &quot;full&quot; of test", capt, fixed = TRUE) &&

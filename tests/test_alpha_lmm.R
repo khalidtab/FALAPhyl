@@ -283,11 +283,9 @@ expect(r$status == 0 && any(grepl("^# NOTE: the formula has no tested term, so t
        "11: Condition() terms only: the intercept at the reference level, the mean or 0")
 
 # 12. a model name that is not a plain file-name word (here with a space) stops Snakemake at parse time with the key and
-# the name; the unquoted shell line used to split it into a stray log file and a bad option. Needs snakemake:
-# FALAPHYL_SNAKEMAKE, else the falaphyl-smk env's, else the one on the PATH.
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
-if (nzchar(smk) && file.exists(smk)) {
+# the name; the unquoted shell line used to split it into a stray log file and a bad option.
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (nzchar(smk)) {
   wd <- file.path(tmp, "smk"); dir.create(file.path(wd, "data"), recursive = TRUE)
   file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))
   file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(wd, "data"))
@@ -303,7 +301,7 @@ if (nzchar(smk) && file.exists(smk)) {
   s <- smk_list(c(test_cfg, file.path(wd, "space.yaml")))
   expect(s$status != 0 && grepl("alpha_models", s$out) && grepl("'main model'", s$out),
          paste("a model name with a space must stop Snakemake at parse time, naming alpha_models and the name:", s$out))
-} else message("test_alpha_lmm.R: snakemake not found (set FALAPHYL_SNAKEMAKE); block 12, the model-name check, was skipped")
+} else skip("test_alpha_lmm.R part 12 (the model name)", "snakemake", "FALAPHYL_SNAKEMAKE")
 
 # 13. (Task 11c) prepare_model() in model_utils.R is shared with the beta models, which check their blocks column on their
 #     own: an alpha model's sample with a blank random-effect value is still dropped and reported, not a stop

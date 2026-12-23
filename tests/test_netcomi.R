@@ -3,9 +3,11 @@ root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 
 # NetCoMi and its GitHub-only dependencies are installed in their own test library (the shared one has an rbiom
-# that breaks mia). run_nc is run_script with that library put first on R_LIBS when the directory exists.
-netcomi_lib <- "/private/tmp/claude-501/s/430263002609/scratchpad/Rlib_netcomi"
-run_nc <- function(script, args = character()) run_script(script, args, first_libs = netcomi_lib[dir.exists(netcomi_lib)])
+# that breaks mia). run_nc is run_script with that library, when there is one, put first on R_LIBS.
+netcomi_lib <- find_lib("FALAPHYL_NETCOMI_LIB", "test-rlib-netcomi")
+if (!nzchar(system.file(package = "NetCoMi", lib.loc = c(netcomi_lib, test_lib, .libPaths()))))
+  skip_rest("test_netcomi.R (all of it)", "an R library with NetCoMi", "FALAPHYL_NETCOMI_LIB")
+run_nc <- function(script, args = character()) run_script(script, args, first_libs = netcomi_lib)
 
 tsv <- file.path(root, "tests", "data", "test.tsv")
 map <- file.path(root, "tests", "data", "test.txt")

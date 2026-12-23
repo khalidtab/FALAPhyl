@@ -214,11 +214,9 @@ expect(sum(read_out(r$out$table)$taxon == "Other") == 60, "the Other bin must st
 # 15. Snakemake (review finding, fix round 1): the target composition runs whenever it is asked for, as there is no on/off
 #     switch. The shipped block and the test block schedule jobs, a config file without the block schedules none and
 #     says so, and an `enabled` key (or any unknown setting) stops with a message naming it. Skipped without snakemake.
-smk <- c(Sys.getenv("FALAPHYL_SNAKEMAKE"), Sys.which("snakemake"),
-         file.path(Sys.getenv("HOME"), ".local/share/mamba/envs/falaphyl-smk/bin/snakemake"))
-smk <- smk[nzchar(smk) & file.exists(smk)]
-if (!length(smk)) {
-  cat("SKIP test 15 of test_composition.R: snakemake not found (set FALAPHYL_SNAKEMAKE)\n")
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) {
+  skip("test_composition.R part 15 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   wd <- file.path(tmp, "smk"); dir.create(file.path(wd, "data"), recursive = TRUE)
   file.copy(file.path(root, "workflow"), wd, recursive = TRUE)
@@ -234,7 +232,7 @@ if (!length(smk)) {
   }
   dry <- function(cfg, extra = character()) {   # cfg becomes the default config file data/falaphyl.yaml
     writeLines(cfg, file.path(wd, "data", "falaphyl.yaml"))
-    cmd <- paste("cd", shQuote(wd), "&&", shQuote(smk[1]), "composition -n -s workflow/snakefile --cores 1",
+    cmd <- paste("cd", shQuote(wd), "&&", shQuote(smk), "composition -n -s workflow/snakefile --cores 1",
                  paste(shQuote(extra), collapse = " "), "2>&1")
     out <- suppressWarnings(system(cmd, intern = TRUE))
     list(status = if (is.null(attr(out, "status"))) 0 else attr(out, "status"), out = out)

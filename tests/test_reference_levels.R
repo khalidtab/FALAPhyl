@@ -440,12 +440,11 @@ if (nzchar(system.file(package = "DAtest", lib.loc = c(if (nzchar(test_lib)) tes
     expect(t2[[col]][t2$Feature == "f5"] > 0 && isTRUE(all.equal(t2[[col]], -t0[[col]])) && all(t2$reference == "healthy"), paste("3: paired", code, "signs turned to the reference"))
     expect(if (code == "adxs") identical(t2$pval, t0$pval) else isTRUE(all.equal(t2$pval, t0$pval)), paste("3: paired", code, "the same p-values"))
   }
-} else message("test_reference_levels.R: DAtest not found; part 3 was skipped")
+} else skip("test_reference_levels.R part 3 (differential abundance)", "an R library with DAtest", "FALAPHYL_TEST_LIB")
 
 # ---- 4. parse time (needs snakemake): the YAML shape, the column and level in the mapping files, the rules' options
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
-if (nzchar(smk) && file.exists(smk)) {
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (nzchar(smk)) {
   wd <- file.path(tmp, "smk"); dir.create(file.path(wd, "data"), recursive = TRUE)
   file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))
   file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(wd, "data"))
@@ -513,4 +512,4 @@ if (nzchar(smk) && file.exists(smk)) {
            paste("4: rule", r[2], "passes the key of the group column and the full mapping file"))
   for (r in list(c("DAtest.smk", "EffSizePowerTest"), c("DAtest_pair.smk", "EffSizePowerTestPaired")))
     expect(!grepl("reference", rule_of(r[1], r[2])), paste("4: rule", r[2], "does not carry the key"))
-} else message("test_reference_levels.R: snakemake not found (set FALAPHYL_SNAKEMAKE); part 4 was skipped")
+} else skip("test_reference_levels.R part 4 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")

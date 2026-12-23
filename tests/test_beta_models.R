@@ -606,10 +606,9 @@ expect(identical(axis_F_note(c(0.02, 0.4, NA), TRUE, "2.7.5"), paste0(fnote_txt,
 # 10. blocks resolver (Snakemake dry runs): the model's blocks wins; absent, null, "" or [] falls back to beta_blocks; none or
 #     false means free; the column reaches the scripts shell-quoted, with where it came from (E7: an empty value is ''), and
 #     config subjectID only when neither key is set. A malformed beta_blocks stops only these jobs.
-smk <- Sys.getenv("FALAPHYL_SNAKEMAKE", "/Users/khaled/.local/share/mamba/envs/falaphyl-smk/bin/snakemake")
-if (!file.exists(smk)) smk <- unname(Sys.which("snakemake"))
-if (!nzchar(smk) || !file.exists(smk)) {
-  message("test_beta_models.R: snakemake not found (set FALAPHYL_SNAKEMAKE); sections 10 and 11 (the blocks resolver and the runs through Snakemake) were skipped")
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) {
+  skip("test_beta_models.R parts 10 and 11 (the blocks resolver and the runs through Snakemake)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   cfg0 <- readLines(file.path(root, "tests", "falaphyl_test.yaml"))
   bline <- which(cfg0 == '       blocks: ""')
