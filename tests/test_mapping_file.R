@@ -1,0 +1,138 @@
+# workflow/rules/mapping_file.py: the mapping files as the rules read them while Snakemake plans the jobs.
+# Part 1: mapping_table() and mapping_key(), run by Snakemake as the rule files run them; mapping_table() reads a file as
+# read_mapping() (model_utils.R) does. Part 2: real runs. The filtered table and what is made from it follow the samples of
+# the mapping file, and an edit of a column that they do not use runs nothing.
+root <- if (exists("here")) dirname(here) else normalizePath(".")
+if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
+source(file.path(root, "workflow", "scripts", "model_utils.R"))
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) skip_rest("test_mapping_file.R (all of it)", "snakemake", "FALAPHYL_SNAKEMAKE")
+tmp <- tempfile("mapping"); dir.create(tmp)
+biom <- find_program("FALAPHYL_BIOM", "biom")
+run_smk <- function(d, args) {   # args: the targets with an en dash as written, in a UTF-8 locale (helpers.R, run_script)
+  if (nzchar(utf8_locale)) { old <- Sys.getlocale("LC_CTYPE"); on.exit(Sys.setlocale("LC_CTYPE", old)); Sys.setlocale("LC_CTYPE", utf8_locale) }
+  cmd <- sprintf("cd %s && PATH=%s %s %s %s 2>&1", shQuote(d), shQuote(paste(c(R.home("bin"), Sys.getenv("PATH"), if (nzchar(biom)) dirname(biom)), collapse = ":")),
+                 paste(r_libs_env(), collapse = " "), shQuote(smk), args)
+  out <- suppressWarnings(system(cmd, intern = TRUE))
+  list(status = if (is.null(attr(out, "status"))) 0 else attr(out, "status"), out = as.character(out))
+}
+idle <- function(r) r$status == 0 && any(grepl("Nothing to be done", r$out, fixed = TRUE))
+show <- function(r) paste(tail(r$out, 12), collapse = " | ")
+
+# ---- 1. The functions ------------------------------------------------------------------------------------------------
+d <- file.path(tmp, "functions"); dir.create(file.path(d, "data"), recursive = TRUE)
+map <- c("#SampleID\tcondition\tage\tnote", "001\tA\t40\tx", "1.10\tA\t41\t", "S-3\tB\tNA\ty z", "1e5\tB\t43\tNone")
+put <- function(name, lines, sep = "\n") { con <- file(file.path(d, "data", paste0(name, ".txt")), "wb"); on.exit(close(con)); invisible(writeBin(charToRaw(paste0(paste(lines, collapse = sep), sep)), con)) }
+put("plain", map)
+put("types", append(map, "#q2:types\tcategorical\tnumeric\tcategorical", 1))          # QIIME 2's row of column types
+put("comment", c(map, "#S9\tC\t1\tleft out"))
+put("nameless", paste0(c(map[1], map[-1]), c("\t", rep("\tz", 4))))                    # a last column without a name
+put("middle", sub("^([^\t]*\t[^\t]*)", "\\1\t", map))                                  # an empty column without a name, second to last
+put("crlf", map, "\r\n"); put("bom", c(paste0("\xef\xbb\xbf", map[1]), map[-1]))
+put("blank_line", append(map, "", 3))
+put("quoted", sub("y z", "\"y z\"", map, fixed = TRUE))
+put("no_id_name", sub("#SampleID", "", map, fixed = TRUE))                             # as R's write.table() writes a table with row names
+put("age", sub("\t43\t", "\t44\t", map, fixed = TRUE))                                 # one value of a column changed
+put("level", sub("S-3\tB", "S-3\tA", map, fixed = TRUE))
+put("removed", map[-3]); put("added", c(map, "S-5\tB\t50\tq")); put("renamed", sub("^001\t", "1\t", map)); put("reordered", map[c(1, 3, 2, 4, 5)])
+put("no_age", sub("^([^\t]*\t[^\t]*)\t[^\t]*", "\\1", map)); put("empty", character(), "")
+put("latin1", sub("y z", "caf\xe9", map, fixed = TRUE)); dir.create(file.path(d, "data", "folder.txt"))
+all_cols <- '["condition", "age", "note"]'
+code <- c(
+  'import json, os',
+  sprintf('include: "%s"', file.path(root, "workflow", "rules", c("config_checks.py", "mapping_file.py"))),
+  'res = {"tables": {}, "keys": {}, "ids": {}}',
+  'for f in sorted(os.listdir("data")):',
+  '    s = f[:-4]',
+  '    if s != "folder": res["tables"][s] = mapping_table(s)',
+  '    res["ids"][s] = mapping_key(s, [])',
+  '    for c in (["condition"], ["age"], ["condition", "age"]): res["keys"][s + ":" + "+".join(c)] = mapping_key(s, c)',
+  'res["ids"]["missing"] = mapping_key("missing", []); res["keys"]["missing:age"] = mapping_key("missing", ["age"])',
+  'res["none"] = mapping_table("missing") is None',
+  'res["same"] = [mapping_key("plain", c) for c in (["age", "condition"], ("condition", "age", "age"), {"condition", "age"}, ["condition", "age", "", None])]',
+  'res["text"] = [mapping_key("plain", "age"), mapping_key("plain", ["age"])]',
+  'before = mapping_table("plain")',
+  'res["cached"] = mapping_table("plain") is before',
+  # the same size and another time: read again
+  'st = os.stat("data/plain.txt"); t = open("data/plain.txt").read(); open("data/plain.txt", "w").write(t.replace("40", "48"))',
+  'os.utime("data/plain.txt", ns=(st.st_atime_ns, st.st_mtime_ns + 1)); res["reread"] = mapping_table("plain")[1][0]',
+  'json.dump(res, open("results.json", "w"))',
+  'rule all:')
+writeLines(code, file.path(d, "Snakefile"))
+r <- run_smk(d, "-n --cores 1 all")
+expect(r$status == 0, paste("1: Snakemake failed:", show(r)))
+res <- jsonlite::fromJSON(file.path(d, "results.json"), simplifyVector = FALSE)
+as_text <- function(t) list(header = unlist(t[[1]]), rows = lapply(t[[2]], unlist))
+plain <- list(header = strsplit(map[1], "\t")[[1]], rows = strsplit(paste0(map[-1], "\t"), "\t"))   # "\t" at the end keeps an empty last cell
+for (s in c("plain", "types", "comment", "nameless", "middle", "crlf", "bom", "blank_line", "quoted"))
+  expect(identical(as_text(res$tables[[s]]), plain), paste0("1: mapping_table(\"", s, "\"): ", paste(unlist(res$tables[[s]]), collapse = " ")))
+expect(identical(as_text(res$tables$no_id_name), list(header = c("", plain$header[-1]), rows = plain$rows)), "1: the first column holds the IDs, also without a name")
+expect(isTRUE(res$none) && !length(unlist(res$tables$empty)), "1: no file gives None, and an empty file an empty table")
+# the scripts' reader sees the same samples and columns
+for (s in setdiff(names(res$tables), c("empty", "bom"))) {
+  m <- read_mapping(file.path(d, "data", paste0(s, ".txt")), id = NULL)
+  expect(identical(colnames(m), unlist(res$tables[[s]][[1]])) && identical(m[[1]], vapply(res$tables[[s]][[2]], `[[`, "", 1)) &&
+         identical(m$condition, vapply(res$tables[[s]][[2]], `[[`, "", 2)), paste0("1: read_mapping() and mapping_table() must agree on ", s))
+}
+id <- function(s) res$ids[[s]]; key <- function(s, cols) res$keys[[paste0(s, ":", cols)]]
+expect(all(grepl("^[0-9a-f]{8,}$", unlist(res$ids[setdiff(names(res$ids), c("missing", "folder"))]))), "1: a key is a short hexadecimal text")
+for (s in c("types", "comment", "nameless", "middle", "crlf", "bom", "blank_line", "quoted", "no_id_name", "age", "level", "no_age", "latin1"))
+  expect(identical(id(s), id("plain")), paste("1: the samples are the same, so the key must be:", s))
+for (s in c("removed", "added", "renamed", "reordered", "empty", "missing", "folder"))
+  expect(!identical(id(s), id("plain")), paste("1: other samples or another order must give another key:", s))
+expect(identical(key("level", "age"), key("plain", "age")) && !identical(key("level", "condition"), key("plain", "condition")) &&
+       !identical(key("age", "condition+age"), key("plain", "condition+age")) && identical(key("age", "condition"), key("plain", "condition")),
+       "1: a key follows the columns it is given, and no other")
+expect(!identical(key("no_age", "age"), key("plain", "age")), "1: a column that is not in the file must give another key than one that is")
+expect(length(unique(unlist(res$same))) == 1 && identical(res$same[[1]], key("plain", "condition+age")) && identical(res$text[[1]], res$text[[2]]),
+       "1: the order of the columns, a repeated one, an empty one and a single name must not matter")
+expect(identical(id("missing"), res$keys[["missing:age"]]), "1: without the file the key is a fixed text")
+expect(isTRUE(res$cached) && identical(res$reread[[3]], "48"), "1: a file is read once, and again when it has changed")
+
+# ---- 2. Real runs (local R and biom, no conda) -----------------------------------------------------------------------
+# Two samples: `test` is the fixture, and `big` its table six times, so that data/tsv/big.tsv is over 100 kB: Snakemake
+# compares such files by time only, not by their content. The alpha diversity is made from the filtered table.
+if (!nzchar(biom)) skip_rest("test_mapping_file.R part 2 (real runs)", "biom", "FALAPHYL_BIOM")
+d <- file.path(tmp, "runs"); dir.create(file.path(d, "data"), recursive = TRUE)
+invisible(file.symlink(file.path(root, "workflow"), file.path(d, "workflow")))
+invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(d, "data")))
+fixture <- readLines(file.path(root, "tests", "data", "test.tsv"))
+make_biom <- function(lines, name) {
+  f <- file.path(tmp, paste0(name, ".tsv")); writeLines(lines, f)
+  st <- system2(biom, c("convert", "-i", shQuote(f), "-o", shQuote(file.path(d, "data", paste0(name, ".biom"))), "--to-json", "--table-type='OTU table'"), stdout = FALSE, stderr = FALSE)
+  expect(st == 0, "2: biom convert failed")
+}
+make_biom(fixture, "test")
+make_biom(c(fixture[1:2], unlist(lapply(1:6, function(i) sub("\t", paste0("_copy", i, "\t"), fixture[-(1:2)], fixed = TRUE)))), "big")
+full <- readLines(file.path(root, "tests", "data", "test.txt"))
+write_maps <- function(lines) for (s in c("test", "big")) writeLines(lines, file.path(d, "data", paste0(s, ".txt")))
+writeLines(c("mysample: [test, big]", "decontam: {enabled: true, method: frequency, neg_column: \"\"}"), file.path(d, "run.yaml"))
+made <- function(s) file.path(d, "data", c("tsv", "alpha_div"), c(paste0(s, ".tsv"), paste0("calc_", s, "–Shannon.txt")))
+run <- function(targets = c(made("test"), made("big"))) {
+  r <- run_smk(d, paste("-s workflow/snakefile --configfile run.yaml --cores 1", paste(shQuote(sub(paste0(d, "/"), "", targets, fixed = TRUE)), collapse = " ")))
+  expect(r$status == 0, paste("2: Snakemake failed:", show(r)))
+  r
+}
+samples <- function(s) c(ncol(read.delim(made(s)[1], check.names = FALSE, quote = "", nrows = 2)) - 1, nrow(read.delim(made(s)[2], check.names = FALSE)))
+write_maps(full)
+r <- run()
+expect(file.size(made("test")[1]) < 1e5 && file.size(made("big")[1]) > 1e5, "2: one table must be under and one over 100 kB")
+expect(identical(samples("test"), c(60, 60)) && identical(samples("big"), c(60, 60)), "2: all 60 samples at first")
+# a column that they do not use
+age <- match("age", strsplit(full[1], "\t")[[1]])
+cells <- strsplit(full, "\t"); edited <- vapply(seq_along(cells), function(i) { v <- cells[[i]]; if (i > 1) v[age] <- "33"; paste(v, collapse = "\t") }, "")
+write_maps(edited)
+r <- run(); expect(idle(r), paste("2: an edit of the age column must run nothing:", show(r)))
+# a sample taken out of the mapping file, and put back
+write_maps(edited[-6]); r <- run()
+expect(identical(samples("test"), c(59, 59)) && identical(samples("big"), c(59, 59)),
+       paste("2: a removed sample must leave the table and the alpha values, of a small and of a large table:", paste(samples("test"), samples("big"), collapse = " "), show(r)))
+expect(idle(run()), "2: a second run must do nothing")
+write_maps(edited); r <- run()
+expect(identical(samples("test"), c(60, 60)) && identical(samples("big"), c(60, 60)), paste("2: an added sample must come into both:", show(r)))
+# a cleaned table whose mapping file is written in the same run (after Snakemake planned the jobs)
+r <- run(made("test_decontam"))
+expect(any(grepl("decontam_biom", r$out)) && samples("test_decontam")[1] == 60, paste("2: decontam must run first:", show(r)))
+r <- run(made("test_decontam")); expect(idle(r), paste("2: a second run on test_decontam must do nothing:", show(r)))
+
+unlink(tmp, recursive = TRUE)

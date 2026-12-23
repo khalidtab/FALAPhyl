@@ -17,6 +17,8 @@ rule filter_biom: # Remove samples that are not in the mapping file
       "data/tsv/{sample}_full.tsv"
    output:
       "data/tsv/{sample}.tsv"
+   params:
+      samples=lambda w: mapping_key(w.sample, [])   # mapping_file.py: a sample added to or removed from the mapping file remakes the table
    message: "Removing any samples from the biom file that is not part of the mapping file for {wildcards.sample}"
    shell: 
       "Rscript --vanilla ./workflow/scripts/filter_biom.R -i {input} -o {output} -m data/{wildcards.sample}.txt "
