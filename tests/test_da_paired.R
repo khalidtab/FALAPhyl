@@ -142,7 +142,7 @@ expect(identical(err_of(rd("complete", "")), paste0("paired_diff needs the subje
   "mapping-file column that names the subject (for example the patient).")), "1h: empty subject column")
 expect(identical(err_of(rd("complete", "patient")), paste0("Column 'patient' (config key subjectID) is not in the mapping file ",
   cmp_file("complete", ".txt"), ". Its columns are: X.SampleID, condition, age, smoking, subject_ID, visit, batch, ",
-  "probing_depth, SourceSink, Env, st_id, neg_control, dna_conc.")), "1h: unknown subject column")
+  "probing_depth, SourceSink, Env, st_id, neg_control, dna_conc, condition_color.")), "1h: unknown subject column")
 expect(identical(err_of(rd("misaligned")), paste0("The samples of the table and of the mapping file ", cmp_file("misaligned", ".txt"),
   " differ (only in the table: S03; only in the mapping file: S99; listed more than once: none).")), "1h: different samples")
 # 1i. samples with no group value

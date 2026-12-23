@@ -175,7 +175,8 @@ expect(r$status != 0 && grepl("not_a_col", err_of(r)) && grepl("neg_column", err
 r <- run_dc("frequency", conc = "nope", tag = "e2")
 expect(r$status != 0 && grepl("nope", err_of(r)) && grepl("conc_column", err_of(r)), "unknown conc_column must name the column and the key")
 nmap <- file.path(tmp, "na_conc.txt"); m <- readLines(dmap)
-b1 <- startsWith(m, "BLANK1\t"); m[b1] <- sub("[^\t]*$", "NA", m[b1]); writeLines(m, nmap)   # BLANK1 loses its dna_conc
+b1 <- startsWith(m, "BLANK1\t"); v <- strsplit(m[b1], "\t")[[1]]; v[match("dna_conc", strsplit(m[1], "\t")[[1]])] <- "NA"
+m[b1] <- paste(v, collapse = "\t"); writeLines(m, nmap)   # BLANK1 loses its dna_conc
 r <- run_dc("combined", mapping = nmap, tag = "e3")
 expect(r$status != 0 && grepl("BLANK1", err_of(r)) && grepl("conc_column", err_of(r)), "a missing concentration must name the sample and the key")
 r <- run_dc("prevalence", input = tsv, mapping = map, tag = "e4")

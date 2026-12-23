@@ -284,7 +284,7 @@ if (!nzchar(smk) || !nzchar(biom)) {
   # 13. Findings 1 and 4: after a run with correct: true, the documented follow-on (mysample: test_batchcorrected,
   #     correct: false) must never re-run the correction, which overwrote or deleted the corrected files: (a) turning the
   #     module off (column ""), (b) adding a group column, (c) an edited data/test.txt; and a user edit of the corrected
-  #     mapping file (a condition_color column, which the plot rules need) must survive
+  #     mapping file (a smoking_color column, which the plots of the group smoking need) must survive
   wd <- setup_wd("smk_follow_on")
   r <- run_smk(wd, "batch", c("batch:", "     column: batch", "     correct: true"))
   expect(r$status == 0, paste("snakemake batch failed:", paste(tail(r$out, 20), collapse = "\n")))
@@ -297,9 +297,9 @@ if (!nzchar(smk) || !nzchar(biom)) {
   r <- run_smk(wd, "alpha", c(follow, "group:", "     - condition", "     - smoking", "batch:", "     column: batch", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(b) new group column: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
-  add_color <- function(f) {   # a user edit: a condition_color column
+  add_color <- function(f) {   # a user edit: a smoking_color column
     l <- readLines(f, warn = FALSE); body <- !startsWith(l, "#")
-    l[1] <- paste0(l[1], "\tcondition_color"); l[body] <- paste0(l[body], "\t#1b9e77"); writeLines(l, f)
+    l[1] <- paste0(l[1], "\tsmoking_color"); l[body] <- paste0(l[body], "\t#1b9e77"); writeLines(l, f)
   }
   add_color(file.path(wd, "data", "test.txt")); add_color(corrected[2])
   r <- run_smk(wd, "beta", c(follow, "batch:", "     column: batch", "     correct: false"), "-n")
@@ -307,7 +307,7 @@ if (!nzchar(smk) || !nzchar(biom)) {
          paste("(c) edited mapping file: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
   r <- run_smk(wd, "data/tsv/test_batchcorrected.tsv", c(follow, "batch:", "     column: \"\"", "     correct: false"))
   expect(r$status == 0 && all(file.exists(corrected)), paste("(a) real run on the corrected sample failed or lost its files:", paste(tail(r$out, 30), collapse = "\n")))
-  expect(file.exists(corrected[2]) && grepl("\tcondition_color$", readLines(corrected[2], n = 1)), "the user's edit of the corrected mapping file must survive")
+  expect(file.exists(corrected[2]) && grepl("\tsmoking_color$", readLines(corrected[2], n = 1)), "the user's edit of the corrected mapping file must survive")
 
   # 14. Finding 2: a completely confounded batch with correct: true. The correction stopped before the diagnostics ran
   #     (they wait for beta_div), so the user never saw the flag; the diagnostics must now be written first. The job order

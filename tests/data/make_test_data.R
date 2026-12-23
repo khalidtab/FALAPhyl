@@ -107,8 +107,9 @@ cnt_b <- matrix(rnbinom(length(Pb), mu = Pb * round(runif(nb, 5000, 10000)), siz
 # ---- write ------------------------------------------------------------------
 feat <- c(sprintf("k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Family%d; g__Genus%d", 1:20, 1:20),
           sprintf("feat%03d", 21:n_feat))
+meta$condition_color <- unname(c(A = "#1B9E77", B = "#D95F02", C = "#7570B3")[meta$condition])   # for the plots of condition (config key color)
 cols <- c("#SampleID", "condition", "age", "smoking", "subject_ID", "visit", "batch",
-          "probing_depth", "SourceSink", "Env", "st_id", "neg_control", "dna_conc")
+          "probing_depth", "SourceSink", "Env", "st_id", "neg_control", "dna_conc", "condition_color")
 main <- meta[, cols]
 blank_rows <- cbind(bl[1], setNames(as.data.frame(matrix(NA, nb, length(cols) - 1)), cols[-1]))
 blank_rows$neg_control <- "yes"; blank_rows$dna_conc <- bl$dna_conc
