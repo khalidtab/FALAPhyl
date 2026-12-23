@@ -211,8 +211,9 @@ header = c(
   sprintf("# permutation tests: %s", perm_text),
   "# Putative hubs: nodes whose eigenvector centrality (in the largest connected component) is above the 95% quantile of their network; a statistical label, not evidence of a keystone role.")
 
+open_svg = function() svglite::svglite(gsub("%", "%%", opt$svg, fixed=TRUE), width=opt$width, height=opt$height)   # a single % is a page number to svglite
 placeholder_svg = function(note) {
-  svglite::svglite(opt$svg, width=opt$width, height=opt$height)
+  open_svg()
   par(mar=c(0, 0, 0, 0)); plot.new()
   text(0.5, 0.5, paste(c(paste(names_ab, collapse=" vs "), strwrap(note, 90)), collapse="\n"), cex=1.3)
   invisible(dev.off())
@@ -268,7 +269,7 @@ write_result(c(body, "",
   if (length(relabelled)) c("", "______________________________", "Node labels (label: feature ID)", "``````````````````````````````",
                             sprintf("%s: %s", relabelled, id_of[relabelled]))))
 
-svglite::svglite(opt$svg, width=opt$width, height=opt$height)
+open_svg()
 plot(props, sameLayout=TRUE, layoutGroup="union", rmSingles="inboth", nodeSize="mclr", groupNames=names_ab,
      highlightHubs=TRUE, hubBorderCol="black", labelScale=FALSE, cexLabels=0.9, mar=c(5, 3, 3, 3))
 par(fig=c(0, 1, 0, 1), mar=c(0.5, 0, 0, 0), new=TRUE); plot.new()

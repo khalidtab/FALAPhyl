@@ -1,12 +1,13 @@
 # NetCoMi association networks for every level of each `group` column, and netCompare between each pair of levels.
 # Off unless config "netcomi" has enabled: true; with the block absent or disabled the target "netcomi" resolves to nothing.
-import csv
 import itertools
 import os
 import shlex
 
 NETCOMI = {"enabled": False, "method": "spieceasi", "compare": True, "permutations": 0, "top_features": 50, "min_samples": 10}
-NETCOMI.update(config.get("netcomi") or {})
+NETCOMI.update(config_block(config.get("netcomi"), "Config key netcomi", NETCOMI))
+for _key, _default in (("enabled", False), ("compare", True)):
+    NETCOMI[_key] = config_flag(NETCOMI[_key], "Config key netcomi: %s" % _key, _default)
 if NETCOMI["method"] not in ("spieceasi", "sparcc", "spring", "pearson"):
     raise WorkflowError("Config key netcomi: method is '%s'; use spieceasi, sparcc, spring or pearson." % NETCOMI["method"])
 for _key, _least in (("top_features", 2), ("min_samples", 3)):
@@ -22,20 +23,28 @@ _netcomi_subject = str((_netcomi_subject if isinstance(_netcomi_subject, list) e
 NETCOMI_SUBJECT = "-u " + shlex.quote(_netcomi_subject) if _netcomi_subject else ""
 
 def netcomi_levels(sample, group):
-    """Sorted values of mapping column `group` ("" and NA are missing), read as text like netcomi.R reads them."""
-    path = "data/%s.txt" % sample
-    if not os.path.exists(path):
-        raise WorkflowError("NetCoMi lists the levels of '%s' from the mapping file %s, which does not exist." % (group, path))
-    with open(path, newline="") as fh:
-        rows = list(csv.reader(fh, delimiter="\t"))
-    if group not in rows[0]:
+    """The values of mapping column `group`, sorted; "" and NA are missing, as in netcomi.R."""
+    path, table = "data/%s.txt" % sample, mapping_table(sample)
+    if table is None:
+        message = "NetCoMi lists the levels of '%s' from the mapping file %s, which does not exist." % (group, path)
+        for ending, target, setting in (("_decontam", "decontam", "enabled"), ("_batchcorrected", "batch", "correct")):
+            source = sample[:-len(ending)]
+            if sample.endswith(ending) and os.path.exists("data/%s.txt" % source):
+                message += " The target %s makes it, with mysample: %s and %s: %s: true. Run that target first." % (target, source, target, setting)
+        raise WorkflowError(message)
+    header, rows = table
+    if group not in header:
         raise WorkflowError("Column '%s' is not in the mapping file %s (config key group)." % (group, path))
-    i = rows[0].index(group)
-    levels = sorted({r[i] for r in rows[1:] if len(r) > i and r[i] not in ("", "NA")})
+    levels = sorted({row[header.index(group)] for row in rows} - {"", "NA"})
     for level in levels:
         if "/" in level or "–" in level or "_vs_" in level:
             raise WorkflowError("NetCoMi: value '%s' of column '%s' is used in file names and must not contain '/', an en dash or '_vs_'." % (level, group))
     return levels
+
+def netcomi_mem_mb(wildcards, threads, attempt):
+    """The R process needs up to 1.7 GB; the permutation tests on several cores add 1 to 1.4 GB for each core (measured)."""
+    worker = 1400 if NETCOMI["method"] in ("spieceasi", "spring") else 1000
+    return attempt * (1700 + (threads * worker if threads > 1 else 0))
 
 def netcomi_targets(wildcards):
     if not NETCOMI["enabled"]:
@@ -68,7 +77,7 @@ rule netcomi_network: # The network of one level: nodes are the top_features mos
       min_samples=NETCOMI["min_samples"],
       subject=NETCOMI_SUBJECT
    resources:
-      mem_mb=get_mem_mb
+      mem_mb=netcomi_mem_mb
    log:
       "data/logs/netcomi–{sample}–{group}–{level}.txt"
    message: "NetCoMi: {params.method} network of {wildcards.group} = {wildcards.level} in {wildcards.sample}"
@@ -98,7 +107,7 @@ rule netcomi_compare: # netCompare of two levels: global measures, Jaccard index
       height=config["height"][0]
    threads: 4 if NETCOMI["permutations"] > 0 else 1   # the permutation tests run in parallel
    resources:
-      mem_mb=get_mem_mb
+      mem_mb=netcomi_mem_mb
    log:
       "data/logs/netcomi–{sample}–{group}–{levelA}_vs_{levelB}.txt"
    message: "NetCoMi: comparing the {params.method} networks of {wildcards.group} = {wildcards.levelA} and {wildcards.levelB} in {wildcards.sample}; permutation tests: {params.perms} (0 = none; each permutation re-estimates both networks, see the README's NetCoMi section for run times)"
