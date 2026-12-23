@@ -42,10 +42,38 @@ rule qc_report_: # Reads, observed features and Good's coverage per sample, dept
       tsv="data/tsv/{sample}.tsv",
       map="data/{sample}.txt"
    output:
-      depth="data/qc/{sample}/depth_summary.tsv",
-      filter="data/qc/{sample}/DA_filter_effect.tsv",
-      histogram="data/plots/qc_{sample}/depth_histogram.svg",
-      curves="data/plots/qc_{sample}/rarefaction_curves.svg"
+      depth=report("data/qc/{sample}/depth_summary.tsv",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Sequencing depth",
+      labels={
+              "Description": "Reads, observed features and Good's coverage of each sample",
+              "Sample": "{sample}",
+              "Data type": "Text file"}),
+      filter=report("data/qc/{sample}/DA_filter_effect.tsv",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Filters of the differential abundance",
+      labels={
+              "Description": "Features that each combination of DA_minabund, DA_minread and DA_minsample keeps",
+              "Sample": "{sample}",
+              "Data type": "Text file"}),
+      histogram=report("data/plots/qc_{sample}/depth_histogram.svg",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Sequencing depth",
+      labels={
+              "Description": "Histogram of the reads per sample",
+              "Sample": "{sample}",
+              "Data type": "Plot - SVG"}),
+      curves=report("data/plots/qc_{sample}/rarefaction_curves.svg",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Sequencing depth",
+      labels={
+              "Description": "Rarefaction curve of each sample",
+              "Sample": "{sample}",
+              "Data type": "Plot - SVG"})
    params: # read when the qc job is built, so a malformed key can stop only this job, not the parse of every target
       groups=lambda wildcards: _qc_join(config["group"]),
       steps=QC["rarefaction_steps"],
@@ -68,7 +96,14 @@ if DECONTAM["enabled"]:
           tsv="data/tsv/{sample}.tsv",
           map="data/{sample}.txt"
        output:
-          scores="data/qc/{sample}/decontam_scores.tsv",
+          scores=report("data/qc/{sample}/decontam_scores.tsv",
+          caption="../report/decontam.rst",
+          category="Quality control",
+          subcategory="Contaminants (decontam)",
+          labels={
+                  "Description": "Score of each feature as a contaminant",
+                  "Sample": "{sample}",
+                  "Data type": "Text file"}),
           tsv=temp("data/tmp/decontam/{sample}_decontam.tsv"),
           map="data/{sample}_decontam.txt"
        params:

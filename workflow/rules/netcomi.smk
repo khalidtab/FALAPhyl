@@ -70,7 +70,15 @@ rule netcomi_network: # The network of one level: nodes are the top_features mos
       tsv="data/tsv/{sample}.tsv",
       map="data/{sample}.txt"
    output:
-      "data/network_netcomi/{sample}/{group}–{level}–edges.tsv"
+      report("data/network_netcomi/{sample}/{group}–{level}–edges.tsv",
+      caption="../report/netcomi.rst",
+      category="Networks (NetCoMi)",
+      subcategory="{group}",
+      labels={
+              "Description": "Edges of the network of one level",
+              "Sample": "{sample}",
+              "Data type": "Text file",
+              "Level": "{level}"})
    params:
       method=NETCOMI["method"],
       top=NETCOMI["top_features"],
@@ -95,8 +103,24 @@ rule netcomi_compare: # netCompare of two levels: global measures, Jaccard index
       tsv="data/tsv/{sample}.tsv",
       map="data/{sample}.txt"
    output:
-      txt="data/network_netcomi/{sample}/{group}–{levelA}_vs_{levelB}–netCompare.txt",
-      svg="data/plots/netcomi_{sample}/{group}–{levelA}_vs_{levelB}.svg"
+      txt=report("data/network_netcomi/{sample}/{group}–{levelA}_vs_{levelB}–netCompare.txt",
+      caption="../report/netcomi.rst",
+      category="Networks (NetCoMi)",
+      subcategory="{group}",
+      labels={
+              "Description": "Comparison of the networks of two levels (netCompare)",
+              "Sample": "{sample}",
+              "Data type": "Text file",
+              "Level": "{levelA} vs {levelB}"}),
+      svg=report("data/plots/netcomi_{sample}/{group}–{levelA}_vs_{levelB}.svg",
+      caption="../report/netcomi.rst",
+      category="Networks (NetCoMi)",
+      subcategory="{group}",
+      labels={
+              "Description": "Plot of the networks of two levels side by side",
+              "Sample": "{sample}",
+              "Data type": "Plot - SVG",
+              "Level": "{levelA} vs {levelB}"})
    params:
       method=NETCOMI["method"],
       top=NETCOMI["top_features"],

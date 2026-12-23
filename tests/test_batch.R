@@ -278,15 +278,16 @@ for (case in list(list(b = "batch_full", none = "batch_full", why = "every level
 }
 
 # 12d. names as the files have them: sample IDs like 1.10, in quotes in the mapping file (as write.table() writes them),
-#      features 0001, 0002 ..., batches 1.1 and 1.10 (one batch, if they were numbers), and a row of column types
-#      (QIIME 2's #q2:types), which is no sample
+#      features 0001, 0002 ..., batches 1.1 and 1.10 (one batch, if they were numbers), columns called "seq run" and
+#      "study arm", and a row of column types (QIIME 2's #q2:types), which is no sample
 ref <- run_corr("batch"); num <- sprintf("%d.%d", (seq_len(60) - 1) %/% 10 + 1, (seq_len(60) - 1) %% 10 + 1); code <- sprintf("%04d", seq_len(nrow(X)))
 oddt <- file.path(tmp, "odd.tsv"); writeLines(c(paste(c("#OTU ID", num), collapse = "\t"), paste(code, apply(X, 1, paste, collapse = "\t"), sep = "\t")), oddt)
 rows <- sub("^[^\t]*", "", readLines(map)); oddm <- file.path(tmp, "odd.txt")
 rows <- sub("\trun2\\b", "\t1.10", sub("\trun1\\b", "\t1.1", rows))
-writeLines(c(readLines(map, n = 1), paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t"), paste0("\"", num, "\"", rows[-1])), oddm)
+spaced <- function(header) sub("\tbatch\t", "\tseq run\t", sub("\tcondition\t", "\tstudy arm\t", header))
+writeLines(c(spaced(readLines(map, n = 1)), paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t"), paste0("\"", num, "\"", rows[-1])), oddm)
 out <- file.path(tmp, "odd_corrected.tsv"); mo <- file.path(tmp, "odd_corrected.txt")
-r <- run_script(be, c("-t", "correct", "-i", shQuote(oddt), "-m", shQuote(oddm), "-b", "batch", "-g", "condition", "-o", shQuote(out), "-a", shQuote(mo)))
+r <- run_script(be, c("-t", "correct", "-i", shQuote(oddt), "-m", shQuote(oddm), "-b", "'seq run'", "-g", "'study arm'", "-o", shQuote(out), "-a", shQuote(mo)))
 expect(r$status == 0, paste("correct failed on IDs like 1.10:", paste(r$stderr, collapse = " ")))
 got <- strsplit(readLines(out), "\t")
 expect(identical(got[[1]][-1], num) && identical(vapply(got[-1], `[`, "", 1), code), "the corrected table must have the sample IDs and the feature names of the table (0001, not 1)")
@@ -328,14 +329,16 @@ if (!nzchar(smk) || !nzchar(biom)) {
   #     correct: false) must never re-run the correction, which overwrote or deleted the corrected files: (a) turning the
   #     module off (column ""), (b) adding a group column, (c) an edited data/test.txt; and a user edit of the corrected
   #     mapping file (a smoking_color column, which the plots of the group smoking need) must survive
-  #     The corrected biom file keeps the taxonomy that the features have in data/test.biom.
+  #     The corrected biom file keeps the taxonomy that the features have in data/test.biom. The name of the batch column
+  #     has a space.
   wd <- setup_wd("smk_follow_on")
+  l <- readLines(file.path(wd, "data", "test.txt")); l[1] <- sub("\tbatch\t", "\tseq run\t", l[1]); writeLines(l, file.path(wd, "data", "test.txt"))
   tax <- file.path(tmp, "taxonomy.tsv"); writeLines(c("#OTUID\ttaxonomy", paste(rownames(counts), rownames(counts), sep = "\t")), tax)
   src <- file.path(wd, "data", "test.biom")
   st <- system2(biom, c("add-metadata", "-i", shQuote(src), "-o", shQuote(src), "--observation-metadata-fp", shQuote(tax), "--sc-separated", "taxonomy", "--output-as-json"),
                 stdout = FALSE, stderr = FALSE, env = tool_env)
   expect(st == 0, "biom add-metadata failed")
-  r <- run_smk(wd, "batch", c("batch:", "     column: batch", "     correct: true"))
+  r <- run_smk(wd, "batch", c("batch:", "     column: seq run", "     correct: true"))
   expect(r$status == 0, paste("snakemake batch failed:", paste(tail(r$out, 20), collapse = "\n")))
   corrected <- file.path(wd, "data", c("test_batchcorrected.biom", "test_batchcorrected.txt"))
   expect(all(file.exists(corrected)), "snakemake batch must write the corrected biom and mapping file")
@@ -346,7 +349,7 @@ if (!nzchar(smk) || !nzchar(biom)) {
   r <- run_smk(wd, "beta", c(follow, "batch:", "     column: \"\"", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(a) module off: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
-  r <- run_smk(wd, "alpha", c(follow, "group:", "     - condition", "     - smoking", "batch:", "     column: batch", "     correct: false"), "-n")
+  r <- run_smk(wd, "alpha", c(follow, "group:", "     - condition", "     - smoking", "batch:", "     column: seq run", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(b) new group column: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
   add_color <- function(f) {   # a user edit: a smoking_color column
@@ -354,7 +357,7 @@ if (!nzchar(smk) || !nzchar(biom)) {
     l[1] <- paste0(l[1], "\tsmoking_color"); l[body] <- paste0(l[body], "\t#1b9e77"); writeLines(l, f)
   }
   add_color(file.path(wd, "data", "test.txt")); add_color(corrected[2])
-  r <- run_smk(wd, "beta", c(follow, "batch:", "     column: batch", "     correct: false"), "-n")
+  r <- run_smk(wd, "beta", c(follow, "batch:", "     column: seq run", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(c) edited mapping file: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
   r <- run_smk(wd, "data/tsv/test_batchcorrected.tsv", c(follow, "batch:", "     column: \"\"", "     correct: false"))

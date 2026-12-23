@@ -425,6 +425,7 @@ qc:
 #           or combined (needs both)
 #   neg_column / neg_value: the mapping column and the value in it that mark the negative controls (blanks); keep the
 #           quotes. Also used by frequency to leave the blanks out; set neg_column to "" if there are no blanks.
+#           A neg_value that no sample has stops the run (frequency only warns when the column has a single value).
 #   conc_column: the mapping column with the DNA concentration of every sample, blanks included (positive numbers);
 #           used by frequency and combined, so set it to "" if there are no concentrations and the method is prevalence
 #   threshold: a feature is a contaminant when its decontam score is below this, from 0 to 1 (decontam's default 0.1; 0.5 is more aggressive)

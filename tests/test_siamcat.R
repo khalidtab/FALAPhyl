@@ -186,10 +186,11 @@ rm("train.model", envir = sc_env)
 expect(grepl("siamcat: folds", e) && grepl("1 or 0 observations", e), paste("glmnet's small-class error must name the keys:", e))
 expect(identical(e2, "unrelated failure"), paste("other training errors must pass unchanged:", e2))
 
-# 10. Names and values that R or SIAMCAT would change: samples 1 to 60 (phyloseq gives such samples other names), levels
-#     01 to 03, subjects 1.1 to 1.20 (as numbers, 1.1 and 1.10 would be one block), an apostrophe in a feature name, and two
-#     features whose names differ in one symbol only. The numbers are those of the run in part 5, and the features have the
-#     names of the table, in the features file and in the plot. The plots are written as PDF here: its text can be read.
+# 10. Names and values that R or SIAMCAT would change: samples 1 to 60 (phyloseq gives such samples other names), columns
+#     called "arm (dose)" and "subject ID", levels 01 to 03, subjects 1.1 to 1.20 (as numbers, 1.1 and 1.10 would be one
+#     block), an apostrophe in a feature name, and two features whose names differ in one symbol only. The numbers are those
+#     of the run in part 5, and the features have the names of the table, in the features file and in the plot. The plots are
+#     written as PDF here: its text can be read.
 sc_env$svg <- function(file, width, height, family) pdf(file, width = width, height = height, useKerning = FALSE, compress = FALSE)
 run_main <- function(tag, table, mapping, opts) {   # main() in this session, with the options of the command line
   f <- out(paste0(tag, c("_perf.tsv", "_feat.tsv", "_eval.pdf", "_interp.pdf")))
@@ -209,9 +210,10 @@ om <- read.delim(mapf, check.names = FALSE, colClasses = "character")
 om$condition <- c(A = "01", B = "02", C = "03")[om$condition]
 om$subject_ID <- paste0("1.", match(om$subject_ID, unique(om$subject_ID)))
 om[[1]] <- 1:60
+names(om)[match(c("condition", "subject_ID"), names(om))] <- c("arm (dose)", "subject ID")
 write_counts(oc, out("odd.tsv")); write.table(om, out("odd.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
-r <- run_main("odd", out("odd.tsv"), out("odd.txt"), c("-l", "condition", "--case=02", "--control=01", "-t", "lasso", "-k", "5", "-r", "3", "--block=subject_ID", "--color=_color"))
-expect("# condition = 02 (case, n = 20) vs 01 (control, n = 20)" %in% r$header, paste("levels 01 and 02 must stay as they are:", r$header[2]))
+r <- run_main("odd", out("odd.tsv"), out("odd.txt"), c("-l", "arm (dose)", "--case=02", "--control=01", "-t", "lasso", "-k", "5", "-r", "3", "--block=subject ID", "--color=_color"))
+expect("# arm (dose) = 02 (case, n = 20) vs 01 (control, n = 20)" %in% r$header, paste("levels 01 and 02 must stay as they are:", r$header[2]))
 expect("# 1 left out: not in the mapping file (61)" %in% r$header, paste("a sample without a line in the mapping file must be reported:", paste(r$header, collapse = " | ")))
 expect(identical(r$perf, perf), "the performance must be the same with other names")
 expect(identical(r$feat$feature, odd[match(feat$feature, rownames(counts))]) && identical(r$feat[2:8], feat[2:8]), "the features file must have the names of the table and the same weights")
@@ -222,7 +224,7 @@ writeLines(c("#OTU ID\t1\t2", "0001\t5\t0", "1.1\t3\t4", "1.10\t2\t1"), out("num
 num <- tryCatch(rownames(sc_env$read_features(out("num.tsv"))), error = conditionMessage)
 expect(identical(num, c("0001", "1.1", "1.10")), paste("feature names 0001, 1.1 and 1.10 were read as", paste(num, collapse = ", ")))
 # ...and a table that has no sample in common with the mapping file is reported as that, not as an unknown level
-e <- tryCatch({ sc_env$main(c("-i", tsv, "-m", out("odd.txt"), "-l", "condition", "-o", out("n1"), "-f", out("n2"), "-e", out("n3"), "-p", out("n4"))); "" }, error = conditionMessage)
+e <- tryCatch({ sc_env$main(c("-i", tsv, "-m", out("odd.txt"), "-l", "arm (dose)", "-o", out("n1"), "-f", out("n2"), "-e", out("n3"), "-p", out("n4"))); "" }, error = conditionMessage)
 expect(e == "None of the samples of the feature table (S01, S02, S03, S04, S05, ...) is in the first column of the mapping file (1, 2, 3, 4, 5, ...).", paste("no sample in common:", e))
 
 # 11. Elastic net and ridge. The table has a feature called Unassigned, which SIAMCAT leaves out of every model: the header

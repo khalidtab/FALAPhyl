@@ -254,33 +254,34 @@ expect(r$status == 0 && has(readLines(txt0, warn = FALSE), "# permutation tests:
 #     correlated features, and "50% dose" and ">=30%" have independent features. The comparison file says that the comparison
 #     is not possible; when one of the two networks has edges, it still gives the measures of both, with the plot of both.
 #     The levels have a % sign, which svglite reads as a page number in a file name. The features are called 0001, 0002 ...,
-#     which are names and not the numbers 1, 2 ...
+#     which are names and not the numbers 1, 2 ..., and the group column has a space in its name.
 set.seed(3)
 noise <- function() matrix(rnorm(24 * 15, 0, 0.25), 24)
 block <- outer(rep(c(1, -1), each = 12), rnorm(15, 0, 1.2))
 level <- function(x) round(exp(6 + rnorm(24, 0, 0.4) + x))
 ne <- cbind(level(noise() + block), level(noise()), level(noise())); dimnames(ne) <- list(sprintf("%04d", 1:24), sprintf("N%02d", 1:45))
 ne_tsv <- file.path(tmp, "no_edges.tsv"); write.table(cbind(`#OTU ID` = rownames(ne), ne), ne_tsv, sep = "\t", quote = FALSE, row.names = FALSE)
-ne_map <- write_map(data.frame(`#SampleID` = colnames(ne), condition = rep(c("<30%", "50% dose", ">=30%"), each = 15), check.names = FALSE), "no_edges.txt")
+ne_map <- write_map(data.frame(`#SampleID` = colnames(ne), `study arm` = rep(c("<30%", "50% dose", ">=30%"), each = 15), check.names = FALSE), "no_edges.txt")
 no_edges <- function(a, b) {
   f <- file.path(tmp, paste0(a, "_vs_", b, c(".txt", ".svg")))
-  r <- run_nc(nc, c(base(ne_map, ne_tsv), "-a", shQuote(a), "-b", shQuote(b), "-t", "pearson", "-n", "24", "-p", "0", "-o", shQuote(f[1]), "-s", shQuote(f[2])))
+  r <- run_nc(nc, c("-i", shQuote(ne_tsv), "-m", shQuote(ne_map), "-g", "'study arm'", "-a", shQuote(a), "-b", shQuote(b), "-t", "pearson", "-n", "24", "-p", "0", "-o", shQuote(f[1]), "-s", shQuote(f[2])))
   expect(r$status == 0, paste(a, "vs", b, "failed:", paste(r$stderr, collapse = " ")))
   expect(file.exists(f[2]), paste("the plot must have the name that was asked for; the folder has:", paste(list.files(tmp, pattern = "svg$"), collapse = ", ")))
   list(txt = readLines(f[1], warn = FALSE), svg = readLines(f[2], warn = FALSE), log = r$stderr)
 }
 one <- no_edges("<30%", "50% dose")
-expect(has(one$txt, "Network comparison not possible: the network of condition = 50% dose has no edges."), "one network without edges must be named")
-expect(any(grepl("^Edge density +1\\.0+ +0\\.0+$", one$txt)) && has(one$log, "condition = <30%: 276 edges; condition = 50% dose: 0 edges."), "...and the measures of both networks must be there")
+expect(has(one$txt, "Network comparison not possible: the network of study arm = 50% dose has no edges."), "one network without edges must be named")
+expect(any(grepl("^Edge density +1\\.0+ +0\\.0+$", one$txt)) && has(one$log, "study arm = <30%: 276 edges; study arm = 50% dose: 0 edges."), "...and the measures of both networks must be there")
 expect(has(one$svg, "putative hub") && has(one$svg, ">0001<"), "...with the plot of both networks, and the names of the table (0001, not 1)")
 none <- no_edges("50% dose", ">=30%")
 expect(has(none$txt, "Network comparison not possible: neither network has edges.") && !has(none$txt, "Edge density"), "two networks without edges must be reported")
 expect(has(none$svg, "neither network has edges"), "...in the plot file as well")
 
-# 15. What the rule file plans (a dry run on the test data): the levels come from the samples of the mapping file, so a row
-#     of column types (QIIME 2's #q2:types) and a column without a name give none. "false" in quotes counts as false, a
-#     setting that does not exist stops the run, and a mapping file that another target makes stops with the name of that
-#     target. The memory that the rules ask for follows the method and the number of permutation workers.
+# 15. What the rule file plans (dry runs on the test data, with a group column called "study arm"): the levels come from the
+#     samples of the mapping file, so a row of column types (QIIME 2's #q2:types) and a column without a name give none.
+#     "false" in quotes counts as false, a setting that does not exist stops the run, and a mapping file that another target
+#     makes stops with the name of that target. The memory that the rules ask for follows the method and the number of
+#     permutation workers. The results are part of the Snakemake report. One real run gives the network of part 1.
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 if (!nzchar(smk)) {
   skip("test_netcomi.R part 15 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
@@ -288,16 +289,17 @@ if (!nzchar(smk)) {
   wd <- file.path(tmp, "plan"); dir.create(file.path(wd, "data", "tsv"), recursive = TRUE)
   file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")); file.copy(tsv, file.path(wd, "data", "tsv", "test.tsv"))
   l <- readLines(map); types <- paste(c("#q2:types", rep("categorical", length(strsplit(l[1], "\t")[[1]]) - 1)), collapse = "\t")
-  writeLines(paste0(c(l[1], types, l[-1]), "\t"), file.path(wd, "data", "test.txt"))
-  plan <- function(..., target = "netcomi", snakefile = "workflow/snakefile") {   # ...: yaml lines, read after tests/falaphyl_test.yaml
-    writeLines(c(...), file.path(wd, "c.yaml")); log <- file.path(wd, "snakemake.out")
-    status <- system2(smk, c("-s", shQuote(file.path(wd, snakefile)), "-d", shQuote(wd), "-n", "--cores", "4", target, "--configfile",
-                             shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(file.path(wd, "c.yaml"))), stdout = log, stderr = log)
+  writeLines(paste0(c(sub("\tcondition\t", "\tstudy arm\t", l[1]), types, l[-1]), "\t"), file.path(wd, "data", "test.txt"))
+  plan <- function(..., target = "netcomi", snakefile = "workflow/snakefile", dry = "-n") {   # ...: yaml lines, read after tests/falaphyl_test.yaml
+    writeLines(c("group: [study arm]", ...), file.path(wd, "c.yaml")); log <- file.path(wd, "snakemake.out")
+    status <- system2(smk, c("-s", shQuote(file.path(wd, snakefile)), "-d", shQuote(wd), dry, "--cores", "4", target, "--configfile",
+                             shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(file.path(wd, "c.yaml"))), stdout = log, stderr = log,
+                      env = c(r_libs_env(netcomi_lib), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
     list(status = status, out = readLines(log, warn = FALSE))
   }
   jobs <- function(r) sort(sub("^Job [0-9]+: ", "", grep("^Job [0-9]+: NetCoMi", r$out, value = TRUE)))
   show <- function(r) paste(tail(r$out, 8), collapse = " | ")
-  r <- plan("group: [condition]")
+  r <- plan()
   expect(r$status == 0 && length(jobs(r)) == 6 && !any(grepl("categorical", jobs(r))), paste("three levels give three networks and three comparisons:", paste(jobs(r), collapse = " | "), show(r)))
   r <- plan("netcomi:", "     compare: \"false\"")
   expect(r$status == 0 && length(jobs(r)) == 3, paste("compare \"false\" plans the networks only:", show(r)))
@@ -313,13 +315,25 @@ if (!nzchar(smk)) {
   writeLines(c(sprintf('include: "%s"', file.path(root, "workflow", "rules", c("config_checks.py", "mapping_file.py", "netcomi.smk"))),
                'with open("mem.tsv", "w") as out:',
                '    for m, t, a in itertools.product(("pearson", "spieceasi"), (1, 4), (1, 2)):',
-               '        NETCOMI["method"] = m; print("%s, %d, %d" % (m, t, a), netcomi_mem_mb(None, t, a), sep="\\t", file=out)'),
-             file.path(wd, "mem.smk"))
-  r <- plan("group: [condition]", snakefile = "mem.smk")
+               '        NETCOMI["method"] = m; print("%s, %d, %d" % (m, t, a), netcomi_mem_mb(None, t, a), sep="\\t", file=out)',
+               'with open("report.tsv", "w") as out:',
+               '    for f in [f for r in workflow.rules for f in r.output if f.flags.get("report")]:',
+               '        e = f.flags["report"]; print(f, e.category, e.labels["Description"], e.caption.get_path_or_uri(), sep="\\t", file=out)'),
+             file.path(wd, "small.smk"))
+  r <- plan(snakefile = "small.smk")
   expect(r$status == 0, paste("the small workflow failed:", show(r)))
   mem <- read.delim(file.path(wd, "mem.tsv"), header = FALSE); mem <- setNames(mem[[2]], mem[[1]])   # names: method, threads, attempt
   expect(mem["pearson, 1, 1"] >= 1700 && mem["pearson, 4, 1"] >= 5300 && mem["spieceasi, 4, 1"] >= 7300 && all(mem <= 16000), paste("memory:", paste(names(mem), mem, collapse = "; ")))
   expect(all(mem[c("pearson, 1, 2", "spieceasi, 4, 2")] == 2 * mem[c("pearson, 1, 1", "spieceasi, 4, 1")]), "a second attempt asks for twice the memory")
+  entries <- tryCatch(read.delim(file.path(wd, "report.tsv"), header = FALSE, quote = ""), error = function(e) data.frame(V1 = character()))
+  expect(length(entries$V1) == 3 && all(vapply(c("–edges\\.tsv$", "–netCompare\\.txt$", "/plots/.*\\.svg$"), function(p) sum(grepl(p, entries$V1)) == 1, NA)),
+         paste("report entries of the edge table, the comparison and the plot:", paste(entries$V1, collapse = ", ")))
+  expect(all(nzchar(entries$V2)) && !anyDuplicated(entries$V3) && all(file.exists(entries$V4)), "each entry needs a category, its own description and a caption file")
+  net <- "data/network_netcomi/test/study arm–A–edges.tsv"
+  writeLines(c('include: "workflow/snakefile"', "rule one_network:", paste0('   input: "', net, '"')), file.path(wd, "one.smk"))
+  r <- plan(target = "one_network", snakefile = "one.smk", dry = character())
+  expect(r$status == 0, paste("a real run on a column name with a space failed:", show(r)))
+  expect(identical(readLines(file.path(wd, net)), readLines(file.path(tmp, "edges_A.tsv"))), "...it must give the network of the script")
 }
 
 unlink(tmp, recursive = TRUE)
