@@ -32,6 +32,8 @@ Before executing the code, ensure the following:
    | S01 | healthy | #1b9e77 | 64 |
    | S02 | gingivitis | #d95f02 | 51 |
 
+   Sample IDs are text in every target, so they stay as you write them: `001` keeps its zeros, `1.1` and `1.10` are two samples, and IDs such as `S-01` or `1A` are fine. Write an ID in the same way in the biom file and in the mapping file. Rows below the header that start with `#`, such as QIIME 2's `#q2:types`, are left out, and so are columns without a name.
+
 3. `falaphyl.yaml`: the file with the input parameters. The `filename` must be listed in there.
 
 To run the pipeline. Run the following command
@@ -41,6 +43,16 @@ To run the pipeline. Run the following command
 The analysis modules (entries 9 to 20 below) run only when they are switched on in `falaphyl.yaml`, except `qc` and `composition`, which run whenever their targets are requested. To run them:
 
 > snakemake beta_models constrained_ordination composition alpha_lmm batch qc decontam clinical siamcat source_tracking netcomi ancombc2 --use-conda --cores all --keep-going --retries 5 --rerun-incomplete --scheduler greedy
+
+**After you edit the mapping file**, run the same command again. Snakemake then makes again only the results that the edit can change:
+
+- a value in a column of `group`: the comparisons and plots of this column
+- a color: the plots with colors
+- a subject (the `subjectID` column): `paired_alpha`, `paired_beta` and `paired_diff`
+- a sample that you add, remove, rename or move to another row: everything
+- any edit, also of other columns: `network`, the violin plots of `alpha`, and the analysis modules (entries 9 to 20)
+
+Files named after a group that you renamed or removed stay in `data/`. They are results of the old mapping file, so delete them. Do not add `--rerun-triggers mtime` to the command: with it, Snakemake does not see most of these edits.
 
 ## Command explanations
 
