@@ -253,12 +253,13 @@ expect(r$status == 0 && has(readLines(txt0, warn = FALSE), "# permutation tests:
 # 14. Networks without edges, on a made-up table of 24 features and 3 levels of 15 samples: "<30%" has two blocks of
 #     correlated features, and "50% dose" and ">=30%" have independent features. The comparison file says that the comparison
 #     is not possible; when one of the two networks has edges, it still gives the measures of both, with the plot of both.
-#     The levels have a % sign, which svglite reads as a page number in a file name.
+#     The levels have a % sign, which svglite reads as a page number in a file name. The features are called 0001, 0002 ...,
+#     which are names and not the numbers 1, 2 ...
 set.seed(3)
 noise <- function() matrix(rnorm(24 * 15, 0, 0.25), 24)
 block <- outer(rep(c(1, -1), each = 12), rnorm(15, 0, 1.2))
 level <- function(x) round(exp(6 + rnorm(24, 0, 0.4) + x))
-ne <- cbind(level(noise() + block), level(noise()), level(noise())); dimnames(ne) <- list(sprintf("feat%02d", 1:24), sprintf("N%02d", 1:45))
+ne <- cbind(level(noise() + block), level(noise()), level(noise())); dimnames(ne) <- list(sprintf("%04d", 1:24), sprintf("N%02d", 1:45))
 ne_tsv <- file.path(tmp, "no_edges.tsv"); write.table(cbind(`#OTU ID` = rownames(ne), ne), ne_tsv, sep = "\t", quote = FALSE, row.names = FALSE)
 ne_map <- write_map(data.frame(`#SampleID` = colnames(ne), condition = rep(c("<30%", "50% dose", ">=30%"), each = 15), check.names = FALSE), "no_edges.txt")
 no_edges <- function(a, b) {
@@ -271,7 +272,7 @@ no_edges <- function(a, b) {
 one <- no_edges("<30%", "50% dose")
 expect(has(one$txt, "Network comparison not possible: the network of condition = 50% dose has no edges."), "one network without edges must be named")
 expect(any(grepl("^Edge density +1\\.0+ +0\\.0+$", one$txt)) && has(one$log, "condition = <30%: 276 edges; condition = 50% dose: 0 edges."), "...and the measures of both networks must be there")
-expect(has(one$svg, "putative hub") && has(one$svg, "feat01"), "...with the plot of both networks")
+expect(has(one$svg, "putative hub") && has(one$svg, ">0001<"), "...with the plot of both networks, and the names of the table (0001, not 1)")
 none <- no_edges("50% dose", ">=30%")
 expect(has(none$txt, "Network comparison not possible: neither network has edges.") && !has(none$txt, "Edge density"), "two networks without edges must be reported")
 expect(has(none$svg, "neither network has edges"), "...in the plot file as well")

@@ -28,6 +28,8 @@ subj <- as.integer(factor(m$subject_ID)); visit <- ave(seq_along(subj), subj, FU
 m$batch_block <- paste0("run", visit + 3 * (subj > 10))       # subjects 1-10 in runs 1-3, 11-20 in runs 4-6: aliased, V = 0.45
 m$batch_small <- m$batch; m$batch_small[c(1, 2, 21, 41)] <- "run3"  # a 4-sample run: expected counts < 5
 m$batch_na <- m$batch; m$batch_na[c(5, 30)] <- NA
+m$batch_one <- m$batch; m$batch_one[5] <- "run3"               # S05 alone in run3
+m$batch_same <- c(A = "run1", B = "run2", C = "run3")[m$condition]   # one batch per condition
 map <- file.path(tmp, "test.txt")
 write.table(m, map, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 
@@ -249,6 +251,47 @@ d <- read_diag(r$file)
 expect(r$status == 0 && any(startsWith(d$header, "# Note: SourceSink is determined by Env")) && !any(grepl("WARNING", d$header)),
        "diagnostics with correction on must note the redundant column and give no warning")
 expect(identical(d$sec$association$flag, c("none", "none")), "Env and SourceSink are not CONFOUNDED with the fixture batch")
+
+# 12b. a batch of one sample (S05 alone in run3): the correction cannot tell the batch from the sample. With correction on,
+#      the diagnostics and the log warn and name the batch and the sample; the corrected table is still written.
+one <- "WARNING: Batch run3 has one sample (S05)"
+r <- run_diag("batch_one", correct = TRUE)
+expect(r$status == 0 && any(startsWith(read_diag(r$file)$header, paste("#", one))) && any(startsWith(r$stderr, one)), paste("diagnostics of a batch of one sample:", paste(r$stderr, collapse = " ")))
+r <- run_diag("batch_one")
+expect(r$status == 0 && !any(grepl("WARNING", read_diag(r$file)$header)), "this warning is only for correct: true, too")
+r <- run_corr("batch_one")
+expect(r$status == 0 && !is.null(r$tab) && any(startsWith(r$stderr, one)), paste("the correction log of a batch of one sample:", paste(r$stderr, collapse = " ")))
+
+# 12c. a group and a batch that cannot be separated: by margin, the one that the other determines has 0 Df. vegan then
+#      prints rounding errors (R2 7e-16, F Inf). The row must have NA, and a note and the plot must say why.
+shown <- function(f) paste(gsub("<[^>]*>", "", grep("<text", readLines(f, warn = FALSE), value = TRUE)), collapse = "\n")
+for (case in list(list(b = "batch_full", none = "batch_full", why = "every level of condition is in one batch only, so batch_full adds nothing to condition"),
+                  list(b = "batch_nested", none = "condition", why = "every batch has one level of condition only, so condition adds nothing to batch_nested"),
+                  list(b = "batch_same", none = c("condition", "batch_same"), why = "every level of condition has a batch of its own, so neither adds anything to the other"))) {
+  r <- run_diag(case$b); d <- read_diag(r$file)
+  expect(r$status == 0 && sum(startsWith(d$header, "# Note: ")) == 1 && any(grepl(case$why, d$header, fixed = TRUE)), paste0(case$b, ": the note is missing: ", paste(d$header, collapse = "\n")))
+  ad <- d$sec$adonis2; ad <- ad[ad$model == paste("condition +", case$b) & ad$term %in% c("condition", case$b), ]
+  zero <- ad$term %in% case$none
+  expect(nrow(ad) == 4 && all(ad$Df[zero] == 0) && all(is.na(ad[zero, c("SumOfSqs", "R2", "F", "Pr(>F)")])) && !anyNA(ad[!zero, ]) && all(ad$Df[!zero] > 0), paste(case$b, "rows by margin"))
+  for (f in svgs) for (v in case$none)
+    expect(grepl(paste(v, "no test (confounded with", setdiff(c("condition", case$b), v)), shown(f), fixed = TRUE) && !grepl("R2 = 0.000|p = NA", shown(f)), paste(case$b, "subtitle of the plot"))
+}
+
+# 12d. names as the files have them: sample IDs like 1.10, in quotes in the mapping file (as write.table() writes them),
+#      features 0001, 0002 ..., batches 1.1 and 1.10 (one batch, if they were numbers), and a row of column types
+#      (QIIME 2's #q2:types), which is no sample
+ref <- run_corr("batch"); num <- sprintf("%d.%d", (seq_len(60) - 1) %/% 10 + 1, (seq_len(60) - 1) %% 10 + 1); code <- sprintf("%04d", seq_len(nrow(X)))
+oddt <- file.path(tmp, "odd.tsv"); writeLines(c(paste(c("#OTU ID", num), collapse = "\t"), paste(code, apply(X, 1, paste, collapse = "\t"), sep = "\t")), oddt)
+rows <- sub("^[^\t]*", "", readLines(map)); oddm <- file.path(tmp, "odd.txt")
+rows <- sub("\trun2\\b", "\t1.10", sub("\trun1\\b", "\t1.1", rows))
+writeLines(c(readLines(map, n = 1), paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t"), paste0("\"", num, "\"", rows[-1])), oddm)
+out <- file.path(tmp, "odd_corrected.tsv"); mo <- file.path(tmp, "odd_corrected.txt")
+r <- run_script(be, c("-t", "correct", "-i", shQuote(oddt), "-m", shQuote(oddm), "-b", "batch", "-g", "condition", "-o", shQuote(out), "-a", shQuote(mo)))
+expect(r$status == 0, paste("correct failed on IDs like 1.10:", paste(r$stderr, collapse = " ")))
+got <- strsplit(readLines(out), "\t")
+expect(identical(got[[1]][-1], num) && identical(vapply(got[-1], `[`, "", 1), code), "the corrected table must have the sample IDs and the feature names of the table (0001, not 1)")
+expect(all(do.call(rbind, lapply(got[-1], function(x) as.numeric(x[-1]))) == ref$tab), "...and the numbers of the plain IDs")
+expect(identical(readLines(mo), readLines(oddm)), "...and the mapping file keeps its lines")
 
 # 13-14. Snakemake level (fix round 1), on a copy of the fixture: needs snakemake and the biom CLI
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")

@@ -26,9 +26,9 @@ err_of <- function(r) paste(c(r$stderr, r$stdout), collapse = " ")
 # ---- QC report ----------------------------------------------------------------
 abund <- c("0", "0.001"); reads <- c("0", "1", "5", "1000"); samples <- c("0", "2", "50", "61")
 qc_files <- file.path(tmp, c("depth_summary.tsv", "DA_filter_effect.tsv", "depth_histogram.svg", "rarefaction_curves.svg"))
-run_qc <- function(input = tsv, groups = "condition") {
+run_qc <- function(input = tsv, groups = "condition", mapping = map) {
   unlink(qc_files)
-  run_script(qc, c("-i", shQuote(input), "-m", shQuote(map), "-g", shQuote(groups), "-n", "20",
+  run_script(qc, c("-i", shQuote(input), "-m", shQuote(mapping), "-g", shQuote(groups), "-n", "20",
                    "-a", paste(abund, collapse = ","), "-r", paste(reads, collapse = ","), "-s", paste(samples, collapse = ","),
                    "-d", shQuote(qc_files[1]), "-f", shQuote(qc_files[2]), "-p", shQuote(qc_files[3]), "-c", shQuote(qc_files[4]),
                    "-x", "8", "-y", "5"))
@@ -120,10 +120,10 @@ expect(!any(file.exists(qc_files)), "no QC output on a non-numeric DA value")
 dcounts <- read_counts(dtsv)
 contam <- rownames(dcounts)[11:12]                # planted contaminants
 blanks <- grep("^BLANK", colnames(dcounts), value = TRUE)
-run_dc <- function(method, input = dtsv, mapping = dmap, neg = "neg_control", conc = "dna_conc", tag = method) {
+run_dc <- function(method, input = dtsv, mapping = dmap, neg = "neg_control", conc = "dna_conc", tag = method, value = "yes") {
   out <- file.path(tmp, paste0(tag, c("_scores.tsv", "_clean.tsv", "_clean.txt")))
   unlink(out)
-  r <- run_script(dc, c("-i", shQuote(input), "-m", shQuote(mapping), "-t", method, "-n", shQuote(neg), "-v", "yes",
+  r <- run_script(dc, c("-i", shQuote(input), "-m", shQuote(mapping), "-t", method, "-n", shQuote(neg), "-v", value,
                         "-c", shQuote(conc), "-p", "0.1", "-s", shQuote(out[1]), "-o", shQuote(out[2]), "-b", shQuote(out[3])))
   r$files <- out
   r
@@ -212,6 +212,43 @@ writeLines(c("#SampleID\tneg_control\tdna_conc", paste0(colnames(tiny), "\t", re
 r <- run_dc("prevalence", input = tinyf, mapping = tinym, tag = "e7")
 expect(r$status != 0 && grepl("No true sample has reads left", err_of(r)), paste("no sample left with reads must fail clearly:", err_of(r)))
 expect(!any(file.exists(r$files)), "no decontam output when no sample is left")
+
+# 11b. frequency needs no negative controls, but when neg_column marks some, they leave the table. A neg_value that no
+#      sample has (YES for yes) stops the run and names the values: the blanks would stay in the cleaned table. When the
+#      column has one value only (no blanks at all), a warning is enough.
+r <- run_dc("frequency", value = "YES", tag = "e8")
+expect(r$status != 0 && grepl("No sample has neg_control = 'YES' (config keys decontam: neg_column, neg_value); the column has: no, yes.", err_of(r), fixed = TRUE) &&
+       !any(file.exists(r$files)), paste("frequency with a neg_value that no sample has:", err_of(r)))
+r <- run_dc("frequency", input = tsv, mapping = map, tag = "no_blanks")
+expect(r$status == 0 && any(grepl("WARNING: No sample has neg_control = 'yes' (config keys decontam: neg_column, neg_value); the column has: no.", r$stderr, fixed = TRUE)) &&
+       ncol(read_counts(r$files[2])) == 60, paste("frequency without blanks and with neg_column must warn:", err_of(r)))
+
+# 11c. IDs that look like numbers stay as the files have them (samples 1.1 and 1.10, features 0001, 0002 ...), and a row of
+#      column types (QIIME 2's #q2:types) is no sample: the results are those of the plain files with the IDs exchanged
+num <- setNames(sprintf("%d.%d", (seq_along(colnames(dcounts)) - 1) %/% 10 + 1, (seq_along(colnames(dcounts)) - 1) %% 10 + 1), colnames(dcounts))
+code <- setNames(sprintf("%04d", seq_len(nrow(dcounts))), rownames(dcounts))
+odd <- dcounts; dimnames(odd) <- list(code, num); oddf <- file.path(tmp, "odd.tsv"); write_counts(odd, oddf)
+cells <- strsplit(readLines(dmap), "\t"); types <- c("#q2:types", rep("categorical", length(cells[[1]]) - 1))
+oddm <- file.path(tmp, "odd.txt")
+writeLines(vapply(c(cells[1], list(types), lapply(cells[-1], function(x) c(num[[x[1]]], x[-1]))), paste, "", collapse = "\t"), oddm)
+expect(run_qc(input = dtsv, mapping = dmap)$status == 0, "qc_report.R failed on the table with blanks"); plain <- list(read_out(qc_files[1]), read_out(qc_files[2]))
+r <- run_qc(input = oddf, mapping = oddm)
+expect(r$status == 0, paste("qc_report.R failed on IDs like 1.10:", err_of(r)))
+got <- read.delim(qc_files[1], colClasses = c(SampleID = "character")); plain[[1]]$SampleID <- unname(num[plain[[1]]$SampleID])
+expect(identical(got, plain[[1]]) && identical(read_out(qc_files[2]), plain[[2]]), "the QC tables must have the same numbers for IDs like 1.10")
+ref <- run_dc("combined"); r <- run_dc("combined", input = oddf, mapping = oddm, tag = "odd")
+expect(r$status == 0, paste("decontam.R failed on IDs like 1.10:", err_of(r)))
+got <- read.delim(r$files[1], colClasses = c(Feature = "character")); want <- read_out(ref$files[1]); want$Feature <- unname(code[want$Feature])
+expect(isTRUE(all.equal(got[order(got$Feature), ], want[order(want$Feature), ], check.attributes = FALSE)), "the scores must be the same, with the features named as in the table (0001, not 1)")
+cl <- strsplit(readLines(r$files[2]), "\t"); clean <- read_counts(ref$files[2])
+expect(identical(cl[[1]][-1], unname(num[colnames(clean)])) && identical(vapply(cl[-1], `[`, "", 1), unname(code[rownames(clean)])),
+       "the cleaned table must have the IDs of the table, for its samples and its features")
+expect(identical(readLines(r$files[3]), readLines(oddm)[!sub("\t.*", "", readLines(oddm)) %in% num[blanks]]), "the cleaned mapping file must lose the rows of the blanks only")
+
+# 11d. a sample that is not in the mapping file stops the QC report; it would be drawn in a group called NA
+short <- file.path(tmp, "short.txt"); writeLines(readLines(map)[-6], short)
+r <- run_qc(mapping = short)
+expect(r$status != 0 && grepl("Samples in the feature table but not in the mapping file: S05", err_of(r)) && !any(file.exists(qc_files)), paste("qc without S05 in the mapping file:", err_of(r)))
 
 # ---- pipeline checks: Snakemake 7.32.4 with local R, no conda ------------------------
 # Each check runs in its own scratch directory holding a copy of workflow/ and the data files it needs. A filtered

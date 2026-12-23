@@ -24,11 +24,13 @@ blank = function(x) if (is.null(x) || is.na(x)) "" else trimws(x)
 # The names in UNMAPPED stay, because SIAMCAT finds these features by name.
 plain_names = function(x) ifelse(x %in% UNMAPPED, x, sprintf("F%07d", order(order(make.names(x), method = "radix"))))
 
-# Feature table, features x samples: the "biom convert --to-tsv" layout (comment line, "#OTU ID" header) or filter_biom's
+# Feature table, features x samples: the "biom convert --to-tsv" layout (comment line, "#OTU ID" header) or filter_biom's.
+# The feature names are read as text: as numbers, 0001 would be 1.
 read_features = function(f) {
   l = readLines(f, warn = FALSE)
   l = l[!grepl("^# ", l)]
-  as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1))
+  n = length(strsplit(l[1], "\t", fixed = TRUE)[[1]])
+  as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1, colClasses = c("character", rep(NA, n - 1))))
 }
 
 # Samples that enter the model: case or control in `label_col` and, with a block column, a block value.

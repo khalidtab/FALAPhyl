@@ -217,6 +217,10 @@ expect(identical(r$perf, perf), "the performance must be the same with other nam
 expect(identical(r$feat$feature, odd[match(feat$feature, rownames(counts))]) && identical(r$feat[2:8], feat[2:8]), "the features file must have the names of the table and the same weights")
 expect(in_plot(r, odd[g(3)]) && in_plot(r, odd[g(4)]) && in_plot(r, odd[g(9)]), "the interpretation plot must show the names of the table")
 expect(in_plot(r, "probing depth") && !in_plot(r, "condition color"), "the interpretation plot must leave out the colour columns, and only these")
+# ...feature names that look like numbers are names, too: 0001 is not 1, and 1.1 and 1.10 are two features
+writeLines(c("#OTU ID\t1\t2", "0001\t5\t0", "1.1\t3\t4", "1.10\t2\t1"), out("num.tsv"))
+num <- tryCatch(rownames(sc_env$read_features(out("num.tsv"))), error = conditionMessage)
+expect(identical(num, c("0001", "1.1", "1.10")), paste("feature names 0001, 1.1 and 1.10 were read as", paste(num, collapse = ", ")))
 # ...and a table that has no sample in common with the mapping file is reported as that, not as an unknown level
 e <- tryCatch({ sc_env$main(c("-i", tsv, "-m", out("odd.txt"), "-l", "condition", "-o", out("n1"), "-f", out("n2"), "-e", out("n3"), "-p", out("n4"))); "" }, error = conditionMessage)
 expect(e == "None of the samples of the feature table (S01, S02, S03, S04, S05, ...) is in the first column of the mapping file (1, 2, 3, 4, 5, ...).", paste("no sample in common:", e))

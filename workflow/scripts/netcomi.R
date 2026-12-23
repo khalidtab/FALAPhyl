@@ -60,9 +60,12 @@ if (nzchar(subject_col)) {
 }
 
 # ---- feature table: samples x features, samples with a value in the column ----
-read_features = function(f) {   # `biom convert --to-tsv` layout: comment line(s), "#OTU ID" header, features x samples
-  l = readLines(f, warn=FALSE)
-  read.delim(text=l[!grepl("^# ", l)], quote="", comment.char="", check.names=FALSE, row.names=1)
+# `biom convert --to-tsv` layout: comment line(s), "#OTU ID" header, features x samples. The feature names are read as
+# text: as numbers, 0001 would be 1.
+read_features = function(f) {
+  l = readLines(f, warn=FALSE); l = l[!grepl("^# ", l)]
+  n = length(strsplit(l[1], "\t", fixed=TRUE)[[1]])
+  read.delim(text=l, quote="", comment.char="", check.names=FALSE, row.names=1, colClasses=c("character", rep(NA, n - 1)))
 }
 X = t(as.matrix(read_features(opt$input)))
 value = setNames(map[[group]][match(rownames(X), map[[1]])], rownames(X))
