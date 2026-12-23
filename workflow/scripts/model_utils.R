@@ -1,4 +1,5 @@
-# Helpers shared by beta_models.R and constrained_ordination.R (sourced, not run directly)
+# Helpers shared by the analysis scripts (sourced, not run directly): the mapping file, permutation blocks and schemes,
+# model formulas, and config key reference_levels
 
 # Variables used by a model formula (right-hand side only), e.g. "condition + age" -> c("condition", "age")
 model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
@@ -47,8 +48,8 @@ prepare_model <- function(map, ids, rhs, blocks = "", name = "", key = "beta_mod
 
 
 # ---- permutation blocks (Task 11c) --------------------------------------------------------------------------------
-# The blocks column of a beta model (-k), as the mapping file spells it: "" for free permutations. Like the peer's
-# read_blocks() in beta_test_utils.R, the make.names() spelling of a column name is accepted (subject.ID for "subject ID").
+# The blocks column of a beta model (-k), as the mapping file spells it: "" for free permutations. The make.names()
+# spelling of a column name is accepted too (subject.ID for "subject ID").
 # blocks_key (-K) says which config key gave the column: beta_models (the model's own blocks), beta_blocks, or unset
 # (neither is set: free permutations).
 blocks_where <- function(blocks_key, name)
@@ -91,7 +92,7 @@ and_list <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1)
 # TRUE for a variable that is constant within every block
 constant_within <- function(map, v, b) all(tapply(as.character(map[[v]]), b, function(x) length(unique(x)) <= 1))
 
-# ---- permutation schemes (names as in the peer's beta_test_utils.R: free, within, whole) ---------------------------
+# ---- permutation schemes (free, within, whole) ----------------------------------------------------------------------
 # The blocks as a vector over the samples, or NULL for free permutations. Blocks that all hold one sample restrict
 # nothing, so they also give NULL.
 block_vector <- function(map, blocks) {
@@ -262,8 +263,8 @@ entangled_line <- function(term, with, blocks, map = NULL) {
           and_list(with), if (many) "them" else "it", term)
 }
 
-# A WARNING line for a variable that is constant within some blocks of two or more samples and varies within others,
-# worded as the peer's mixed_warning(). The variables of the terms: one only in offset() is left out (vegan ignores offsets).
+# A WARNING line for a variable that is constant within some blocks of two or more samples and varies within others.
+# The variables of the terms: one only in offset() is left out (vegan ignores offsets).
 mixed_warnings <- function(map, rhs, b, blocks) {
   if (is.null(b)) return(character())
   n <- table(b); multi <- names(n)[n >= 2]
@@ -322,7 +323,7 @@ lf <- function(x) sum(lfactorial(x))
 # Distinct groupings of the samples that a scheme can reach (no permutation p-value can fall below about 1 / this).
 # within: arrangements of the within-varying variables inside each block; whole: relabellings of the blocks' values of
 # the relabelled variables; free: arrangements of the model rows. A single factor also loses the swaps of its levels
-# with identical counts (as the peer's n_groupings); with several variables the count is an upper bound.
+# with identical counts; with several variables the count is an upper bound.
 n_groupings <- function(map, vars, b, scheme) {
   key <- do.call(paste, c(lapply(map[vars], as.character), sep = "\r"))
   one_factor <- length(vars) == 1 && (is.factor(map[[vars]]) || is.character(map[[vars]]))

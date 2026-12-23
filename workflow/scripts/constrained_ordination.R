@@ -37,7 +37,7 @@ notes = character()
 # ---- load the response -------------------------------------------------------
 first_line = (function(l) l[!grepl("^# ", l)][1])(readLines(opt$input, n = 3, warn = FALSE))
 is_coords = grepl("PhILR_coords", basename(opt$input)) || (method != "dbrda" && startsWith(first_line, "\t"))  # coordinates file: blank corner cell
-balance_arrows = FALSE   # philr-tree (its Task 4) sets this when the coordinates come from a supplied or taxonomy tree
+balance_arrows = FALSE   # the arrows of single balances mean something only with a tree of the taxa; philr.R's tree is random
 read_features = function(f) {   # `biom convert --to-tsv` layout: comment line(s), "#OTU ID" header, features x samples
   l = readLines(f, warn = FALSE)
   l = l[!grepl("^# ", l)]

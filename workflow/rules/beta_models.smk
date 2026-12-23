@@ -30,7 +30,7 @@ def _blocks_setting(value, key):
     text = str(value).strip()
     if not text:
         return None
-    if text.lower() in ("none", "false"):   # "False": YAML false after beta_diversity.smk turned beta_blocks into text
+    if text.lower() in ("none", "false"):
         return ""
     if text.lower() == "true":
         raise WorkflowError("Config key %s: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations." % key)
@@ -66,10 +66,9 @@ def _model(wildcards):
     return BETA_MODELS[wildcards.model]
 
 # Permutation blocks of a model (a mapping column of subjects, e.g. subject_ID for repeated measures): its own blocks;
-# when that is absent, null or "", the top-level beta_blocks (which the beta target's PERMDISP and Dunn's test read too);
-# when neither is set, free permutations. Read when the job is built, so a malformed beta_blocks stops only these jobs.
-# The column is shell-quoted in params, not with {x:q}: Snakemake 7 renders an empty {x:q} as nothing, which left -k
-# without its argument.
+# when that is absent, null or "", the top-level beta_blocks; when neither is set, free permutations. Read when the job is
+# built, so a malformed beta_blocks stops only these jobs. The column is shell-quoted in params, not with {x:q}: Snakemake 7
+# renders an empty {x:q} as nothing, which left -k without its argument.
 def _blocks(wildcards):
     """(column, where it came from): ("", ...) = free permutations; where = beta_models, beta_blocks or unset"""
     own = _blocks_setting(_model(wildcards).get("blocks"), "beta_models (model '%s'): blocks" % wildcards.model)
