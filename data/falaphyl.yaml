@@ -419,7 +419,8 @@ qc:
 # the contaminants, the negative-control samples and any sample left with no reads (named in the log), with the scores
 # in data/qc/{sample}/decontam_scores.tsv. To analyse the cleaned data, set mysample to {sample}_decontam
 # (e.g. july21_decontam) and run the other targets as usual; keep enabled: true meanwhile if Snakemake should make the
-# cleaned files when they are missing and remake them when {sample} changes.
+# cleaned files when they are missing and remake them when {sample} changes. The target netcomi cannot wait for
+# them: run decontam first.
 #   method: prevalence (needs negative controls: flags features more prevalent in them than in the true samples),
 #           frequency (needs DNA concentrations: flags features whose share falls as the concentration rises),
 #           or combined (needs both)
