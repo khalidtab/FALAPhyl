@@ -68,7 +68,7 @@ rule betapart_pairwise_draw:
       "data/logs/betapart_pairwise_draw–{sample}–{distance}–{group}–{i}.txt"
    message: "Graphing {wildcards.distance} breakdown between {wildcards.i} for variable {wildcards.group} of {wildcards.sample}"
    shell:
-      " Rscript --vanilla workflow/scripts/betapart_pairwise_draw.R -i {input} -m data/{wildcards.sample}.txt -d {wildcards.distance} -c {wildcards.group} -o {output} 2> {log} "
+      " Rscript --vanilla workflow/scripts/betapart_pairwise_draw.R -i {input:q} -m data/{wildcards.sample}.txt -d {wildcards.distance} -c {wildcards.group} -o {output:q} 2> {log:q} "
 
 def pairwise_output(wildcards):
     checkpoint_output = checkpoints.betapart_pairwise_write.get(**wildcards).output[0]    
@@ -185,7 +185,7 @@ rule ingroup_var: # Create betapart mean, standard deviation
    log: 
       "data/logs/ingroupdiff–{sample}–{distance}–{group}–{id}.log"
    shell:
-      " Rscript --vanilla workflow/scripts/betapart_per_id.R -i {input} -z {output.ingroupdiff} -d {wildcards.distance} -r {params.per_perm} -p {params.permutations} -o {output.permu_file} > {log} "
+      " Rscript --vanilla workflow/scripts/betapart_per_id.R -i {input:q} -z {output.ingroupdiff:q} -d {wildcards.distance} -r {params.per_perm} -p {params.permutations} -o {output.permu_file:q} > {log:q} "
 
 def ids_ingroup_var(wildcards):
     splitbiom_checkpoint_output = checkpoints.group_and_category.get(**wildcards).output[0]    

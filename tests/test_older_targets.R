@@ -59,4 +59,28 @@ r <- run("alpha_div_subjectlevel_nonparam.R", c("-i", path("alpha.txt"), "-m", p
 expect(identical(sort(list.files(path("pairs"))), c("A_C.svg", "B_D.svg")), paste("2: plots of A and C and of B and D; got", paste(list.files(path("pairs")), collapse = ", ")))
 for (p in c("A and one in B", "A and one in D", "B and one in C", "C and one in D")) expect(has(r$stdout, paste("No subject has exactly one sample in", p, "so there is no plot")), paste("2: the log must name the pairs without a plot:", p))
 
+# ---- 3. breakdown: the names of the groups may have spaces and symbols --------------------------------------------------
+# The groups are in the names of some files, so the commands must have these names in quotes. A dry run prints the commands.
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) skip("test_older_targets.R part 3", "snakemake", "FALAPHYL_SNAKEMAKE") else {
+  d <- path("groups"); dir.create(file.path(d, "data"), recursive = TRUE)
+  invisible(file.symlink(file.path(root, "workflow"), file.path(d, "workflow")))
+  invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(d, "data")))
+  old <- Sys.getlocale("LC_CTYPE"); if (nzchar(utf8_locale)) Sys.setlocale("LC_CTYPE", utf8_locale)
+  draw <- "data/plots/betapart_pairwise/test–bray–condition/Healthy site–Crohn's (mild)"
+  id <- "condition+Healthy site"; made <- paste0("data/betapart/test–bray–condition/", c("ingroupdiff/", "permutations/"), id, c("–ingroupdiff.txt", "–permutations.txt"))
+  for (f in c(paste0(draw, ".tsv"), paste0("data/tsv/test–condition/tsv/", id, ".tsv"))) { dir.create(file.path(d, dirname(f)), recursive = TRUE); invisible(file.create(file.path(d, f))) }
+  out <- suppressWarnings(system(sprintf("cd %s && %s -s workflow/snakefile --configfile data/falaphyl.yaml --cores 1 -n -p %s 2>&1", shQuote(d), shQuote(smk), paste(shQuote(c(paste0(draw, ".svg"), made)), collapse = " ")), intern = TRUE))
+  words <- function(script) {      # the words of the command as the shell takes it apart
+    cmd <- sub("^.*Rscript --vanilla", "printf '%s\\\\n'", sub(" 2?> .*$", "", grep(script, out, fixed = TRUE, value = TRUE)))
+    if (length(cmd) == 1) suppressWarnings(system(paste("bash -c", shQuote(cmd), "2>/dev/null"), intern = TRUE)) else character()
+  }
+  got <- list(words("betapart_pairwise_draw.R"), words("betapart_per_id.R"))
+  Sys.setlocale("LC_CTYPE", old)
+  after <- function(w, opt) w[match(opt, w) + 1]
+  expect(identical(after(got[[1]], c("-i", "-o")), paste0(draw, c(".tsv", ".svg"))), paste("3: betapart_pairwise_draw: the file names must be in quotes:", paste(tail(out, 25), collapse = " | ")))
+  expect(identical(after(got[[2]], c("-i", "-z", "-o")), c(paste0("data/tsv/test–condition/tsv/", id, ".tsv"), made)), paste("3: ingroup_var: the file names must be in quotes:", paste(tail(out, 25), collapse = " | ")))
+  expect(sum(grepl(" 2?> 'data/logs/[^']*Healthy site.*(txt|log)' *$", out)) == 2, "3: and so must the names of the logs")
+}
+
 unlink(tmp, recursive = TRUE)
