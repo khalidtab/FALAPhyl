@@ -263,5 +263,7 @@ r <- short("condition")
 expect(r$status != 0 && any(grepl(paste0("not found in the mapping file.*", map[[1]][5]), r$stderr)), paste("7: a sample of the table that is not in the mapping file must stop the script:", paste(tail(r$stderr, 4), collapse = " | ")))
 r <- short("treatment")
 expect(r$status != 0 && any(grepl("Column 'treatment' (config key group) is not in the mapping file", r$stderr, fixed = TRUE)), paste("7: a group column that the mapping file does not have:", paste(tail(r$stderr, 4), collapse = " | ")))
+writeLines(gsub("\t", ",", readLines(file.path(tmp, "short.txt")), fixed = TRUE), file.path(tmp, "short.txt")); r <- short("condition")   # one column
+expect(r$status != 0 && any(grepl("Column 'condition' (config key group) is not in the mapping file", r$stderr, fixed = TRUE)), paste("7: a mapping file with commas instead of tabs:", paste(tail(r$stderr, 4), collapse = " | ")))
 
 unlink(tmp, recursive = TRUE)

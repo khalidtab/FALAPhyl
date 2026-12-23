@@ -54,7 +54,7 @@ biom[,1] = NULL
 # a # before it (QIIME 2's #q2:types) and columns without a name are left out. Only the values of the group column are read as
 # numbers when they are numbers.
 mapping = read.delim(mappingFile, check.names = FALSE, colClasses = "character", na.strings = "NA")
-mapping = mapping[grepl("^[^#]", trimws(mapping[[1]])), c(TRUE, nzchar(trimws(colnames(mapping)))[-1])]
+mapping = mapping[grepl("^[^#]", trimws(mapping[[1]])), c(TRUE, nzchar(trimws(colnames(mapping)))[-1]), drop = FALSE]
 mapping[[1]] = trimws(mapping[[1]])
 colnames(mapping) = make.names(colnames(mapping), unique = TRUE)
 condNum = which(colnames(mapping)==condition)
