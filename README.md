@@ -49,6 +49,7 @@ The analysis modules (entries 9 to 20 below) run only when they are switched on 
 - a value in a column of `group`: the comparisons and plots of this column
 - a color: the plots with colors
 - a subject (the `subjectID` column): `paired_alpha`, `paired_beta` and `paired_diff`
+- a column that `abc2` adjusts for (`covariates` in the config key `abc2`): `diff` and `paired_diff`, when they list `abc2` or `abc2r`
 - a sample that you add, remove, rename or move to another row: everything
 - any edit, also of other columns: `network`, the violin plots of `alpha`, and the analysis modules (entries 9 to 20)
 
