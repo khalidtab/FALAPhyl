@@ -258,7 +258,7 @@ one <- "WARNING: Batch run3 has one sample (S05)"
 r <- run_diag("batch_one", correct = TRUE)
 expect(r$status == 0 && any(startsWith(read_diag(r$file)$header, paste("#", one))) && any(startsWith(r$stderr, one)), paste("diagnostics of a batch of one sample:", paste(r$stderr, collapse = " ")))
 r <- run_diag("batch_one")
-expect(r$status == 0 && !any(grepl("WARNING", read_diag(r$file)$header)), "this warning is only for correct: true, too")
+expect(r$status == 0 && !any(grepl("WARNING", read_diag(r$file)$header)), "without the correction there is nothing to warn about")
 r <- run_corr("batch_one")
 expect(r$status == 0 && !is.null(r$tab) && any(startsWith(r$stderr, one)), paste("the correction log of a batch of one sample:", paste(r$stderr, collapse = " ")))
 
