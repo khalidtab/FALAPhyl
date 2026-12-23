@@ -1253,6 +1253,45 @@ if (!isTRUE(v216)) {
   tc4 <- abc2m_trend_control(list(trend = TRUE, levels_used = c("a", "b", "c", "d"), name = "t", trend_control = list(B = 100, contrasts = list(peak = list(umbrella = "c")))), 4)
   expect(identical(unname(tc3$contrast), list(matrix(c(1, -1, 0, 1), 2), matrix(c(-1, 1, 0, -1), 2), matrix(c(1, 1, 0, -1), 2))) && identical(unlist(unname(tc3$node)), c(2, 2, 1)) &&
          identical(tc4$contrast[[1]], matrix(c(1, -1, 0, 0, 1, 1, 0, 0, -1), 3)) && tc4$node[[1]] == 2, "2h: abc2m_trend_control's matrices and nodes")
+  # sparse taxa and the trend test. ANCOM-BC2's trend test stops on a taxon without an estimate of one of the group's
+  # coefficients. The module sets the taxon's row of res_trend to NA, lists the taxon in not_tested, and adjusts the q_val
+  # of the other taxa without it. The last feature has reads in C only. The one before has reads in one sample of each
+  # level, too few to tell the group from the covariates, so it also stops the test with struc_zero: true.
+  # struc_zero: true leaves the last feature out of the tests (it has no reads in A and B) but not out of the bias
+  # estimate, so the other taxa must get the same W, p and q in both runs. Two things keep the runs comparable: s0_perc is 0
+  # (that quantile is taken over the taxa tested), and by_row() lets the test draw its null values row by row (it draws
+  # one matrix for all taxa, column by column, so a taxon's draws would depend on the number of taxa).
+  trend_ok <- function(m, no_test, method) {
+    r <- m$tb$res_trend; k <- r$taxon %in% no_test; q <- stats::p.adjust(r$p_val[!k], method)
+    sum(k) == length(no_test) && all(is.na(r[k, -1])) && !anyNA(r[!k, -1]) && isTRUE(all.equal(r$q_val[!k], q)) && identical(r$diff_abn[!k], r$q_val[!k] <= 0.05) &&
+      (is.null(r$passed_ss) || identical(r$diff_robust_abn[!k], r$diff_abn[!k] & r$passed_ss[!k])) && all(no_test %in% m$tb$not_tested$taxon)
+  }
+  by_row <- function(expr) {
+    im <- parent.env(asNamespace("ANCOMBC")); unlockBinding("rnorm", im)
+    on.exit({ assign("rnorm", stats::rnorm, envir = im); lockBinding("rnorm", im) })
+    assign("rnorm", function(n, ...) { z <- stats::rnorm(n, ...); if (n %% 2) z else as.vector(matrix(z, ncol = 2, byrow = TRUE)) }, envir = im)
+    expr
+  }
+  cs <- cnt0; cs[fe[120], map$SampleID[map$condition != "C"]] <- 0; cs[fe[119], ] <- 0; cs[fe[119], c("S10", "S31", "S52")] <- 20
+  cs <- cs[c(1:40, 101:120), ]          # 60 features, to be quick
+  sp <- function(sz) sl(name = "sp", fix_formula = "age + smoking + condition", group = "condition", levels = c("A", "B", "C"), global = TRUE, trend = TRUE,
+                        p_adj_method = "BH", prv_cut = 0, s0_perc = 0, struc_zero = sz, trend_control = list(B = 100, contrasts = vig))
+  e <- err_of(by_row({ m1 <- run_mod(sp(FALSE), cs); m2 <- run_mod(sp(TRUE), cs) }))
+  expect(e == "", paste("2h: trend with a taxon in one level only:", e))
+  a <- m1$tb$res_trend; b <- m2$tb$res_trend; cl <- c("lfc_conditionB", "lfc_conditionC", "se_conditionB", "se_conditionC", "W", "p_val", "q_val", "diff_abn")
+  expect(trend_ok(m1, fe[119:120], "BH") && trend_ok(m2, fe[119], "BH") && identical(b$taxon, a$taxon[-60]) && isTRUE(all.equal(a[-60, cl], b[, cl])) &&
+         any(a$q_val != stats::p.adjust(replace(a$p_val, is.na(a$p_val), 1), "BH"), na.rm = TRUE) && any(a$diff_robust_abn, na.rm = TRUE) && !all(a$diff_robust_abn, na.rm = TRUE),
+         "2h: trend, NA for the taxa without an estimate, and the others' q_val adjusted without them")
+  expect(any(grepl("NOTE: res_trend: 2 taxa without an estimate of one of the group's coefficients are NA", abc2m_summary(m1$p, m1$s, m1$f, m1$tb), fixed = TRUE)) &&
+         !any(grepl("without an estimate", abc2m_summary(m$p, m$s, m$f, m$tb), fixed = TRUE)), "2h: trend, the summary names the taxa without a test")
+  # the null check refits with trend too: a feature with reads in one sample is in one level whatever the permutation
+  body <- cbind(`#OTU ID` = fe, as.data.frame(cnt0, check.names = FALSE)); body[8, -1] <- 0; body[8, "S30"] <- 50
+  onef <- file.path(tmp, "one_sample.tsv"); writeLines("# Constructed from biom file", onef)
+  suppressWarnings(write.table(body, onef, sep = "\t", quote = FALSE, row.names = FALSE, append = TRUE))
+  r <- run_script(c_script, c("--null", "-i", shQuote(onef), "-m", shQuote(mapf), "--taxonomy=", "--threads=1", paste0("--settings=", shQuote(settings(name = "one",
+    fix_formula = "condition", group = "condition", trend = TRUE, prv_cut = 0, pseudo_sens = FALSE, null_permutations = 1, trend_control = list(B = 10, contrasts = list(up = "increasing"))))),
+    paste0("--table=", shQuote(out("one", "null.tsv"))), paste0("--plot=", shQuote(out("one", "null.svg")))), ancombc_lib)
+  expect(r$status == 0 && file.exists(out("one", "null.tsv")), failed("2h: the null check with trend and a taxon in one sample", r))
   # with lib_cut: a taxon whose only C reads (or only reads in the reference level A) are in a sample that lib_cut drops
   lc <- function(f, lev, keep_s) {
     c1 <- cnt0; ss <- map$SampleID[map$condition == lev]; c1[f, setdiff(ss, keep_s)] <- 0; c1[f, keep_s] <- max(c1[f, keep_s], 30)
@@ -1274,6 +1313,25 @@ if (!isTRUE(v216)) {
          same_cells(mu$tb$res, as_user(du$res, mu)) && du$res$p_g1_L2_[du$res$taxon == "F50"] == 1 &&
          any(grepl("NOTE: 1 taxon that lme4 cannot fit with rand_formula on its non-zero samples is NA in every table", abc2m_summary(mu$p, mu$s, mu$f, mu$tb), fixed = TRUE)),
          "2h: a taxon lme4 cannot fit")
+  # the same taxon with trend: true (30 features, to be quick), and one that lme4 can set up but not fit: 3 samples of 2
+  # subjects, for 3 coefficients
+  st30 <- function(...) sl(name = "sr", fix_formula = "condition", rand_formula = "(1 | subject_ID)", group = "condition", prv_cut = 0, pseudo_sens = FALSE, ...)
+  cu[fe[51], ] <- 0; cu[fe[51], c("S10", "S30", "S52")] <- 20
+  e <- err_of(mu <- run_mod(st30(trend = TRUE, trend_control = list(B = 100, contrasts = vig)), cu[31:60, ]))
+  expect(e == "", paste("2h: trend with taxa lme4 cannot fit:", e))
+  expect(trend_ok(mu, fe[50:51], "holm"), paste("2h: trend with taxa lme4 cannot fit:", paste(mu$tb$not_tested$taxon, mu$tb$not_tested$reason, collapse = "; ")))
+  # a taxon with reads only in samples that lib_cut leaves out: no sample at all is left for its lme4 fit. With
+  # struc_zero: true it is a structural zero (no reads in B), but it is still in the table that the bias is estimated from,
+  # so its order there is looked up with lme4 too
+  cl <- cnt0[31:60, ]; few <- c("S03", "S14", "S48"); cl[, few] <- 1; cl[fe[41], ] <- 0; cl[fe[41], few] <- 1
+  for (sz in c(FALSE, TRUE)) {
+    e <- err_of(ml <- run_mod(st30(lib_cut = 100, struc_zero = sz, global = TRUE), cl))
+    expect(e == "", paste("2h: rand_formula with a taxon only in samples below lib_cut, struc_zero", sz, ":", e))
+    nt <- ml$tb$not_tested; nt <- nt[nt$taxon == fe[41], ]; r <- ml$tb$res
+    expect(nrow(nt) == 1 && nt$coefficient == "all" && startsWith(nt$reason, if (sz) "structural zero: (condition = B)" else "lme4 cannot fit rand_formula on the taxon's non-zero samples (lme4: 0 (non-NA) cases)") &&
+           nrow(r) == 30 - sz && all(is.na(r[r$taxon == fe[41], -1])) && !anyNA(r[r$taxon != fe[41], -1]),
+           paste("2h: rand_formula with a taxon only in samples below lib_cut, struc_zero", sz, ": the tables:", paste(nt$reason, collapse = "; ")))
+  }
   # with rand_formula: lmer leaves out a column that a taxon's non-zero samples cannot estimate, and ANCOMBC 2.16.0 places
   # the degrees of freedom of each taxon's fit by position (ancombc_bias_correct.R, line 553); abc2_dof_by_name() places
   # them by name. Only the coefficients that cannot be estimated are NA; the others keep their numbers, with their own

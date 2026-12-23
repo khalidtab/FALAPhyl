@@ -382,7 +382,7 @@ abc2m_fittable <- function(m, meta, fix, rand, ctrl, samples) {
   for (u in up) {
     use <- samples[as.logical(as.integer(strsplit(u, "")[[1]]))]
     d <- meta[use, , drop = FALSE]
-    d$y <- 0
+    d$y <- numeric(nrow(d))      # no sample at all when the row's reads are all in samples that lib_cut leaves out
     e <- tryCatch({ lme4::lFormula(stats::as.formula(paste("y ~", fix, "+", rand)), data = d, control = ctrl); "" },
                   error = function(err) conditionMessage(err))
     why[[u]] <- e
@@ -462,6 +462,10 @@ abc2m_upper_wanted <- function(p, s) !nzchar(p$rand) && nzchar(p$group) && (isTR
 # screen's), and each run of ANCOMBC's internal .ancombc2_core is kept (runs: the main fit, then the refits of the
 # sensitivity analysis at pseudo 0.1, 0.5 and 1 when pseudo_sens and conservative are true): trace() records what each
 # run returns, so the refits are the package's own, not repeated.
+# The trend test (.ancombc_trend) inverts each taxon's covariance of the group's coefficients, and stops when a taxon has
+# no estimate of one of them (NA): reads in one level only, too few samples with reads to tell the group from the
+# covariates, or no lme4 fit. While ancombc2() runs, such a taxon gets 0 and an identity covariance there, only so that
+# the test can run for the other taxa; trend_na names these taxa, and abc2m_tables() removes what the test gave them.
 abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
   if (s$lib_cut > 0 && nzchar(p$group)) {     # ancombc2() counts the samples per level before lib_cut, so a level could keep 1
     left <- colSums(p$data[abc2m_kept(p, s)$features, , drop = FALSE]) >= s$lib_cut
@@ -530,11 +534,23 @@ abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
     dof_off <- abc2_dof_by_name()
     on.exit(dof_off(), add = TRUE)
   }
+  ns <- asNamespace("ANCOMBC")
   if (upper) {
     keep_run <- function(r) runs[[length(runs) + 1]] <<- r[c("bias_correct_log_table", "res_global", "res_pair")]
-    ns <- asNamespace("ANCOMBC")
     invisible(suppressMessages(trace(".ancombc2_core", where = ns, print = FALSE, exit = substitute(KEEP(returnValue()), list(KEEP = keep_run)))))
     on.exit(invisible(suppressMessages(untrace(".ancombc2_core", where = ns))), add = TRUE)
+  }
+  trend_na <- character()
+  if (isTRUE(s$trend)) {
+    keep_na <- function(taxa) trend_na <<- taxa
+    invisible(suppressMessages(trace(".ancombc_trend", where = ns, print = FALSE, tracer = substitute({
+      grp_ <- grepl(group, colnames(x)) & !grepl(":", colnames(x))       # the group's columns, as the function finds them
+      na_ <- vapply(vcov_hat, function(v) anyNA(v[grp_, grp_]), NA)
+      beta_hat[na_, grp_] <- 0
+      vcov_hat[na_] <- lapply(vcov_hat[na_], function(v) { v[grp_, grp_] <- diag(sum(grp_)); v })
+      KEEP(rownames(beta_hat)[na_])
+    }, list(KEEP = keep_na)))))
+    on.exit(invisible(suppressMessages(untrace(".ancombc_trend", where = ns))), add = TRUE)
   }
   set.seed(1234)
   t0 <- proc.time()[["elapsed"]]
@@ -557,7 +573,7 @@ abc2m_fit <- function(p, s, n_cl = 1, quiet = FALSE) {
     stop("ANCOM-BC2 (analysis '", p$name, "'): FALAPhyl's repair of the degrees of freedom under rand_formula did not run ",
          "(is tracing switched off with tracingState(FALSE)?), so the p-values would not be right.", call. = FALSE)
   list(fit = fit, warnings = unique(warns), seconds = proc.time()[["elapsed"]] - t0, dropped = dropped, why = why,
-       trend = tc, data = data, aggregate_data = agg, runs = runs, dof_runs = dof_runs)
+       trend = tc, trend_na = trend_na, data = data, aggregate_data = agg, runs = runs, dof_runs = dof_runs)
 }
 
 # ---- after the fit -----------------------------------------------------------------------------------------------------
@@ -709,6 +725,9 @@ abc2m_upper <- function(f, p, s) {
 #   - every cell of a taxon that lme4 cannot fit with rand_formula on its non-zero samples (abc2m_fittable) but that
 #     ancombc2() was given because a row order let it run: the package reports p = 1 for it; these p-values stay in the
 #     package's adjustment of the other taxa (as the not-estimable cells do)
+#   - in res_trend, every column of a taxon that the trend test had no estimate for (trend_na, abc2m_fit()): the package
+#     has no p-value for it, so the q_val of the other taxa are adjusted here without it, and diff_abn and
+#     diff_robust_abn follow from them
 # Each such taxon and coefficient is a row of not_tested, with the reason. Returns a named list of data frames.
 abc2m_tables <- function(p, s, f) {
   fit <- f$fit
@@ -758,7 +777,19 @@ abc2m_tables <- function(p, s, f) {
   }
   if (!is.null(fit$res_dunn)) out$res_dunn <- fin(mask_rows(fit$res_dunn))
   if (!is.null(fit$res_trend)) {
-    rt <- mask_rows(fit$res_trend)
+    rt <- fit$res_trend
+    no_p <- rt$taxon %in% f$trend_na
+    if (any(no_p)) {
+      q <- stats::p.adjust(rt$p_val[!no_p], method = s$p_adj_method)
+      q[is.na(q)] <- 1                                               # as the package does
+      rt$q_val[!no_p] <- q
+      rt$diff_abn[!no_p] <- q <= s$alpha
+      if (!is.null(rt$passed_ss)) rt$diff_robust_abn <- rt$diff_abn & rt$passed_ss
+      rt[no_p, -1] <- NA
+      lost <- setdiff(rt$taxon[no_p], names(grp_bad)[grp_bad])       # lme4 could set up the taxon's model, but not fit it
+      if (length(lost)) nt <- rbind(nt, data.frame(taxon = lk(lost), coefficient = "all", reason = "ANCOM-BC2 has no estimate for the taxon (its row in res_trend is set to NA)", stringsAsFactors = FALSE))
+    }
+    rt <- mask_rows(rt)
     # the patterns that the taxon's own estimates (res: the group's main effects, unconstrained) satisfy; res_trend's lfc
     # are the estimates constrained to the best pattern, so they satisfy it by construction
     lfc <- as.matrix(res[match(rt$taxon, res$taxon), paste0("lfc_", grp_cols), drop = FALSE])
@@ -767,6 +798,7 @@ abc2m_tables <- function(p, s, f) {
       hit <- vapply(names(tc$contrast), function(key) all(is.finite(lfc[i, ])) && all(tc$contrast[[key]] %*% lfc[i, ] >= 0), logical(1))
       paste(tc$user_names[names(tc$contrast)][hit], collapse = ", ")
     }, "")
+    rt$patterns_consistent[no_p] <- NA
     out$res_trend <- fin(rt)
   }
   if (!is.null(fit$zero_ind)) {
@@ -855,6 +887,9 @@ abc2m_summary <- function(p, s, f, tabs) {
     notes <- c(notes, paste0("NOTE: res_trend: lfc are the estimates constrained to the best pattern, so they always fit it; patterns_consistent lists the patterns that the taxon's own estimates (res) fit. ",
                              "passed_ss uses the global test's sensitivity analysis (ANCOM-BC2 has none of its own for the trend test): ",
                              if (isTRUE(s$conservative)) "with conservative: true it is the global test's flag." else "with conservative: false it is ANCOM-BC2's ss_tab rule applied to ss_global and the trend test's own p_val."))
+  n <- length(f$trend_na)
+  if (n) notes <- c(notes, sprintf("NOTE: res_trend: %d %s without an estimate of one of the group's coefficients %s NA, and the q_val of the other taxa are adjusted without %s (ANCOM-BC2's trend test stops on such a taxon): %s.",
+                                   n, if (n == 1) "taxon" else "taxa", if (n == 1) "is" else "are", if (n == 1) "it" else "them", abc2m_show(abc2m_lookup(f$trend_na, p$names_map))))
   if (length(unfit))
     notes <- c(notes, sprintf("NOTE: %d %s that lme4 cannot fit with rand_formula on %s non-zero samples %s NA in every table (ANCOM-BC2 reports p = 1): %s; see not_tested.tsv.",
                               length(unfit), if (length(unfit) == 1) "taxon" else "taxa", if (length(unfit) == 1) "its" else "their", if (length(unfit) == 1) "is" else "are", abc2m_show(unfit)))
