@@ -109,21 +109,29 @@ warned <- grep("WARNING", readLines(file.path(d, "data/logs", paste0("EffectSize
 expect(length(warned) == 1 && grepl(before, warned, fixed = TRUE) && !grepl(AB, warned, fixed = TRUE), paste("3: the log of the plots must name the comparison it leaves out:", warned))
 expect(idle(run_both("3: the last run")), "3: and then nothing is left to do")
 
-# abc2 reads its covariates in the split: a corrected value makes the split again, another column does not
+# abc2 and its covariates: a corrected value makes the comparisons and abc2's results again (tables and spike-ins, unpaired and
+# paired), and a column that abc2 does not use runs nothing. S99 is in the mapping file only: its age decides whether the column
+# is numbers or text, and so changes the model of the other samples.
 abc2_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
 if (nzchar(abc2_lib) || requireNamespace("ANCOMBC", lib.loc = c(test_lib, .libPaths()), quietly = TRUE)) {
-  d <- project("covariate", c("mysample: [test]", "DA_tests: [abc2]", "paired_DA_tests: [wil]", "abc2: {covariates: \"age\"}"))
-  done <- shQuote("data/tmp/testDA_test–condition–abc2–minAbd0minR0minS0–done.txt")
-  AB <- "A!B"; edited <- map; edited$condition <- ifelse(map$condition == "Group A", "A", "B"); edited$age <- as.character(40 + seq_len(16)); write_map(d, edited)
-  r <- run_smk(d, paste("--cores 2", done), abc2_lib); expect(r$status == 0, paste("3: abc2 with a covariate failed:", show(r)))
-  old <- read.delim(diff_table("abc2"))
+  d <- project("covariate", c("mysample: [test]", "DA_tests: [abc2]", "paired_DA_tests: [abc2]", "abc2: {covariates: \"age\", pseudo_sens: false}"))
+  targets <- paste(shQuote(c(paste0("data/tmp/", c("testDA", "testDAPair"), "_test–condition–abc2–minAbd0minR0minS0–done.txt"),
+                             paste0("data/", c("diff", "diffpaired"), "/", S, "/AUC_FDR_Power.txt"))), collapse = " ")
+  AB <- "A!B"; tables <- c(diff_table("abc2"), paired_table("abc2"))
+  edited <- rbind(map, map[16, ]); edited[[1]][17] <- "S99"
+  edited$condition <- ifelse(edited$condition == "Group A", "A", "B"); edited$age <- rep_len(c("30", "40", "50"), 17); write_map(d, edited)
+  run_abc2 <- function() run_smk(d, paste("--cores 2", targets), abc2_lib)
+  r <- run_abc2(); expect(r$status == 0, paste("3: abc2 with a covariate failed:", show(r)))
   edited$smoking <- "no"; write_map(d, edited)
-  r <- run_smk(d, paste("-n --cores 2", done))
-  expect(r$status == 0 && !count(r, "makeBiomForEffectSize"), paste("3: a column that abc2 does not use must not make the comparisons again:", ran(r)))
-  edited$age[3] <- "75"; write_map(d, edited)
-  r <- run_smk(d, paste("--cores 2", done), abc2_lib)
-  expect(r$status == 0 && count(r, "makeBiomForEffectSize") == 1 && count(r, "testDA_abc2") == 1 && !isTRUE(all.equal(old$pval, read.delim(diff_table("abc2"))$pval)),
-         paste("3: a corrected value of abc2's covariate must reach its results:", ran(r), show(r)))
+  r <- run_abc2(); expect(idle(r), paste("3: a column that abc2 does not use must run nothing:", ran(r)))
+  for (k in c(3, 17)) {
+    old <- lapply(tables, readLines); edited$age[k] <- if (k == 3) "30" else "unknown"; write_map(d, edited)
+    r <- run_abc2()
+    expect(r$status == 0 && !any(mapply(identical, lapply(tables, readLines), old)) &&
+           identical(ran(r), paste("DA_EffectSizePaired_plot 1, DA_EffectSize_plot 1, EffSizePowerTestPaired_abc2 1, EffSizePowerTest_abc2 1,",
+                                   "makeBiomForEffectSize 1, makeBiomForEffectSizePaired 1, testDA_abc2 1, testDApair_abc2 1")),
+           paste("3: a changed value of abc2's covariate must reach its results, sample", edited[[1]][k], ":", ran(r), show(r)))
+  }
 } else skip("test_da_rules.R part 3 (abc2's covariates)", "an R library with ANCOMBC", "FALAPHYL_TEST_LIB")
 
 # ---- 4. Two group columns at the same time ------------------------------------------------------------------------------

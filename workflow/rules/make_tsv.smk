@@ -49,9 +49,10 @@ rule include_biom_and_meta:
       expand("data/biom/{sample}_temp.biom",sample=config["mysample"]),
       expand("data/tmp/{sample}.txt",sample=config["mysample"])
 
-# For the params of the three checkpoints below: they split the table by the mapping file, and the DA jobs read the group,
-# the subject (paired_diff) and abc2's covariates in the split. So when the samples or one of these columns change in the
-# mapping file, the split is made again and the DA jobs run again (mapping_key(): mapping_file.py; ABC2: ancombc2.smk).
+# For the params of the three checkpoints below, and of abc2's rules in ancombc2.smk: the checkpoints split the table by the
+# mapping file, and the DA jobs read the group, the subject (paired_diff) and abc2's covariates. So when the samples or one of
+# these columns change in the mapping file, the split is made again and the DA jobs run again (mapping_key(): mapping_file.py;
+# ABC2: ancombc2.smk).
 def _split_key(wildcards, codes, subject=None):
     columns = [wildcards.group, subject]
     if "abc2" in codes or "abc2r" in codes:

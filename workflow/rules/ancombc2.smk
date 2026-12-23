@@ -534,6 +534,9 @@ rule testDA_done_abc2: # rule testDA_done (DAtest.smk) for abc2 and abc2r
    output:
       temporary(touch("data/tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
 
+# The full mapping file (--abc2_mapping, for the covariates) is not an input of these four rules: every edit of the file would
+# run abc2 again. They have its samples, groups and covariates as a param instead (_split_key(): make_tsv.smk), because a value
+# in a sample outside the comparison counts too: it can make a covariate text for all samples.
 rule testDA_abc2: # rule testDA (DAtest.smk) for abc2 and abc2r: their settings, the full mapping file (covariates), makeBiomForEffectSize's copies
    conda:
       "../../workflow/envs/DAtest.yaml"
@@ -541,8 +544,7 @@ rule testDA_abc2: # rule testDA (DAtest.smk) for abc2 and abc2r: their settings,
       theTest="abc2r?"
    input:
       tsv="data/tmp/diff/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.tsv",
-      map="data/tmp/diff/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt",
-      fullmap="data/{sample}.txt"
+      map="data/tmp/diff/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt"
    output:
       testfile=report("data/diff/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/diff–{pairwiseCats}–{theTest}.tsv",
       caption="../report/DAtest_subject_test.rst",
@@ -552,13 +554,14 @@ rule testDA_abc2: # rule testDA (DAtest.smk) for abc2 and abc2r: their settings,
               "Data type": "Text file"})
    params:
       abc2=ABC2_JSON,
+      mapping=lambda w: _split_key(w, [w.theTest]),
       reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    log:
       "data/logs/testDA–{sample}–{group}–{pairwiseCats}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Differential abundance: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}."
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DA_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} --abc2={params.abc2:q} --abc2_mapping={input.fullmap:q} --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DA_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
       '''
 
 rule EffSizePowerTest_abc2: # rule EffSizePowerTest (DAtest.smk) for abc2 and abc2r
@@ -568,18 +571,18 @@ rule EffSizePowerTest_abc2: # rule EffSizePowerTest (DAtest.smk) for abc2 and ab
       theTest="abc2r?"
    input:
       tsv="data/tmp/diff/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.tsv",
-      map="data/tmp/diff/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt",
-      fullmap="data/{sample}.txt"
+      map="data/tmp/diff/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt"
    output:
       thefile="data/diff/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/AUC_FDR_Power/effectSize–{effectSize}–{theTest}/{pairwiseCats}.tsv"
    params:
-      abc2=ABC2_JSON
+      abc2=ABC2_JSON,
+      mapping=lambda w: _split_key(w, [w.theTest])
    log:
       "data/logs/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–effectSize–{effectSize}–{theTest}–{pairwiseCats}.log"
    message: "Effect size power testing for {wildcards.sample} – {wildcards.pairwiseCats} – test {wildcards.theTest} – Effect size {wildcards.effectSize}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DA_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -p data/tmp/ --abc2={params.abc2:q} --abc2_mapping={input.fullmap:q} -o {output} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DA_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -p data/tmp/ --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt -o {output} > {log} 2>&1
       '''
 
 rule testDApair_abc2: # rule testDApair (DAtest_pair.smk) for abc2 and abc2r
@@ -589,8 +592,7 @@ rule testDApair_abc2: # rule testDApair (DAtest_pair.smk) for abc2 and abc2r
       theTest="abc2r?"
    input:
       tsv="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.tsv",
-      map="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt",
-      fullmap="data/{sample}.txt"
+      map="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt"
    output:
       testfile=report("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/diffPaired–{pairwiseCats}–{theTest}.tsv",
       caption="../report/DAtest_subject_test.rst",
@@ -601,13 +603,14 @@ rule testDApair_abc2: # rule testDApair (DAtest_pair.smk) for abc2 and abc2r
    params:
       subjectID=PAIRED_SUBJECT,
       abc2=ABC2_JSON,
+      mapping=lambda w: _split_key(w, [w.theTest]),
       reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    log:
       "data/logs/testDAPair–{sample}–{group}–{pairwiseCats}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Differential abundance Paired: Test {wildcards.theTest} for {wildcards.sample} – {wildcards.pairwiseCats}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subjectID} --abc2={params.abc2:q} --abc2_mapping={input.fullmap:q} --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DApair_test.R -i {input.tsv} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -o {output.testfile} -t {wildcards.theTest} -u {params.subjectID} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt --reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log} 2>&1
       '''
 
 rule EffSizePowerTestPaired_abc2: # rule EffSizePowerTestPaired (DAtest_pair.smk) for abc2 and abc2r
@@ -617,18 +620,18 @@ rule EffSizePowerTestPaired_abc2: # rule EffSizePowerTestPaired (DAtest_pair.smk
       theTest="abc2r?"
    input:
       tsv="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.tsv",
-      map="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt",
-      fullmap="data/{sample}.txt"
+      map="data/tmp/diffPaired/EffectSize–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–{theTest}/{pairwiseCats}.txt"
    output:
       thefile="data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/AUC_FDR_Power/effectSize–{effectSize}–{theTest}/{pairwiseCats}.tsv"
    params:
       subjectID=PAIRED_SUBJECT,
       runs=PAIRED_DA_RUNS,
-      abc2=ABC2_JSON
+      abc2=ABC2_JSON,
+      mapping=lambda w: _split_key(w, [w.theTest])
    log:
       "data/logs/EffectSizePair–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}–effectSize–{effectSize}–{theTest}–{pairwiseCats}.log"
    message: "Effect size power testing for {wildcards.sample} – {wildcards.pairwiseCats} – test {wildcards.theTest} – Effect size {wildcards.effectSize}"
    shell:
       '''
-      Rscript --vanilla workflow/scripts/DApair_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -u {params.subjectID} -p data/tmp/ --runs {params.runs} --abc2={params.abc2:q} --abc2_mapping={input.fullmap:q} -o {output} > {log} 2>&1
+      Rscript --vanilla workflow/scripts/DApair_effectsize.R -i {input.tsv} -t {wildcards.theTest} -e {wildcards.effectSize} -m {input.map} -c {wildcards.group} -s {wildcards.minsample} -r {wildcards.minread} -a {wildcards.minabund} -u {params.subjectID} -p data/tmp/ --runs {params.runs} --abc2={params.abc2:q} --abc2_mapping=data/{wildcards.sample:q}.txt -o {output} > {log} 2>&1
       '''
