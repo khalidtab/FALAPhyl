@@ -98,14 +98,14 @@ if (length(unique(myDis$comparison)) == 2){
 
 sink(opt$output)
 print("Only 2 categories are available. No Dunn's comparison can be done. Below is the Friedman's nonparametric test results.")  
-myFriedman
-myStats
+print(myFriedman)
+print(myStats, n = Inf)
 sink()
 }else{
 
 sink(opt$output)
-myFriedman
-myStats
+print(myFriedman)
+print(myStats, n = Inf)
 sink()
 
 myDunn = GiveMeDunn(myDis)
@@ -119,10 +119,11 @@ suppressWarnings(write.table(myTable,file = opt$output,append=TRUE,quote=FALSE,s
   if (length(unique(myDis$comparison)) == 2){
     sink(opt$output)
     print("Only 2 categories are available. No Dunn's comparison can be done. Below is the Friedman's nonparametric test results")  
-    myKruskall
+    print(myFriedman)
     sink()
   }else{ sink(opt$output)
   print("Friedman's nonparametric Test p-value is larger than 0.05, as such, Dunn test below may not correct.")
+  print(myFriedman)
   sink()
   suppressWarnings(write.table(GiveMeDunn(myDis),file = opt$output,append=TRUE,quote=FALSE,sep="\t",row.names = FALSE)) # Do Dunn test and format it as a table
 }}

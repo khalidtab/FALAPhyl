@@ -1,0 +1,52 @@
+# The older targets (alpha, beta, breakdown, paired_alpha, paired_beta): what some of their scripts write, and what they say
+# when the mapping file has no column of colors. How the scripts read sample IDs is in test_reading.R, and what is made again
+# after an edit of the mapping file in test_mapping_file.R.
+root <- if (exists("here")) dirname(here) else normalizePath(".")
+if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
+tmp <- tempfile("older"); dir.create(tmp)
+path <- function(...) file.path(tmp, paste0(...))
+run <- function(name, args, must_work = TRUE) {
+  r <- run_script(file.path(root, "workflow", "scripts", name), shQuote(args))
+  if (must_work) expect(r$status == 0, paste(name, "failed:", paste(tail(r$stderr, 15), collapse = " ")))
+  r
+}
+lines_of <- function(f) readLines(f, warn = FALSE)
+has <- function(l, text) any(grepl(text, l, fixed = TRUE))
+
+# 8 subjects with a sample in each of the groups A, B and C
+ids <- sprintf("S%02d", 1:24)
+map <- data.frame(`#SampleID` = ids, condition = rep(c("A", "B", "C"), each = 8), subject = rep(paste0("p", 1:8), 3),
+                  condition_color = rep(c("#1B9E77", "#D95F02", "#7570B3"), each = 8), check.names = FALSE)
+write_map <- function(m, name) write.table(m, path(name, ".txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+write_map(map, "map"); write_map(map[-4], "no_color")
+
+# ---- 1. friedman.R: the result of the Friedman test is in the file, whatever it is ---------------------------------------
+# AB, AC, BC: the distances between a subject's own samples; all other distances are 0.5. An NA is a pair without a distance
+distances <- function(name, AB, AC, BC) {
+  m <- matrix(0.5, 24, 24, dimnames = list(ids, ids)); diag(m) <- 0
+  for (p in list(list(1:8, 9:16, AB), list(1:8, 17:24, AC), list(9:16, 17:24, BC))) { m[cbind(p[[1]], p[[2]])] <- p[[3]]; m[cbind(p[[2]], p[[1]])] <- p[[3]] }
+  write.table(m, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+}
+friedman <- function(name) {
+  run("friedman.R", c("-i", path(name, ".tsv"), "-m", path("map.txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
+  lines_of(path(name, "_friedman.txt"))
+}
+u <- (1:8) / 100; v <- c(1, -1) / 100         # u rises over the subjects; v changes its sign from one subject to the next
+result <- function(...) { h <- stats::friedman.test(cbind(...)); trimws(tail(utils::capture.output(print(h)), 2)[1]) }   # Friedman chi-squared = 16, df = 2, p-value = 0.0003355
+distances("differ", 0.1 + u, 0.3 + u, 0.6 + u); l <- friedman("differ")
+table_at <- which(startsWith(l, "Category.1\t"))
+expect(has(l, result(1:8, 11:18, 21:28)), paste("1: the Friedman result must be in the file:", paste(l, collapse = " | ")))
+expect(all(vapply(c("^.*B\\+A +0\\.145 ", "^.*C\\+A +0\\.345 ", "^.*C\\+B +0\\.645 "), function(p) any(grepl(p, l[seq_len(table_at - 1)])), TRUE)), paste("1: and the medians above the table:", paste(l, collapse = " | ")))
+expect(length(table_at) == 1 && length(l) == table_at + 3, "1: the table of Dunn's test still follows, with one line for each pair of comparisons")
+distances("alike", 0.3 + v, 0.3 - v, 0.3 + rep(c(0, 0, 0.02, -0.02), 2)); l <- friedman("alike")
+expect(has(l, "p-value is larger than 0.05") && has(l, result(v + 0, -v, rep(c(0, 0, 0.02, -0.02), 2))) && sum(startsWith(l, "Category.1\t")) == 1, paste("1: no difference:", paste(l, collapse = " | ")))
+# two comparisons only: no table of Dunn's test
+distances("two_differ", 0.1 + u, 0.3 + u, NA); l <- friedman("two_differ")
+expect(has(l, "Only 2 categories are available") && has(l, result(1:8, 11:18)) && any(grepl("^.*C\\+A +0\\.345 ", l)), paste("1: two comparisons that differ:", paste(l, collapse = " | ")))
+distances("two_alike", 0.3 + v, 0.3 - v, NA); l <- friedman("two_alike")
+expect(has(l, "Only 2 categories are available") && has(l, result(v + 0, -v)), paste("1: two comparisons that do not differ:", paste(l, collapse = " | ")))
+# Dunn's tests need dunn.test 1.3.5: version 1.4.0 mixes up the groups when the rows are not sorted by group
+env <- function(f) readLines(file.path(root, "workflow", "envs", f), warn = FALSE)
+expect(any(grepl("^ *- r-dunn\\.test *= *1\\.3\\.5( |$)", env("dunn.yaml"))) && any(grepl("/r-dunn.test-1.3.5-", env("dunn.linux-64.pin.txt"), fixed = TRUE)), "1: envs/dunn.yaml and its pin file must have dunn.test 1.3.5")
+
+unlink(tmp, recursive = TRUE)
