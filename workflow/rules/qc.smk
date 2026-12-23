@@ -87,14 +87,15 @@ if DECONTAM["enabled"]:
        conda:
           "../../workflow/envs/biom.yaml"
        input:
-          "data/tmp/decontam/{sample}_decontam.tsv"
+          tsv="data/tmp/decontam/{sample}_decontam.tsv",
+          source="data/{sample}.biom"   # the taxonomy and other metadata of the features
        output:
           "data/{sample}_decontam.biom"
        log:
           "data/logs/decontam_biom–{sample}.txt"
        message: "decontam: writing data/{wildcards.sample}_decontam.biom"
        shell:
-          'biom convert -i {input} -o {output} --to-json --table-type="OTU table" > {log} 2>&1'
+          "python ./workflow/scripts/tsv_to_biom.py {input.tsv:q} {input.source:q} {output:q} > {log:q} 2>&1"
 
 rule qc:
    input:

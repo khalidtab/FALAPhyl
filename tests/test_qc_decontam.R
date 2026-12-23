@@ -229,8 +229,8 @@ set_in <- function(l, block, key, value) {   # key inside a top-level block, e.g
   repeat { i <- i + 1; stopifnot(i <= length(l), grepl("^\\s", l[i])); if (grepl(paste0("^\\s+", key, ":"), l[i])) break }
   l[i] <- sub(":.*$", paste0(": ", value), l[i]); l
 }
-drop_block <- function(l) {   # the config without this module's blocks, like a falaphyl.yaml from before it
-  s <- grep("^# === QC report and decontam ===", l); stopifnot(length(s) == 1)
+drop_block <- function(l, title = "QC report and decontam") {   # the config without this module's blocks, like a falaphyl.yaml from before it
+  s <- grep(paste("^# ===", title, "==="), l); stopifnot(length(s) == 1)
   e <- grep("^# === ", l); e <- c(e[e > s], length(l) + 1)[1] - 1
   l[-(s:e)]
 }
@@ -240,11 +240,11 @@ pipe_dir <- function(files) {   # files: c("<path under data/>" = "<source file>
   for (n in names(files)) if (nzchar(files[[n]])) file.copy(files[[n]], file.path(d, "data", n)) else file.create(file.path(d, "data", n))
   d
 }
-run_smk <- function(d, cfg, args) {   # targets before --configfile, which takes several values
+run_smk <- function(d, cfg, args, first = character(), libs = character()) {   # targets before --configfile, which takes several values; first: folders that go first in PATH
   cf <- file.path(d, "config.yaml"); writeLines(cfg, cf); out <- file.path(d, "snakemake.out")
   status <- system2(smk, c("-s", shQuote(file.path(d, "workflow", "snakefile")), "-d", shQuote(d), "--cores", "1", args,
                            "--configfile", shQuote(cf)), stdout = out, stderr = out,
-                    env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
+                    env = c(r_libs_env(libs), paste0("PATH=", shQuote(paste(c(first, R.home("bin"), Sys.getenv("PATH")), collapse = ":")))))
   list(status = status, out = readLines(out, warn = FALSE))
 }
 job_counts <- function(out) {   # the "Job stats" table of a dry run
@@ -324,6 +324,60 @@ for (case in list(
 for (on in c("true", "false")) {
   r <- run_smk(d, set_in(cfg_lines, "decontam", "enabled", paste0("\"", on, "\"")), c("-n", "decontam"))
   expect(r$status == 0 && "decontam_" %in% names(job_counts(r$out)) == (on == "true"), paste0("enabled: \"", on, "\" in quotes: ", smk_err(r, d, "")))
+}
+
+# 16. The cleaned biom file keeps the taxonomy and the other metadata that the features have in the biom file it was made
+#     from (tsv_to_biom.py, which the batch correction uses too). ANCOM-BC2 reads the names of its tax_level there: the
+#     features of this table have IDs without a name (asv001 ...). Without metadata, the file is what biom convert writes.
+biom <- find_program("FALAPHYL_BIOM", "biom")
+biom_py <- find_program("FALAPHYL_BIOM_PYTHON", file.path(dirname(biom), "python"))
+if (!nzchar(biom) || !nzchar(biom_py)) {
+  skip("test_qc_decontam.R part 16 (the metadata of the biom file)", "biom, or a python with the package biom,", "FALAPHYL_BIOM and FALAPHYL_BIOM_PYTHON")
+} else {
+  tool <- function(cmd, ...) {
+    o <- suppressWarnings(system2(cmd, shQuote(c(...)), stdout = TRUE, stderr = TRUE))
+    expect(is.null(attr(o, "status")), paste(basename(cmd), "failed:", paste(tail(o, 5), collapse = " | "))); o
+  }
+  named <- rownames(dcounts); asv <- sprintf("asv%03d", seq_along(named)); lineage <- setNames(strsplit(named, "; ", fixed = TRUE), asv)
+  hashed <- dcounts; rownames(hashed) <- asv; hf <- file.path(tmp, "hashed.tsv"); write_counts(hashed, hf)
+  part <- hashed[c("asv007", "asv002", "asv030"), 5:9]; pf <- file.path(tmp, "part.tsv"); write_counts(part, pf)
+  gen <- file.path(tmp, "add_metadata.py"); nf <- file.path(tmp, "names.txt"); writeLines(named, nf)
+  writeLines(c("import sys", "from biom import load_table", "from biom.util import biom_open",
+               "table, names = load_table(sys.argv[1]), open(sys.argv[2]).read().splitlines()",
+               "table.add_metadata({i: {'taxonomy': n.split('; '), 'confidence': 0.5, 'length': 250}",
+               "                    for i, n in zip(table.ids(axis='observation'), names)}, axis='observation')",
+               "with biom_open(sys.argv[3], 'w') as f: table.to_hdf5(f, 'test')"), gen)
+  h5 <- file.path(tmp, "hashed.biom"); invisible(tool(biom_py, gen, hf, nf, h5))
+  features <- function(f) { rows <- jsonlite::fromJSON(paste(readLines(f, warn = FALSE), collapse = ""), simplifyVector = FALSE)$rows
+                            setNames(lapply(rows, `[[`, "metadata"), vapply(rows, `[[`, "", "id")) }
+  has_lineage <- function(f) { m <- features(f); length(m) > 0 && all(mapply(function(x, id) identical(unlist(x$taxonomy), lineage[[id]]), m, names(m))) }
+  script <- file.path(root, "workflow", "scripts", "tsv_to_biom.py")
+  o <- tool(biom_py, script, pf, h5, file.path(tmp, "part.biom")); m <- features(file.path(tmp, "part.biom"))
+  expect(identical(names(m), rownames(part)) && has_lineage(file.path(tmp, "part.biom")), "each kept feature must have its own taxonomy")
+  expect(all(vapply(m, function(x) x$confidence == 0.5 && x$length == 250, NA)), "...and its other metadata")
+  expect(any(grepl("3 of 3 features have the metadata of", o)), paste("the log must say how many features have metadata:", paste(o, collapse = " | ")))
+  back <- file.path(tmp, "part_back.tsv"); invisible(tool(biom, "convert", "-i", file.path(tmp, "part.biom"), "-o", back, "--to-tsv"))
+  expect(identical(read_counts(back) + 0, read_counts(pf) + 0), "...and the counts must not change")   # + 0: biom writes 5 as 5.0
+  # the same without metadata: the same file as before, except for the time in it
+  plain <- file.path(tmp, c("plain.biom", "ours.biom", "convert.biom"))
+  for (i in c(1, 3)) invisible(tool(biom, "convert", "-i", c(hf, "", pf)[i], "-o", plain[i], "--to-json", "--table-type=OTU table"))
+  invisible(tool(biom_py, script, pf, plain[1], plain[2]))
+  untimed <- function(f) sub("\"date\": \"[^\"]*\"", "", paste(readLines(f, warn = FALSE), collapse = "\n"))
+  expect(identical(untimed(plain[2]), untimed(plain[3])), "without metadata the file must be the one that biom convert writes")
+  # the documented way: mysample is the cleaned table. decontam makes it, and ANCOM-BC2 finds its genera.
+  ancombc_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
+  v216 <- tryCatch(utils::packageVersion("ANCOMBC", lib.loc = c(ancombc_lib, test_lib)) >= "2.16.0", error = function(e) FALSE)
+  if (!isTRUE(v216)) skip("test_qc_decontam.R part 16 (ANCOM-BC2 on the cleaned table)", "ANCOMBC 2.16.0 or later", "FALAPHYL_ANCOMBC_LIB")
+  d <- pipe_dir(c("hashed.txt" = dmap, "hashed.biom" = h5))
+  cfg <- c(set_top(drop_block(cfg_lines, "ANCOM-BC2"), "mysample", "[hashed_decontam]"),
+           "ancombc2: [{name: genus, fix_formula: smoking, tax_level: genus, pseudo_sens: false}]")
+  r <- run_smk(d, cfg, if (isTRUE(v216)) "ancombc2" else "data/ancombc2/hashed_decontam/taxonomy.tsv", dirname(c(biom_py, biom)), ancombc_lib)
+  expect(r$status == 0, paste("ANCOM-BC2 with tax_level on the cleaned table failed:", smk_err(r, d, "ancombc2–hashed_decontam–genus.txt")))
+  expect(has_lineage(file.path(d, "data", "hashed_decontam.biom")), "the biom file of the target decontam must have the taxonomy")
+  if (isTRUE(v216)) {
+    res <- read_out(file.path(d, "data", "ancombc2", "hashed_decontam", "genus–res.tsv"))
+    expect(nrow(res) > 5 && any(grepl("g__Genus1", res$taxon)), paste("ANCOM-BC2 must test genera:", paste(head(res$taxon), collapse = ", ")))
+  }
 }
 
 unlink(tmp, recursive = TRUE)

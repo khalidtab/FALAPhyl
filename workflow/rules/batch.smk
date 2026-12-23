@@ -85,14 +85,15 @@ if BATCH_CORRECT:  # implies BATCH_COLUMN (checked above)
        wildcard_constraints:
           sample="[^/]+"
        input:
-          rules.batch_correct_.output.tsv
+          tsv=rules.batch_correct_.output.tsv,
+          source="data/{sample}.biom"   # the taxonomy and other metadata of the features
        output:
           "data/{sample}_batchcorrected.biom"
        log:
           "data/logs/batch_biom–{sample}.txt"
        message: "Batch effects: Writing the batch-corrected biom file of {wildcards.sample}"
        shell:
-          "biom convert -i {input:q} -o {output:q} --to-json --table-type='OTU table' > {log} 2>&1"
+          "python ./workflow/scripts/tsv_to_biom.py {input.tsv:q} {input.source:q} {output:q} > {log:q} 2>&1"
 
 BATCH_TARGETS = []
 if BATCH_COLUMN:

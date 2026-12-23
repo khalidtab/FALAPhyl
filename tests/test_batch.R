@@ -285,11 +285,20 @@ if (!nzchar(smk) || !nzchar(biom)) {
   #     correct: false) must never re-run the correction, which overwrote or deleted the corrected files: (a) turning the
   #     module off (column ""), (b) adding a group column, (c) an edited data/test.txt; and a user edit of the corrected
   #     mapping file (a smoking_color column, which the plots of the group smoking need) must survive
+  #     The corrected biom file keeps the taxonomy that the features have in data/test.biom.
   wd <- setup_wd("smk_follow_on")
+  tax <- file.path(tmp, "taxonomy.tsv"); writeLines(c("#OTUID\ttaxonomy", paste(rownames(counts), rownames(counts), sep = "\t")), tax)
+  src <- file.path(wd, "data", "test.biom")
+  st <- system2(biom, c("add-metadata", "-i", shQuote(src), "-o", shQuote(src), "--observation-metadata-fp", shQuote(tax), "--sc-separated", "taxonomy", "--output-as-json"),
+                stdout = FALSE, stderr = FALSE, env = tool_env)
+  expect(st == 0, "biom add-metadata failed")
   r <- run_smk(wd, "batch", c("batch:", "     column: batch", "     correct: true"))
   expect(r$status == 0, paste("snakemake batch failed:", paste(tail(r$out, 20), collapse = "\n")))
   corrected <- file.path(wd, "data", c("test_batchcorrected.biom", "test_batchcorrected.txt"))
   expect(all(file.exists(corrected)), "snakemake batch must write the corrected biom and mapping file")
+  rows <- jsonlite::fromJSON(paste(readLines(corrected[1], warn = FALSE), collapse = ""), simplifyVector = FALSE)$rows
+  expect(length(rows) == nrow(counts) && all(vapply(rows, function(x) identical(paste(unlist(x$metadata$taxonomy), collapse = "; "), x$id), NA)),
+         "the corrected biom file must keep the taxonomy of the source")
   follow <- c("mysample:", "     - test_batchcorrected")
   r <- run_smk(wd, "beta", c(follow, "batch:", "     column: \"\"", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
