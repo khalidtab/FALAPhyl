@@ -49,4 +49,14 @@ expect(has(l, "Only 2 categories are available") && has(l, result(v + 0, -v)), p
 env <- function(f) readLines(file.path(root, "workflow", "envs", f), warn = FALSE)
 expect(any(grepl("^ *- r-dunn\\.test *= *1\\.3\\.5( |$)", env("dunn.yaml"))) && any(grepl("/r-dunn.test-1.3.5-", env("dunn.linux-64.pin.txt"), fixed = TRUE)), "1: envs/dunn.yaml and its pin file must have dunn.test 1.3.5")
 
+# ---- 2. paired_alpha: a pair of groups without common subjects is left out, and the pairs after it are compared ----------
+# A and C have the subjects p1 to p8, B and D the subjects q1 to q8
+m <- data.frame(`#SampleID` = sprintf("S%02d", 1:32), condition = rep(c("A", "B", "C", "D"), each = 8), subject = rep(rep(c("p", "q"), 2), each = 8), check.names = FALSE)
+m$subject <- paste0(m$subject, rep(1:8, 4)); write_map(m, "apart")
+write.table(data.frame(Samples = m[[1]], Shannon = 2 + sin(1:32)), path("alpha.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+dir.create(path("pairs"))
+r <- run("alpha_div_subjectlevel_nonparam.R", c("-i", path("alpha.txt"), "-m", path("apart.txt"), "-g", "condition", "-p", "subject", "-o", path("pairs")))
+expect(identical(sort(list.files(path("pairs"))), c("A_C.svg", "B_D.svg")), paste("2: plots of A and C and of B and D; got", paste(list.files(path("pairs")), collapse = ", ")))
+for (p in c("A and one in B", "A and one in D", "B and one in C", "C and one in D")) expect(has(r$stdout, paste("No subject has exactly one sample in", p, "so there is no plot")), paste("2: the log must name the pairs without a plot:", p))
+
 unlink(tmp, recursive = TRUE)
