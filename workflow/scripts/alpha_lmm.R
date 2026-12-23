@@ -107,9 +107,9 @@ env = formula_env()
 
 # Warnings and messages of the fits (convergence, singular fit, emmeans notes) go to the output header, and to the log
 # at once, so that they are not lost if a later step fails. Each is written once; `about` says which part of the output a
-# note belongs to. One is left out because it is not true: "variable '`arm-group`'
-# is not a factor", for a column whose name needs backticks. For an lmer fit, emmeans has base R look for the column under
-# its name with the backticks, which no column has; the contrasts are right (for lm, emmeans hides the message itself)
+# note belongs to. One is left out because it is not true: "variable '`arm-group`' is not a factor", for a column whose name
+# needs backticks. For an lmer fit, emmeans has base R look for the column under its name with the backticks, which no
+# column has; the contrasts are right (for lm, emmeans hides the message itself)
 notes = character()
 add_note = function(txt) if (!txt %in% notes) { notes <<- c(notes, txt); cat(txt, "\n", sep = "", file = stderr()) }
 one_line = function(x) gsub("\\s*\n\\s*", " ", trimws(x))

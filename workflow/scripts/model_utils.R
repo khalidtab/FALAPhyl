@@ -1130,8 +1130,8 @@ expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
 # intercept_span (whether the columns span the intercept), centres). `extra`: more columns that must have a value.
 # `refs`: config key reference_levels (reference_levels_arg()): a listed text column that the model uses gets that level
 # first (reference_in_formula()); the result then also has references (column -> reference level of the listed columns
-# whose levels the model takes with that level first) and NOTE lines that name it (ruling 5). `empty`: the IDs of the
-# samples that the caller has left out because they have no reads (empty_samples()); the header names them.
+# whose levels the model takes with that level first) and NOTE lines that name it. `empty`: the IDs of the samples that
+# the caller has left out because they have no reads (empty_samples()); the header names them.
 validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character(), empty = character()) {
   pf <- parse_formula(rhs, colnames(map), consumer, where, map)
   stray <- stray_text(map, own_columns(pf)); pf$notes <- c(pf$notes, stray); done <- FALSE
