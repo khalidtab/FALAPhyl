@@ -41,14 +41,14 @@ for (comp in all_comparisons) {
     )
     
   } else {
-    # Dunn test
-    dt <- dunn.test(sub_data$score, sub_data$test_type, method = "bh", kw = FALSE)
+    # Dunn test with two-sided p-values, P(|Z| >= |z|). Without altp, dunn.test() gives half of them.
+    dt <- dunn.test(sub_data$score, sub_data$test_type, method = "bh", kw = FALSE, altp = TRUE)
     df <- data.frame(
       Comparison = comp,
       ComparisonGroup = dt$comparisons,
       Z = dt$Z,
-      P = dt$P,
-      P.adjusted = dt$P.adjusted
+      P = dt$altP,
+      P.adjusted = dt$altP.adjusted
     )
     results_list[[comp]] <- df
   }

@@ -92,6 +92,17 @@ groups <- unique(unlist(strsplit(pairs, " - ", fixed = TRUE)))
 expect(setequal(groups, codes), paste("Dunn's groups are", paste(sort(groups), collapse = ","), "; expected the six codes"))
 expect(length(pairs) == length(comparisons) * choose(length(codes), 2),
        paste("Dunn's test should have", length(comparisons) * choose(length(codes), 2), "pairs, has", length(pairs)))
+# Its p-values are two-sided: P is 2 * pnorm(-|Z|) of its own row. P.adjusted is dunn.test's Benjamini-Hochberg step, P times
+# the number of pairs of the comparison over the rank of P, at most 1 (p.adjust() can give less: it also takes a running minimum)
+number <- "(-?[0-9.]+(?:e-?[0-9]+)?)"
+rows <- do.call(rbind, regmatches(dunn, regexec(paste0("^[0-9]+ +([^ ]+) +[^ ]+ - [^ ]+ +", paste(rep(number, 3), collapse = " +"), "$"), dunn, perl = TRUE)))
+expect(grepl(" Z +P +P[.]adjusted$", dunn[1]) && identical(nrow(rows), length(pairs)), paste("Dunn's table must have the columns Z, P and P.adjusted in every row:", paste(head(dunn, 2), collapse = " | ")))
+Z <- as.numeric(rows[, 3]); P <- as.numeric(rows[, 4]); adjusted <- as.numeric(rows[, 5])
+expect(all(abs(P - 2 * pnorm(-abs(Z))) < 1e-5), paste("Dunn's P must be two-sided, 2 * pnorm(-|Z|); the first row has Z", Z[1], "and P", P[1]))
+for (k in split(seq_along(P), rows[, 2])) {
+  k <- k[order(P[k], -adjusted[k])]   # dunn.test may rank equal P in any order
+  expect(all(abs(adjusted[k] - pmin(1, P[k] * length(k) / seq_along(k))) < 1e-5), paste("Dunn's P.adjusted must be the adjustment of the two-sided P, but it is", paste(adjusted[k], collapse = ", ")))
+}
 
 # B. "effectSize" elsewhere is never read: the input sits under a folder whose own name has the
 #    layout's form, next to a look-alike folder, a nested folder, a stray file and a non-tsv file.

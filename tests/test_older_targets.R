@@ -38,8 +38,16 @@ table_at <- which(startsWith(l, "Category.1\t"))
 expect(has(l, result(1:8, 11:18, 21:28)), paste("1: the Friedman result must be in the file:", paste(l, collapse = " | ")))
 expect(all(vapply(c("^.*B\\+A +0\\.145 ", "^.*C\\+A +0\\.345 ", "^.*C\\+B +0\\.645 "), function(p) any(grepl(p, l[seq_len(table_at - 1)])), TRUE)), paste("1: and the medians above the table:", paste(l, collapse = " | ")))
 expect(length(table_at) == 1 && length(l) == table_at + 3, "1: the table of Dunn's test still follows, with one line for each pair of comparisons")
+# Dunn's p-values are two-sided: P is 2 * pnorm(-|Z|) of its own row. P.adjusted is dunn.test's Benjamini-Hochberg step, P times
+# the number of rows over the rank of P, at most 1 (p.adjust() can give less: it also takes a running minimum)
+two_sided <- function(l) {
+  d <- utils::read.delim(text = l[which(startsWith(l, "Category.1\t")):length(l)])
+  d <- d[order(signif(d$P, 10), -d$P.adjusted), ]   # dunn.test may rank equal P in any order
+  isTRUE(all.equal(d$P, 2 * pnorm(-abs(d$Z)))) && isTRUE(all.equal(d$P.adjusted, pmin(1, d$P * nrow(d) / seq_len(nrow(d)))))
+}
+expect(two_sided(l), paste("1: Dunn's P must be two-sided, and P.adjusted its adjustment:", paste(l[-seq_len(table_at - 1)], collapse = " | ")))
 distances("alike", 0.3 + v, 0.3 - v, 0.3 + rep(c(0, 0, 0.02, -0.02), 2)); l <- friedman("alike")
-expect(has(l, "p-value is larger than 0.05") && has(l, result(v + 0, -v, rep(c(0, 0, 0.02, -0.02), 2))) && sum(startsWith(l, "Category.1\t")) == 1, paste("1: no difference:", paste(l, collapse = " | ")))
+expect(has(l, "p-value is larger than 0.05") && has(l, result(v + 0, -v, rep(c(0, 0, 0.02, -0.02), 2))) && sum(startsWith(l, "Category.1\t")) == 1 && two_sided(l), paste("1: no difference:", paste(l, collapse = " | ")))
 # two comparisons only: no table of Dunn's test
 distances("two_differ", 0.1 + u, 0.3 + u, NA); l <- friedman("two_differ")
 expect(has(l, "Only 2 categories are available") && has(l, result(1:8, 11:18)) && any(grepl("^.*C\\+A +0\\.345 ", l)), paste("1: two comparisons that differ:", paste(l, collapse = " | ")))
