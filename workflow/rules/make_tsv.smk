@@ -23,23 +23,31 @@ rule filter_biom: # Remove samples that are not in the mapping file
    shell: 
       "Rscript --vanilla ./workflow/scripts/filter_biom.R -i {input} -o {output} -m data/{wildcards.sample}.txt "
 
-rule include_biom_and_meta:
+import re
+rule biom_and_meta: # The count table and the mapping file of one sample, for the report
    conda:
       "../../workflow/envs/biom.yaml"
+   wildcard_constraints:
+      sample="|".join(re.escape(str(sample)) for sample in config_list(config["mysample"]))   # data/tmp/ has other .txt files too
    input:
-      expand("data/tsv/{sample}.tsv",sample=config["mysample"])
+      tsv="data/tsv/{sample}.tsv",
+      map="data/{sample}.txt"
    output:
-      biom=report(expand("data/biom/{sample}_temp.biom",sample=config["mysample"]),
+      biom=report("data/biom/{sample}_temp.biom",
              category="Biom file",
              subcategory="Input files",
              labels={"Data type": "Count table in BIOM-format"}),
-      metadata=report(expand("data/tmp/{sample}.txt",sample=config["mysample"]),
+      metadata=report("data/tmp/{sample}.txt",
              category="Mapping file",
              subcategory="Input files",
              labels={"Data type": "Mapping file"})
-   params: mySample=config["mysample"]
    shell:
-      'biom convert -i {input} -o {output.biom} --to-json --table-type="OTU table" && cp data/{params.mySample}.txt data/tmp/{params.mySample}.txt'
+      'biom convert -i {input.tsv} -o {output.biom} --to-json --table-type="OTU table" && cp {input.map} {output.metadata}'
+
+rule include_biom_and_meta:
+   input:
+      expand("data/biom/{sample}_temp.biom",sample=config["mysample"]),
+      expand("data/tmp/{sample}.txt",sample=config["mysample"])
 
 # For the params of the three checkpoints below: they split the table by the mapping file, and the DA jobs read the group,
 # the subject (paired_diff) and abc2's covariates in the split. So when the samples or one of these columns change in the

@@ -181,4 +181,19 @@ if (requireNamespace("DAtest", lib.loc = c(test_lib, .libPaths()), quietly = TRU
                                            "; not accepted:", paste(setdiff(listed, accepted), collapse = " ")))
 } else skip("test_da_rules.R part 5 (the codes of DAtest)", "an R library with DAtest", "FALAPHYL_TEST_LIB")
 
+# ---- 6. include_biom_and_meta with two samples --------------------------------------------------------------------------
+# Each sample gets its own table (without the samples that its mapping file does not have) and its own mapping file.
+d <- project("report", "mysample: [test, second]", c("test", "second")); write_map(d, map[-1, ], "second")
+r <- run_smk(d, "--cores 2 include_biom_and_meta")
+shape <- function(s) {
+  f <- file.path(d, "data/biom", paste0(s, "_temp.biom"))
+  if (file.exists(f)) sub(".*\"shape\": *\\[([0-9]+), *([0-9]+)\\].*", "\\1 x \\2", paste(readLines(f, warn = FALSE), collapse = "")) else "missing"
+}
+same_map <- function(s) identical(readLines(file.path(d, "data/tmp", paste0(s, ".txt"))), readLines(file.path(d, "data", paste0(s, ".txt"))))
+expect(r$status == 0 && shape("test") == "16 x 16" && shape("second") == "16 x 15" && same_map("test") && same_map("second"),
+       paste("6: include_biom_and_meta with two samples: tables", shape("test"), "and", shape("second"), show(r)))
+edited <- map; edited$age <- "50"; write_map(d, edited)
+r <- run_smk(d, "--cores 2 include_biom_and_meta")
+expect(r$status == 0 && same_map("test") && identical(ran(r), "biom_and_meta 1, include_biom_and_meta 1"), paste("6: a corrected mapping file must be copied again, and only this one:", ran(r)))
+
 unlink(tmp, recursive = TRUE)
