@@ -248,6 +248,22 @@ if (!nzchar(smk)) {
   d <- dry(test_cfg, c("--config", "composition={enabled: false}"))
   expect(d$status != 0 && any(grepl("unknown setting 'enabled'", d$out, fixed = TRUE)),
          paste("an enabled key should stop with a message naming it:", paste(d$out, collapse = "\n")))
+
+  # A real run on a column called "study arm". The space is also in the name of the log file. The tables are those of part 1.
+  wd <- file.path(tmp, "space"); dir.create(file.path(wd, "data", "tsv"), recursive = TRUE)
+  file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")); file.copy(tsv, file.path(wd, "data", "tsv", "test.tsv"))
+  l <- readLines(map); l[1] <- sub("\tcondition\t", "\tstudy arm\t", l[1]); writeLines(l, file.path(wd, "data", "test.txt"))
+  writeLines(c("mysample: [test]", "group: [study arm]"), file.path(wd, "c.yaml"))
+  log <- file.path(wd, "snakemake.out")
+  status <- system2(smk, c("composition", "-s", shQuote(file.path(wd, "workflow", "snakefile")), "-d", shQuote(wd), "--cores", "1", "--configfile",
+                           shQuote(file.path(root, "data", "falaphyl.yaml")), shQuote(file.path(wd, "c.yaml"))), stdout = log, stderr = log,
+                    env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
+  expect(status == 0, paste("a real run on a column name with a space failed:", paste(tail(readLines(log, warn = FALSE), 8), collapse = " | ")))
+  made <- function(dir, start) list.files(file.path(wd, "data", dir), pattern = paste0("^", start, ".*study arm\\.(txt|tsv)$"), full.names = TRUE)
+  expect(length(made("logs", "composition")) == 1 && any(grepl("^Done", readLines(made("logs", "composition")))), "the log must have the name of the column, with the space")
+  for (k in c("core", "table"))
+    expect(identical(readLines(made("composition/test", if (k == "core") "core" else "stacked")), readLines(file.path(tmp, "run", c(core = "core.tsv", table = "stacked.tsv")[[k]]))),
+           paste(k, "table: the numbers of part 1"))
 }
 
 unlink(tmp, recursive = TRUE)
