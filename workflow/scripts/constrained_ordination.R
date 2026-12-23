@@ -154,6 +154,7 @@ tab = function(by) {
     }
   }
   if (by == "axis") notes <<- unique(c(notes, axis_note(a[[pc]]), axis_F_note(vp, shown = any(!is.na(a[[pc]])))))
+  a[a$Df == 0 & rownames(a) != "Residual", names(a) != "Df"] = NA   # an aliased term: vegan prints rounding errors, F -Inf
   a$Permutation = perm_column(rownames(a), scheme, a[[pc]])
   rownames(a) = back(rownames(a))
   c(h, capture.output(print(as.data.frame(a))))

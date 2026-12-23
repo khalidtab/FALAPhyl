@@ -256,7 +256,9 @@ r <- run_bm("condition + smoking", key = "beta_blocks")
 expect(any(grepl("| blocks = none (config key beta_blocks) |", r$out, fixed = TRUE)), "model line: free asked for by beta_blocks")
 
 # 3m. subject-level terms aliased with each other (smoker is a copy of smoking): vegan gives them no F by margin (-Inf
-#     and NA, with 0 Df), so the rows get NA with a warning instead of stopping the job; the ordination likewise
+#     and NA, with 0 Df), so the rows get NA with a warning instead of stopping the job; the ordination likewise. Such a
+#     row holds no result: vegan's rounding errors (a sum of squares of -6e-15, an F of -Inf) print as NA too
+no_row <- c("smoking\t0\tNA\tNA\tNA\tNA\tnone", "smoker\t0\tNA\tNA\tNA\tNA\tnone")
 am <- m0; am$smoker <- am$smoking
 am_map <- file.path(tmp, "alias.txt"); write.table(am, am_map, sep = "\t", quote = FALSE, row.names = FALSE)
 alias_txt <- sprintf("# WARNING: %s cannot be tested: vegan gives it no F (a term aliased with the others, or no residual degrees of freedom), so its p-value is NA.",
@@ -265,10 +267,14 @@ r <- run_bm("condition + smoking + smoker", blocks = "subject_ID", mapping = am_
 tb <- table_of(r$out)
 expect(r$status == 0 && all(alias_txt %in% r$out) && all(is.na(tb[c("smoking", "smoker"), "Pr(>F)"])) &&
        identical(tb[c("smoking", "smoker"), "Permutation"], c("none", "none")), "aliased subject-level terms by margin: NA with a warning, no crash")
+expect(all(no_row %in% r$out), paste("a term with 0 Df must print NA for its sum of squares, R2 and F:", paste(grep("^smok", r$out, value = TRUE), collapse = " | ")))
+r <- run_bm("condition + smoking + smoker", mapping = am_map, perms = "19")
+expect(r$status == 0 && all(no_row %in% r$out) && any(startsWith(r$out, "# NOTE: smokeryes is a combination of other columns of the model (aliased)")), "the same without blocks, and the NOTE says why")
 r <- run_script(co, c("-t", "dbrda", "-i", shQuote(dist_file), "-m", shQuote(am_map), "-f", shQuote("condition + smoking + smoker"), "-k", "subject_ID",
                       "-p", "19", "-o", shQuote(file.path(tmp, "alias_co.txt"))))
 o <- readLines(file.path(tmp, "alias_co.txt"), warn = FALSE)
 expect(r$status == 0 && all(alias_txt %in% o), "aliased subject-level terms, dbrda by margin: NA with a warning")
+expect(sum(grepl("^smok(ing|er) +0 +NA +NA +NA +none *$", o)) == 2, paste("dbrda by margin: NA in the rows of 0 Df:", paste(grep("^smok", o, value = TRUE), collapse = " | ")))
 
 # 3n. a variable constant within some subjects and varying within others (batch: constant within 3 of the 20) gets the mixed
 #     warning; a subject-level term that no relabelling can move (two subjects: swapping their smoking labels only flips the

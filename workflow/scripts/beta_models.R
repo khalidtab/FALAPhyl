@@ -148,6 +148,7 @@ if (is.null(b)) {
     notes = c(notes, scheme_notes(map, b, sch, setdiff(tested, c(names(ent), names(der), hid))))
   }
 }
+tb[tb$Df == 0 & !tb$Term %in% c("Residual", "Total"), c("SumOfSqs", "R2", "F", pcol)] = NA   # an aliased term: vegan prints rounding errors, F -Inf
 tb$Permutation = perm_column(tb$Term, scheme, tb[[pcol]])
 if (partial) {                                 # the conditions' row, first, as adonis2 would print them: not tested
   cz = attr(res, "condition")
