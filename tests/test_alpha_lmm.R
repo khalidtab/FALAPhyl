@@ -523,4 +523,18 @@ for (random in c("", "subject_ID")) {
          sprintf("18: condition + age + offset(log(age)) (random '%s'): age is not centred, and the age row is that of the raw age (lm: F 18.26 on 53 df)", random))
 }
 
+# 19. a column whose name needs backticks (a space, a hyphen) gives the output of the same column with a plain name: the
+#     pairwise contrasts too, and no message about it (for lmer, emmeans lets base R say that it is not a factor)
+mb <- read.delim(map, check.names = FALSE, stringsAsFactors = FALSE)
+names(mb)[match(c("condition", "smoking"), names(mb))] <- c("arm-group", "smoking status")
+bt_map <- write_tab(mb, file.path(tmp, "map_backticks.txt"))
+plain_names <- function(l) gsub("`?smoking status`?", "smoking", gsub("`?arm-group`?", "condition", l))
+for (cs in list(c("condition * smoking + age", "subject_ID"), c("smoking + age", ""))) {
+  f <- gsub("smoking", "`smoking status`", gsub("condition", "`arm-group`", cs[1]))
+  r1 <- run_lmm(shannon, formula = cs[1], random = cs[2]); r2 <- run_lmm(shannon, formula = f, random = cs[2], mapping = bt_map)
+  ok(r1, cs[1]); ok(r2, f)
+  expect(any(startsWith(r2$out, "## Pairwise contrasts: smoking status (")) && identical(plain_names(r2$out), r1$out),
+         paste0("19: ", f, " must give the output of ", cs[1], "; only in it: ", paste(setdiff(plain_names(r2$out), r1$out), collapse = " | ")))
+}
+
 unlink(tmp, recursive = TRUE)

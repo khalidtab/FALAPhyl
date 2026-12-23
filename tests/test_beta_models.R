@@ -746,6 +746,23 @@ if (!nzchar(smk)) {
   lg <- readLines(file.path(d, "data", "logs", "ADONIS2–test–PhILR–main.txt"), warn = FALSE)
   expect(r$status != 0 && any(grepl("Column 'subjct_ID' (config key beta_blocks) is not in the mapping file.", lg, fixed = TRUE)),
          paste("a misspelled beta_blocks must fail naming the column and the key:", paste(lg, collapse = " ")))
+  # model names with a space, brackets, & and an apostrophe: both rules pass them, and the names of their files, whole
+  odd <- c("main model", "adjusted (age)", "A&B", "crude vs. adj'd")
+  cfg <- model_cfg()
+  cfg <- append(cfg, unlist(lapply(odd, function(n) c(sprintf('     - name: "%s"', n), '       formula: "condition + age"', "       permutations: 19"))), which(cfg == "beta_models:"))
+  named <- function(n) c(sprintf("data/distance/ADONIS_models/test/adonis2–PhILR–%s.txt", n), sprintf("data/distance/ORDINATION/test/dbrda–PhILR–%s.txt", n))
+  read_out <- function(t) readLines(file.path(d, t), warn = FALSE)
+  r <- smk_run(d, cfg, shQuote(unlist(lapply(odd, named))))
+  logs <- file.path(d, "data", "logs", unlist(lapply(odd, function(n) sprintf(c("ADONIS2–test–PhILR–%s.txt", "ORDINATION–test–dbrda–PhILR–%s.txt"), n))))
+  expect(r$status == 0 && all(vapply(unlist(lapply(odd, named)), function(t) read_out(t)[1] == "# n = 57 (3 dropped: missing age)", NA)) && all(file.exists(logs)),
+         paste("model names with a space, brackets, & or an apostrophe:", paste(tail(r$out, 15), collapse = "\n")))
+  # an edit of a column of the mapping file runs both again, and only them
+  t <- named(odd[1]); r <- smk_run(d, cfg, shQuote(t))
+  expect(r$status == 0 && any(grepl("Nothing to be done", r$out, fixed = TRUE)), paste("a second run must do nothing:", paste(tail(r$out, 10), collapse = "\n")))
+  before <- lapply(t, read_out); m <- file.path(d, "data", "test.txt"); writeLines(sub("^(S01\t[^\t]*\t)64\t", "\\134\t", readLines(m)), m)
+  r <- smk_run(d, cfg, shQuote(t)); after <- lapply(t, read_out)
+  expect(r$status == 0 && sum(grepl("^rule |^Job [0-9]+: ", r$out)) == 2 && !identical(before[[1]], after[[1]]) && !identical(before[[2]], after[[2]]),
+         paste("a changed age in the mapping file must run both models again:", paste(tail(r$out, 15), collapse = "\n")))
 }
 
 # 12. small designs: "all N possible" only when every permutation is used, the p-value floor, and the number actually

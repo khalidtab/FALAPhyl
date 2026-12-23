@@ -103,12 +103,17 @@ d$.alpha = unname(if (logged) log1p(y[rownames(d)]) else y[rownames(d)])
 env = formula_env()
 
 # Warnings and messages of the fits (convergence, singular fit, emmeans notes) go to the output header, and to the log
-# at once, so that they are not lost if a later step fails
+# at once, so that they are not lost if a later step fails. One is left out because it is not true: "variable '`arm-group`'
+# is not a factor", for a column whose name needs backticks. For an lmer fit, emmeans has base R look for the column under
+# its name with the backticks, which no column has; the contrasts are right (for lm, emmeans hides the message itself)
 notes = character()
 add_note = function(txt) { notes <<- c(notes, txt); cat(txt, "\n", sep = "", file = stderr()) }
 one_line = function(x) gsub("\\s*\n\\s*", " ", trimws(x))
 keep_notes = function(expr) withCallingHandlers(expr,
-  warning = function(w) { add_note(paste("WARNING:", one_line(conditionMessage(w)))); invokeRestart("muffleWarning") },
+  warning = function(w) {
+    if (!grepl("^variable '`.*`' is not a factor$", conditionMessage(w))) add_note(paste("WARNING:", one_line(conditionMessage(w))))
+    invokeRestart("muffleWarning")
+  },
   message = function(m) { add_note(sub("^(NOTE: )?", "NOTE: ", one_line(conditionMessage(m)))); invokeRestart("muffleMessage") })
 
 # Variables that emmeans and lmer cannot take as written become columns of d (.v1., .v2., ...), and back() restores
