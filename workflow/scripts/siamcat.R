@@ -13,7 +13,16 @@ ABUNDANCE_CUTOFF = 0.001  # filter.features(method = "abundance"): keep features
 # minimum (6 per class) with 3 or more stratified folds.
 MIN_TRAIN = 4
 
+# Features with these names stand for reads without a match. SIAMCAT leaves them out (filter.features(), rm.unmapped = TRUE).
+UNMAPPED = c("UNMAPPED", "-1", "X.1", "unmapped", "Unclassified", "Unassigned", "UNCLASSIFIED", "unclassified", "UNASSIGNED", "unassigned")
+
 blank = function(x) if (is.null(x) || is.na(x)) "" else trimws(x)
+
+# Names for the features inside SIAMCAT, one per feature. phyloseq takes the quotes out of a name and train.model() turns the
+# symbols into dots, so two names that differ in a symbol only would become one and stop the run. The models take the
+# features in the alphabetical order of their names, so the numbers keep the order that the names of the table would give.
+# The names in UNMAPPED stay, because SIAMCAT finds these features by name.
+plain_names = function(x) ifelse(x %in% UNMAPPED, x, sprintf("F%07d", order(order(make.names(x), method = "radix"))))
 
 # Feature table, features x samples: the "biom convert --to-tsv" layout (comment line, "#OTU ID" header) or filter_biom's
 read_features = function(f) {
@@ -163,8 +172,9 @@ performance_table = function(sc) {
 case_sign = function(classnames) switch(paste(classnames, collapse = " "), "-1 1" = -1, "1 -1" = 1, NA_real_)
 
 # SIAMCAT's feature weights (filtered features), largest mean relative weight first; `direction` names the group a
-# lasso/enet/ridge weight points to. randomForest weights are importances, without a direction.
-features_table = function(sc, method, case, control) {
+# lasso/enet/ridge weight points to. randomForest weights are importances, without a direction. `names`: the names of the
+# feature table, by plain name.
+features_table = function(sc, method, case, control, names = NULL) {
   fw = feature_weights(sc, verbose = 0)
   sign = NA_real_
   if (method != "randomForest") {
@@ -173,7 +183,8 @@ features_table = function(sc, method, case, control) {
   }
   s = sign * fw$mean.weight
   direction = ifelse(is.na(s) | s == 0, NA_character_, ifelse(s > 0, case, control))
-  tb = data.frame(feature = rownames(fw), fw, direction = direction, check.names = FALSE, row.names = NULL)
+  tb = data.frame(feature = if (is.null(names)) rownames(fw) else unname(names[rownames(fw)]), fw, direction = direction,
+                  check.names = FALSE, row.names = NULL)
   tb[order(-abs(tb$mean.rel.weight)), ]
 }
 
@@ -186,13 +197,21 @@ plot_evaluation = function(sc, file, width, height) {
 }
 
 # The interpretation plot cannot be drawn when too few features are used by most models (SIAMCAT stops); then the
-# file says why instead, and the log gets a warning.
-plot_interpretation = function(sc, file, width, height, method) {
+# file says why instead, and the log gets a warning. `names`: the names of the feature table, by plain name.
+plot_interpretation = function(sc, file, width, height, method, names = NULL) {
+  draw = model.interpretation.plot
+  # SIAMCAT labels the rows of the heatmap with the row names of this matrix. Only its plot function gets the names of the
+  # table: the weights are found by the names that the models know.
+  if (!is.null(names)) environment(draw) = list2env(list(get.norm_feat.matrix = function(siamcat) {
+    feat = get.norm_feat.matrix(siamcat)
+    rownames(feat) = names[rownames(feat)]
+    feat
+  }), parent = environment(draw))
   svg(file, width = width, height = height, family = "sans")
   problem = tryCatch({
     withCallingHandlers(
-      model.interpretation.plot(sc, prompt = FALSE, verbose = 0,
-                                consens.thres = if (method == "randomForest") 0.01 else 0.5),  # RF: minimum median relative importance
+      draw(sc, prompt = FALSE, verbose = 0,
+           consens.thres = if (method == "randomForest") 0.01 else 0.5),  # RF: minimum median relative importance
       message = function(m) invokeRestart("muffleMessage"),   # "not plotting to a pdf-file" notice
       warning = function(w) if (grepl("^Restricting amount of features", conditionMessage(w))) invokeRestart("muffleWarning"))
     NULL
@@ -237,6 +256,7 @@ main = function(args) {
     make_option(c("-f", "--features"), type = "character", default = NULL, help = "Output: feature weights (tsv)"),
     make_option(c("-e", "--eval"), type = "character", default = NULL, help = "Output: ROC and precision-recall curves (svg)"),
     make_option(c("-p", "--interpretation"), type = "character", default = NULL, help = "Output: model interpretation plot (svg)"),
+    make_option("--color", type = "character", default = "", help = "Ending of the colour columns, which the interpretation plot leaves out; empty = none"),
     make_option(c("-x", "--width"), type = "double", default = 16, help = "SVG width"),
     make_option(c("-y", "--height"), type = "double", default = 8, help = "SVG height")
   )
@@ -246,13 +266,26 @@ main = function(args) {
   if (!opt$method %in% METHODS) stop("method must be one of ", paste(METHODS, collapse = ", "), " (config key siamcat: method), got '", opt$method, "'.", call. = FALSE)
   if (is.na(opt$folds) || opt$folds < 2 || is.na(opt$resample) || opt$resample < 1)
     stop("folds must be at least 2 and resample at least 1 (config keys siamcat: folds, resample).", call. = FALSE)
+  label = blank(opt$label)
   block = blank(opt$block)
 
   counts = read_features(opt$input)
-  map = read_mapping(opt$mapping)
+  map = read_mapping(opt$mapping, text = c(label, block))   # as numbers, level 01 would be 1, and subjects 1.1 and 1.10 the same
+  if (nzchar(opt$color)) map = map[, !endsWith(names(map), opt$color) | names(map) %in% c("SampleID", label, block), drop = FALSE]
+  first = function(x) paste(c(head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
+  absent = setdiff(colnames(counts), map$SampleID)
+  if (length(absent) == ncol(counts))
+    stop("None of the samples of the feature table (", first(absent), ") is in the first column of the mapping file (", first(map$SampleID), ").", call. = FALSE)
+
+  # From here on the features and samples have names that SIAMCAT leaves as they are; the outputs get the names of the table.
+  # phyloseq renames samples when they are called 1, 2, 3 and so on.
+  features = setNames(rownames(counts), plain_names(rownames(counts)))
+  dimnames(counts) = list(names(features), paste0("s", colnames(counts)))
+  map$SampleID = paste0("s", map$SampleID)
   empty = colSums(counts) == 0
-  sel = select_samples(map, colnames(counts)[!empty], blank(opt$label), blank(opt$case), blank(opt$control), block)
+  sel = select_samples(map, colnames(counts)[!empty], label, blank(opt$case), blank(opt$control), block)
   header = c(sprintf("# SIAMCAT %s model", opt$method), sel$header)
+  if (length(absent)) header = c(header, sprintf("# %d left out: not in the mapping file (%s)", length(absent), first(absent)))
   if (any(empty)) header = c(header, sprintf("# %d left out: zero counts", sum(empty)))
 
   # built before the fit: passed lazily, its errors would surface inside train.model's S4 dispatch, wrapped in R's
@@ -260,17 +293,19 @@ main = function(args) {
   sc = build_siamcat(counts, map, sel, block, opt$folds, opt$resample)
   sc = fit_siamcat(sc, opt$method)
   perf = performance_table(sc)
+  unmapped = intersect(features, UNMAPPED)
   header = c(header,
+    if (length(unmapped)) sprintf("# features left out as unmapped reads (SIAMCAT's default): %s", paste(unmapped, collapse = ", ")),
     sprintf("# features: %d of %d kept by the abundance filter (maximum relative abundance >= %g); log.std normalisation",
-            nrow(get.filt_feat.matrix(sc)), nrow(counts), ABUNDANCE_CUTOFF),
+            nrow(get.filt_feat.matrix(sc)), nrow(counts) - length(unmapped), ABUNDANCE_CUTOFF),
     sprintf("# cross-validation: %d folds x %d resamples; blocks: %s", opt$folds, opt$resample,
             if (nzchar(block)) paste(block, "(all samples of a block in the same fold)") else "none"),
     "# AUROC and AUPRC of the mean cross-validated prediction; 95% CI by DeLong (pROC::ci.auc), which treats samples as independent")
   write_table(perf, opt$performance, header)
-  write_table(features_table(sc, opt$method, sel$case, sel$control), opt$features)
+  write_table(features_table(sc, opt$method, sel$case, sel$control, features), opt$features)
   plot_evaluation(sc, opt$eval, opt$width, opt$height)
-  plot_interpretation(sc, opt$interpretation, opt$width, opt$height, opt$method)
-  message(sprintf("SIAMCAT %s, %s: AUROC %.3f (95%% CI %.3f-%.3f), AUPRC %.3f", opt$method, blank(opt$label),
+  plot_interpretation(sc, opt$interpretation, opt$width, opt$height, opt$method, features)
+  message(sprintf("SIAMCAT %s, %s: AUROC %.3f (95%% CI %.3f-%.3f), AUPRC %.3f", opt$method, label,
                   perf$estimate[1], perf$ci95_lower[1], perf$ci95_upper[1], perf$estimate[2]))
 }
 
