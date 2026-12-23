@@ -2,16 +2,14 @@
 # Off unless "variables" lists at least one mapping column; with the block absent or the list empty the target
 # "clinical" resolves to nothing.
 
+# The settings of the block and their defaults. Any other key in the block stops the run (config_checks.py).
 CLINICAL = {"variables": [], "covariates": [], "formula": "", "random_effect": "", "min_prevalence": 0.1}
-if not isinstance(config.get("clinical_association") or {}, dict):
-    raise WorkflowError("Config key clinical_association must be a block with variables, formula (or covariates and random_effect) and min_prevalence.")
-CLINICAL.update(config.get("clinical_association") or {})
+CLINICAL.update(config_block(config.get("clinical_association") or None, "Config key clinical_association", CLINICAL,
+                             {"random": "random_effect"}))   # alpha_models calls it random
 
 def _clinical_columns(key):
-    cols = CLINICAL.get(key) or []
-    if isinstance(cols, str):
-        cols = [cols]
-    if not isinstance(cols, list):
+    cols = config_list(CLINICAL.get(key) or [])
+    if any(isinstance(c, (dict, list)) for c in cols):
         raise WorkflowError("Config key clinical_association: %s must be a list of mapping-file columns." % key)
     return [str(c) for c in cols]
 

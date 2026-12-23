@@ -220,6 +220,12 @@ r0 <- rb(file.path(tmp, "rb0.txt")); r2 <- rb(file.path(tmp, "rb2.txt"), "--refe
 l0 <- readLines(file.path(tmp, "rb0.txt")); l2 <- readLines(file.path(tmp, "rb2.txt"))
 expect(r0$status == 0 && r2$status == 0 && identical(l0, l2[!grepl("config key reference_levels", l2)]) && sum(grepl("config key reference_levels names C", l2)) == 1,
        "2: alpha_lmm, a relevel() that names another level: the results without the key, and a NOTE")
+# next to condition itself (in condition:age), the pairs of that relevel() keep emmeans' first - second, in condition's order
+r <- run_script(file.path(scripts, "alpha_lmm.R"), c("-i", shQuote(shannon), "-m", shQuote(file.path(dat, "test.txt")), "--formula='relevel(condition, ref = \"B\") + condition:age'",
+                "--random=", "-n", "main", "-o", shQuote(file.path(tmp, "rb3.txt")), "--reference_levels='condition=C&'"))
+out <- sub("\t.*", "", readLines(file.path(tmp, "rb3.txt")))
+expect(r$status == 0 && all(c("C C - A A", "C C - B B", "A A - B B", "A - C", "B - C", "A - B") %in% out) && !any(c("A A - C C", "B B - C C", "C - A", "C - B") %in% out),
+       paste("2: alpha_lmm: only the pairs of condition read other - reference:", paste(grep(" - ", out, value = TRUE), collapse = ", ")))
 r <- run_script(file.path(scripts, "clinical_association.R"), c("-i", shQuote(file.path(dat, "test.tsv")), "-m", shQuote(file.path(dat, "test.txt")), "-v", "condition",
                 "--formula='ordered(condition) + age'", "--covariates=", "--random_effect=", "-p", "0.1", "-o", shQuote(file.path(tmp, "clo.tsv")), "-s", shQuote(file.path(tmp, "clo.svg")),
                 "--reference_levels='condition=C&'"))

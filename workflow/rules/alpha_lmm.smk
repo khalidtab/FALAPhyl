@@ -5,10 +5,10 @@
 import re
 
 ALPHA_MODELS = {}
-for _alpha_m in (config.get("alpha_models") or []):
-    if not isinstance(_alpha_m, dict):
-        raise WorkflowError("Config key alpha_models: each entry must be a model with name, formula and random, not '%s'." % _alpha_m)
-    _alpha_name = str(_alpha_m.get("name") or "")
+for _alpha_i, _alpha_m in enumerate(config_list(config.get("alpha_models") or []), 1):
+    _alpha_name = str(_alpha_m.get("name") or "") if isinstance(_alpha_m, dict) else ""
+    _alpha_m = config_block(_alpha_m, "Config key alpha_models: model %s" % ("'%s'" % _alpha_name if _alpha_name else _alpha_i),
+                            ("name", "formula", "random"), {"random_effect": "random"})   # clinical_association calls it random_effect
     if not _alpha_name:
         raise WorkflowError("Config key alpha_models: every model needs a name.")
     # The name becomes part of the output and log file names and of the shell command line
@@ -32,6 +32,7 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
       model="[^/–]+"
    input:
       alpha="data/alpha_div/calc_{sample}–{alpha}.txt",
+      counts="data/tsv/{sample}.tsv",   # shows the samples without reads, which are left out
       map="data/{sample}.txt"
    output:
       report("data/alpha_div/models/{sample}/{alpha}–{model}.txt",
@@ -51,7 +52,7 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
       "data/logs/alpha_lmm–{sample}–{alpha}–{model}.txt"
    message: "Alpha diversity - {wildcards.alpha}: Fitting the model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} --counts={input.counts:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 rule alpha_lmm:
    input:

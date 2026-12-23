@@ -20,11 +20,11 @@ calc <- function(metric, input = filt) {
   expect(r$status == 0 && file.exists(out), paste("alpha_generate.R failed for", metric, paste(r$stderr, collapse = " ")))
   out
 }
-run_lmm <- function(input, formula = "condition + age", random = "subject_ID", mapping = map, out = file.path(tmp, "out.txt")) {
+run_lmm <- function(input, formula = "condition + age", random = "subject_ID", mapping = map, out = file.path(tmp, "out.txt"), counts = "") {
   unlink(out)
   # --random= is the form rule alpha_lmm_ uses: Snakemake's {x:q} writes nothing at all for an empty string
   r <- run_script(lmm, c("-i", shQuote(input), "-m", shQuote(mapping), "-f", shQuote(formula), paste0("--random=", shQuote(random)),
-                         "-n", "main", "-o", shQuote(out)))
+                         if (nzchar(counts)) paste0("--counts=", shQuote(counts)), "-n", "main", "-o", shQuote(out)))
   r$out <- if (file.exists(out)) readLines(out, warn = FALSE) else character()
   r
 }
@@ -134,6 +134,21 @@ expect(near(aov[aov$Term == "condition", "Pr(>F)"], jt[jt[["model term"]] == "co
 expect("# n = 60" %in% r$out, "no NA in condition/smoking: n = 60")
 expect(any(grepl("^# NOTE: Results may be misleading due to involvement in interactions", r$out)), "emmeans interaction note lost")
 
+# 6b. each note stands once in the header: emmeans' notes say whose contrasts they are about, and lme4's warning on the scales
+#     (from the formula, and again from the fit) is not repeated. The warnings of summary() are in the header too
+notes_of <- function(r) grep("^# (NOTE|WARNING): ", r$out, value = TRUE)
+r <- run_lmm(shannon, formula = "condition * smoking - 1")
+expect(r$status == 0 && !anyDuplicated(notes_of(r)) &&
+       all(paste0("# NOTE: Results may be misleading due to involvement in interactions (pairwise contrasts of ", c("condition", "smoking"), ")") %in% r$out),
+       paste("6b: the interaction notes must name their factor:", paste(notes_of(r), collapse = " | ")))
+md <- read.delim(map, check.names = FALSE); md$depth <- 20000 + 1500 * ((seq_len(nrow(md)) * 7) %% 60)
+r <- run_lmm(shannon, formula = "condition + depth", mapping = write_tab(md, file.path(tmp, "depth.txt")))
+expect(r$status == 0 && sum(grepl("very different scales", r$out)) == 1, paste("6b: lme4's warning on the scales must stand once:", paste(notes_of(r), collapse = " | ")))
+exact <- write_tab(data.frame(Samples = md[[1]], Shannon = ifelse(is.na(md$age), 1, md$age / 10)), file.path(tmp, "calc_exact.txt"))
+r <- run_lmm(exact, formula = "age", random = "")
+expect(r$status == 0 && "# WARNING: essentially perfect fit: summary may be unreliable" %in% r$out && !any(grepl("^Warning message", r$stderr)),
+       paste("6b: the warning of summary() belongs in the header:", paste(notes_of(r), collapse = " | "), "- log:", paste(r$stderr, collapse = " | ")))
+
 # 7. sample IDs that are not R names: alpha_generate.R writes them as the table has them. The alpha files of an earlier
 # version hold them as make.names() rewrites them ("P-01" -> "P.01"); those are still matched
 ids <- sprintf("P-%02d", 1:60)
@@ -161,6 +176,28 @@ r <- run_lmm(inf_file, out = nested)
 ok(r, "lmer with a non-finite value, written to a new folder")
 expect("# n = 56 (3 dropped: missing age)" %in% r$out, "non-finite: n header wrong")
 expect(any(grepl("^# also left out: 1 sample with a non-finite Shannon value \\(S10\\)", r$out)), "non-finite sample not reported")
+
+# 8b. samples without reads (--counts, the feature table) are left out, and the header names them: the output is that of the
+#     alpha file without them. Their Shannon index is 0, their InvSimpson is Inf; S06 has no age either
+zt <- read.delim(filt, check.names = FALSE); zt[c("S06", "S10")] <- 0
+zfilt <- write_tab(zt, file.path(tmp, "zero.tsv"))
+for (metric in c("Shannon", "InvSimpson")) for (random in c("subject_ID", "")) {
+  zcalc <- calc(metric, zfilt); a <- read.delim(zcalc, check.names = FALSE)
+  expect(all(a[a$Samples %in% c("S06", "S10"), metric] == if (metric == "Shannon") 0 else Inf), "8b: fixture check: the values of samples without reads")
+  part <- write_tab(a[!a$Samples %in% c("S06", "S10"), ], file.path(tmp, "calc_part.txt"))
+  r1 <- run_lmm(zcalc, random = random, counts = zfilt); r2 <- run_lmm(part, random = random)
+  ok(r1, paste("8b:", metric, "with --counts")); ok(r2, paste("8b:", metric, "without the samples"))
+  expect("# n = 56 (2 with zero counts: S06, S10; 2 dropped: missing age)" %in% r1$out && identical(r1$out[-2], r2$out[-2]),
+         paste0("8b: ", metric, " (random '", random, "'): samples without reads must be left out and named; got: ", r1$out[2], "; other lines that differ: ", paste(setdiff(r1$out[-2], r2$out), collapse = " | ")))
+}
+r <- run_lmm(calc("Shannon"), formula = "condition", random = "", counts = write_tab(within(zt, S06 <- S05), file.path(tmp, "zero1.tsv")))
+expect("# n = 59 (1 with zero counts: S10)" %in% r$out, paste("8b: a sample without reads and no missing value:", r$out[2]))
+
+# 8c. a sample with two rows in the mapping file stops with its name, because nothing says which row counts
+l <- readLines(map); twice <- file.path(tmp, "twice.txt"); writeLines(c(l, sub("^S02", "S01", l[3])), twice)
+r <- run_lmm(calc("Shannon"), mapping = twice)
+expect(r$status != 0 && any(grepl("Samples with more than one row in the mapping file: S01. Keep one row for each sample.", r$stderr, fixed = TRUE)) && !length(r$out),
+       paste("8c: two rows for S01 must stop the job, got:", paste(tail(r$stderr, 3), collapse = " ")))
 
 # 9. factor x covariate interaction: the Type III main effect of condition is at the mean age, where the Tukey contrasts
 # are, not at age 0 (the data span 34-70). The planted slopes cross near the mean age, so condition differs only away from it.
@@ -290,8 +327,8 @@ if (nzchar(smk)) {
   file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))
   file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(wd, "data"))
   writeLines(c("alpha_models:", "  - name: \"main model\"", "    formula: \"condition + age\"", "    random: \"subject_ID\""), file.path(wd, "space.yaml"))
-  smk_list <- function(configs) {
-    cmd <- sprintf("cd %s && %s -s workflow/snakefile --list --configfile %s 2>&1", shQuote(wd), shQuote(smk), paste(shQuote(configs), collapse = " "))
+  smk_list <- function(configs, args = "--list") {
+    cmd <- sprintf("cd %s && %s -s workflow/snakefile %s --configfile %s 2>&1", shQuote(wd), shQuote(smk), args, paste(shQuote(configs), collapse = " "))
     out <- suppressWarnings(system2("sh", c("-c", shQuote(cmd)), stdout = TRUE))
     list(status = if (is.null(attr(out, "status"))) 0 else attr(out, "status"), out = paste(out, collapse = "\n"))
   }
@@ -301,6 +338,22 @@ if (nzchar(smk)) {
   s <- smk_list(c(test_cfg, file.path(wd, "space.yaml")))
   expect(s$status != 0 && grepl("alpha_models", s$out) && grepl("'main model'", s$out),
          paste("a model name with a space must stop Snakemake at parse time, naming alpha_models and the name:", s$out))
+  # so do an unknown setting (random_effect is the name that clinical_association uses) and an entry that is not a block
+  known <- "The settings are: name, formula, random."
+  over <- function(line) { f <- file.path(wd, "over.yaml"); writeLines(line, f); c(test_cfg, f) }
+  for (cs in list(c("alpha_models: [{name: m, formula: age, random_effect: subject_ID}]", paste("alpha_models: model 'm': unknown setting 'random_effect' (did you mean 'random'?).", known)),
+                  c("alpha_models: [{name: m, formula: age}, {nmae: n, formula: age}]", paste("alpha_models: model 2: unknown setting 'nmae' (did you mean 'name'?).", known)),
+                  c("alpha_models: [{formula: age}]", "alpha_models: every model needs a name."),
+                  c("alpha_models: [age]", "alpha_models: model 1 must be a block of settings (name, formula, random), got 'age'."))) {
+    s <- smk_list(over(cs[1]))
+    expect(s$status != 0 && grepl(paste0("\nConfig key ", cs[2]), s$out, fixed = TRUE), paste(cs[1], "must stop with:", cs[2], "got:", s$out))
+  }
+  # the rule passes the feature table, in which the script finds the samples without reads (8b), and the mapping file
+  file.copy(map, file.path(wd, "data", "test.txt")); file.create(file.path(wd, "data", "test.biom"))
+  s <- smk_list(test_cfg, "-n -p alpha_lmm"); cmd <- grep("scripts/alpha_lmm\\.R ", strsplit(s$out, "\n")[[1]], value = TRUE)
+  expect(s$status == 0 && length(cmd) == 8 && all(grepl(" --counts=data/tsv/test.tsv ", cmd, fixed = TRUE)), paste("rule alpha_lmm_ must pass the feature table:", s$status, length(cmd), cmd[1]))
+  s <- smk_list(over("alpha_models: {name: m, formula: age, random: subject_ID}"), "-n -p alpha_lmm")   # one model without the list
+  expect(s$status == 0 && lengths(regmatches(s$out, gregexpr("--formula=age --random=subject_ID -n m ", s$out, fixed = TRUE))) == 4, paste("one model without a list must run:", s$out))
 } else skip("test_alpha_lmm.R part 12 (the model name)", "snakemake", "FALAPHYL_SNAKEMAKE")
 
 # 13. (Task 11c) prepare_model() in model_utils.R is shared with the beta models, which check their blocks column on their
@@ -393,18 +446,21 @@ expect(r$status == 0 && "# model: lm(Shannon ~ condition + offset(log(age))) (no
 # (fix round 3) the NOTE says what the factor's coefficients and its test are with other terms in the model, as checked
 # against direct fits: the fitted values of its levels where the other terms' columns are 0; lm's Type III test (the refit
 # with sum-to-zero contrasts) averages them over the levels of every other factor, while lmerTest's takes every other
-# factor at its first level, with the differences between the levels averaged over the levels of a factor of order 1 it
-# interacts with (not of one that is only part of the interaction, as smoking in condition + condition:smoking). When an
+# factor at its first level. For a factor of order 1 that it interacts with (not one that is only part of the interaction,
+# as smoking in condition + condition:smoking), it asks two things: whether the mean of the values at that first level is 0,
+# and whether the differences between the levels, averaged over the levels of the other factor, are 0. When an
 # interaction of factors holds the intercept, the fit is the same too, and the NOTE says so
 nh <- "# NOTE: '- 1' removes the intercept, as in R: condition is then coded with one column per level, so its coefficients are "
 nt <- ", not differences from a reference level, and its test asks whether these values"
+nd <- ", not differences from a reference level, and its test asks whether the mean of these values"
 age_mean <- sprintf("%.6g", mean(mt$age, na.rm = TRUE))
 for (cs in list(list("condition - 1", "", "the means of its levels, not differences from a reference level, and its test asks whether those means are all 0, not whether they differ."),
                 list("condition + offset(log(age)) - 1", "", "the means (of Shannon minus log(age)) of its levels, not differences from a reference level, and its test asks whether those means are all 0, not whether they differ."),
                 list("condition + smoking - 1", "", paste0("the fitted values of its levels with smoking = no", nt, ", with smoking averaged over its levels, are all 0, not whether they differ.")),
                 list("condition + smoking - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no", nt, " are all 0, not whether they differ.")),
                 list("condition * smoking - 1", "", paste0("the fitted values of its levels with smoking = no", nt, ", with smoking averaged over its levels, are all 0, not whether they differ.")),
-                list("condition * smoking - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no", nt, ", with the differences between them averaged over the levels of smoking, are all 0, not whether they differ.")),
+                list("condition * smoking - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no", nd, " is 0 and the differences between them, averaged over the levels of smoking, are 0, not only whether they differ.")),
+                list("condition * smoking + ordered(batch) - 1", "subject_ID", paste0("the fitted values of its levels with smoking = no and ordered(batch) averaged over its levels", nd, ", with ordered(batch) at its first level (run1), is 0 and the differences between them, averaged over the levels of smoking, are 0, not only whether they differ.")),
                 list("condition + age - 1", "", paste0("the fitted values of its levels with age at its mean (", age_mean, ")", nt, " are all 0, not whether they differ.")),
                 list("condition + log(age) - 1", "subject_ID", paste0("the fitted values of its levels with log(age) = 0", nt, " are all 0, not whether they differ.")),
                 list("condition + ordered(batch) - 1", "subject_ID", paste0("the fitted values of its levels with ordered(batch) averaged over its levels", nt, ", with ordered(batch) at its first level (run1), are all 0, not whether they differ.")),
@@ -521,6 +577,20 @@ for (random in c("", "subject_ID")) {
          "# n = 57 (3 dropped: missing age)" %in% r$out && !any(grepl("NaN", r$out, fixed = TRUE)) && near(a[["F value"]], direct) &&
          (if (nzchar(random)) any(grepl("subject_ID: 20 groups", r$out, fixed = TRUE)) else a$DenDF == 53),
          sprintf("18: condition + age + offset(log(age)) (random '%s'): age is not centred, and the age row is that of the raw age (lm: F 18.26 on 53 df)", random))
+}
+
+# 19. a column whose name needs backticks (a space, a hyphen) gives the output of the same column with a plain name: the
+#     pairwise contrasts too, and no message about it (for lmer, emmeans lets base R say that it is not a factor)
+mb <- read.delim(map, check.names = FALSE, stringsAsFactors = FALSE)
+names(mb)[match(c("condition", "smoking"), names(mb))] <- c("arm-group", "smoking status")
+bt_map <- write_tab(mb, file.path(tmp, "map_backticks.txt"))
+plain_names <- function(l) gsub("`?smoking status`?", "smoking", gsub("`?arm-group`?", "condition", l))
+for (cs in list(c("condition * smoking + age", "subject_ID"), c("smoking + age", ""))) {
+  f <- gsub("smoking", "`smoking status`", gsub("condition", "`arm-group`", cs[1]))
+  r1 <- run_lmm(shannon, formula = cs[1], random = cs[2]); r2 <- run_lmm(shannon, formula = f, random = cs[2], mapping = bt_map)
+  ok(r1, cs[1]); ok(r2, f)
+  expect(any(startsWith(r2$out, "## Pairwise contrasts: smoking status (")) && identical(plain_names(r2$out), r1$out),
+         paste0("19: ", f, " must give the output of ", cs[1], "; only in it: ", paste(setdiff(plain_names(r2$out), r1$out), collapse = " | ")))
 }
 
 unlink(tmp, recursive = TRUE)

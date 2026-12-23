@@ -48,12 +48,18 @@ load_phylo = function(myPhyloseqObject){
 biom = suppressMessages(readr::read_tsv(biomFile)) %>% as.data.frame(.)
 rownames(biom) = biom[,1]
 biom[,1] = NULL
+colnames(biom) = paste0("ID",colnames(biom)) # Until the files are written: phyloseq gives samples called 1, 2, 3 ... other names
 
 biom = otu_table(biom, taxa_are_rows = TRUE)
 
 # Now do the required calculations on each group at a time
 ## First, find what the groups are
-mapping = import_qiime_sample_data(mappingFile)
+## (phyloseq's own function reads sample IDs as numbers, an apostrophe as a quote, and QIIME 2's row of column types as a sample)
+mapping = read.delim(mappingFile)
+mapping[,1] = read.delim(mappingFile, colClasses="character")[,1]
+mapping = mapping[!grepl("^#", mapping[,1]),]
+rownames(mapping) = paste0("ID",mapping[,1])
+mapping = sample_data(mapping)
 condNum = which(colnames(mapping)==condition)
 condName = mapping[,condNum][[1]] %>% unique(.) %>% as.character(.)
 
@@ -63,5 +69,6 @@ myCondPop = c()
 for (myCond in condName) {
 subsetPhylo = subset_samples(myPhylo, myPhylo@sam_data@.Data[[condNum]]==myCond)
 subsetTable = suppressWarnings(suppressMessages(load_phylo(subsetPhylo)))
+rownames(subsetTable) = sub("^ID","",rownames(subsetTable))
 write.table(subsetTable,file=paste0(output,"/",condition,"+",myCond,".tsv"), quote = FALSE, sep = "\t",col.names = NA)
 }

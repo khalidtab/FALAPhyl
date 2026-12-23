@@ -87,8 +87,9 @@ for (x in 1:numOfComparisons){
   tablesMerged = cbind(tablesMerged$alpha.x,tablesMerged$alpha.y) %>% as.data.frame(.)
   colnames(tablesMerged) = c(category1,category2)
   
-  if (dim(tablesMerged)[1] == 0) { # Meaning, if you merged two categories and you had zero rows because none of the samples matched, exit loop and continue
-    break
+  if (dim(tablesMerged)[1] == 0) { # Meaning, if you merged two categories and you had zero rows because none of the samples matched, continue with the next pair
+    print(paste("No subject has exactly one sample in",category1,"and one in",category2,"so there is no plot for this pair."))
+    next
   }
   
   #Otherwise, if there are matches, continue

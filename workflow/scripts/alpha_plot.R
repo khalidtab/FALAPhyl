@@ -36,6 +36,9 @@ myheight = as.numeric(opt$height)
 alpha_table = suppressMessages(read_tsv(alpha, col_types = cols(Samples = "c"))) # Sample IDs as text: read as numbers, 1.1 and 1.10 would be the same
 typeOfAlpha = colnames(alpha_table)[2]
 map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t", colClasses = c(X.SampleID = "character")))
+for (column in c(category, color)) if (!column %in% colnames(map))
+  stop("Column '", column, "' was not found in the mapping file ", mapping_file, ". Each column in config key group needs a column with its colors, ",
+       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names.", call. = FALSE)
 
 
 test = merge(alpha_table,map,by.x="Samples",by.y="X.SampleID",sort = TRUE)

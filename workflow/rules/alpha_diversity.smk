@@ -61,6 +61,8 @@ rule alpha_div_stats: # Provides per sample alpha calculation
               "Method": "{alpha}",
               "Grouping category": "{group}"
               })
+   params:
+      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
    message: "Alpha diversity - {wildcards.alpha}: Performing non-parametric testing on  {wildcards.sample}'s variable {wildcards.group}"
    shell:
       "Rscript --vanilla ./workflow/scripts/alpha_div_nonparam.R -i data/alpha_div/calc_{wildcards.sample}–{wildcards.alpha}.txt -o {output.alphadiv} -m data/{wildcards.sample}.txt -g {wildcards.group} 2>> /dev/null"

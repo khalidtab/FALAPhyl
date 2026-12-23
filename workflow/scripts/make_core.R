@@ -29,8 +29,10 @@ output = opt$output
 myOTU = import_biom(input) %>% as.data.frame(.)
 
 # Standardize the name of the desired category in the mapping file. This makes subsequent operations easier
-myMap = import_qiime_sample_data(map)
-myMap = data.frame(myMap)
+# (phyloseq's own function reads sample IDs as numbers, an apostrophe as a quote, and QIIME 2's row of column types as a sample)
+myMap = read.delim(map)
+myMap[,1] = read.delim(map, colClasses="character")[,1]
+myMap = myMap[!grepl("^#", myMap[,1]),]
 colnames(myMap)[colnames(myMap) == categories] <- "myCat"
 myCat = unique(as.vector(myMap$myCat))
 

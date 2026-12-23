@@ -1,4 +1,5 @@
-# Helpers shared by beta_models.R and constrained_ordination.R (sourced, not run directly)
+# Helpers shared by the analysis scripts (sourced, not run directly): the mapping file, permutation blocks and schemes,
+# model formulas, and config key reference_levels
 
 # Variables used by a model formula (right-hand side only), e.g. "condition + age" -> c("condition", "age")
 model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
@@ -47,8 +48,8 @@ prepare_model <- function(map, ids, rhs, blocks = "", name = "", key = "beta_mod
 
 
 # ---- permutation blocks (Task 11c) --------------------------------------------------------------------------------
-# The blocks column of a beta model (-k), as the mapping file spells it: "" for free permutations. Like the peer's
-# read_blocks() in beta_test_utils.R, the make.names() spelling of a column name is accepted (subject.ID for "subject ID").
+# The blocks column of a beta model (-k), as the mapping file spells it: "" for free permutations. The make.names()
+# spelling of a column name is accepted too (subject.ID for "subject ID").
 # blocks_key (-K) says which config key gave the column: beta_models (the model's own blocks), beta_blocks, or unset
 # (neither is set: free permutations).
 blocks_where <- function(blocks_key, name)
@@ -91,7 +92,7 @@ and_list <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1)
 # TRUE for a variable that is constant within every block
 constant_within <- function(map, v, b) all(tapply(as.character(map[[v]]), b, function(x) length(unique(x)) <= 1))
 
-# ---- permutation schemes (names as in the peer's beta_test_utils.R: free, within, whole) ---------------------------
+# ---- permutation schemes (free, within, whole) ----------------------------------------------------------------------
 # The blocks as a vector over the samples, or NULL for free permutations. Blocks that all hold one sample restrict
 # nothing, so they also give NULL.
 block_vector <- function(map, blocks) {
@@ -262,8 +263,8 @@ entangled_line <- function(term, with, blocks, map = NULL) {
           and_list(with), if (many) "them" else "it", term)
 }
 
-# A WARNING line for a variable that is constant within some blocks of two or more samples and varies within others,
-# worded as the peer's mixed_warning(). The variables of the terms: one only in offset() is left out (vegan ignores offsets).
+# A WARNING line for a variable that is constant within some blocks of two or more samples and varies within others.
+# The variables of the terms: one only in offset() is left out (vegan ignores offsets).
 mixed_warnings <- function(map, rhs, b, blocks) {
   if (is.null(b)) return(character())
   n <- table(b); multi <- names(n)[n >= 2]
@@ -322,7 +323,7 @@ lf <- function(x) sum(lfactorial(x))
 # Distinct groupings of the samples that a scheme can reach (no permutation p-value can fall below about 1 / this).
 # within: arrangements of the within-varying variables inside each block; whole: relabellings of the blocks' values of
 # the relabelled variables; free: arrangements of the model rows. A single factor also loses the swaps of its levels
-# with identical counts (as the peer's n_groupings); with several variables the count is an upper bound.
+# with identical counts; with several variables the count is an upper bound.
 n_groupings <- function(map, vars, b, scheme) {
   key <- do.call(paste, c(lapply(map[vars], as.character), sep = "\r"))
   one_factor <- length(vars) == 1 && (is.factor(map[[vars]]) || is.character(map[[vars]]))
@@ -940,11 +941,34 @@ formula_levels <- function(x) {
   k <- vapply(u, key, character(2), USE.NAMES = FALSE)
   u[order(k[1, ], k[2, ], method = "radix")]
 }
+# Stops when a sample that is used has several rows in the mapping file (`map_ids`: its ID column): which one counts?
+one_row_each <- function(ids, map_ids) {
+  several <- intersect(ids, map_ids[duplicated(map_ids)])
+  if (length(several)) stop("Samples with more than one row in the mapping file: ", paste(head(several, 5), collapse = ", "), ". Keep one row for each sample.", call. = FALSE)
+}
 # The mapping rows of `ids`, in that order (prepare_model's check of unknown samples, same message)
 formula_samples <- function(map, ids) {
   unknown <- setdiff(ids, map$SampleID)
   if (length(unknown)) stop("Samples not found in the mapping file: ", paste(head(unknown, 5), collapse = ", "), call. = FALSE)
+  one_row_each(ids, map$SampleID)
   out <- map[match(ids, map$SampleID), , drop = FALSE]; rownames(out) <- out$SampleID; out
+}
+# The samples without any reads in a feature table (data/tsv/{sample}.tsv: features x samples), by their IDs; none without
+# a file. The models leave them out: such a sample has no community, but its alpha diversity (Shannon 0) and its distances
+# (Bray-Curtis 1 to every other sample) would count as data.
+empty_samples <- function(file) {
+  if (!nzchar(file)) return(character())
+  l <- readLines(file, warn = FALSE)
+  x <- utils::read.delim(text = l[!grepl("^# ", l)], quote = "", comment.char = "", check.names = FALSE)[-1]
+  names(x)[colSums(x) == 0]
+}
+# "n = 57 (1 with zero counts: S12; 2 dropped: missing age)": the number of samples used; those left out because they have
+# no reads (`empty`, their IDs, which `ids = FALSE` leaves out); and how many (`dropped`) were left out for a missing value
+# in one of the columns `miss`
+n_line <- function(n, dropped, miss, empty = character(), ids = TRUE) {
+  out <- c(if (length(empty)) paste0(length(empty), " with zero counts", if (ids) paste0(": ", paste(empty, collapse = ", "))),
+           if (dropped) sprintf("%d dropped: missing %s", dropped, paste(miss, collapse = ", ")))
+  if (length(out)) sprintf("n = %d (%s)", n, paste(out, collapse = "; ")) else sprintf("n = %d", n)
 }
 # ---- config key reference_levels (Task 11e) -----------------------------------------------------------------------
 # The rules pass the key as --reference_levels='<column>=<level>&...': each column and level URL-encoded (Python's
@@ -1106,8 +1130,9 @@ expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
 # intercept_span (whether the columns span the intercept), centres). `extra`: more columns that must have a value.
 # `refs`: config key reference_levels (reference_levels_arg()): a listed text column that the model uses gets that level
 # first (reference_in_formula()); the result then also has references (column -> reference level of the listed columns
-# whose levels the model takes with that level first) and NOTE lines that name it (ruling 5).
-validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character()) {
+# whose levels the model takes with that level first) and NOTE lines that name it. `empty`: the IDs of the samples that
+# the caller has left out because they have no reads (empty_samples()); the header names them.
+validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character(), empty = character()) {
   pf <- parse_formula(rhs, colnames(map), consumer, where, map)
   stray <- stray_text(map, own_columns(pf)); pf$notes <- c(pf$notes, stray); done <- FALSE
   on.exit(if (!done) for (l in stray) message(sub("^# ", "", l)))   # often the reason why a check below stops
@@ -1117,10 +1142,10 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
   need <- unique(c(pf$vars, extra))
   keep <- if (length(need)) stats::complete.cases(map[, need, drop = FALSE]) else rep(TRUE, nrow(map))
   miss <- need[vapply(need, function(v) anyNA(map[[v]]), logical(1))]
-  header <- if (any(!keep)) sprintf("# n = %d (%d dropped: missing %s)", sum(keep), sum(!keep), paste(miss, collapse = ", ")) else sprintf("# n = %d", sum(keep))
+  header <- paste("#", n_line(sum(keep), sum(!keep), miss, empty))
   if (sum(keep) < 3) {
     nm <- colSums(is.na(map[, need, drop = FALSE])); nm <- nm[nm > 0]
-    fml_stop(where, sprintf("Only %d of the %d samples have a value in every column of the model (at least 3 are needed). Missing values: %s", sum(keep), nrow(map),
+    fml_stop(where, sprintf("Only %d of the %d samples%s have a value in every column of the model (at least 3 are needed). Missing values: %s", sum(keep), nrow(map), if (length(empty)) " with reads" else "",
                             if (length(nm)) paste(sprintf("'%s' in %s", names(nm), ifelse(nm == nrow(map), sprintf("all %d samples", nrow(map)), nm)), collapse = ", ") else "none"))
   }
   frame <- map[keep, , drop = FALSE]

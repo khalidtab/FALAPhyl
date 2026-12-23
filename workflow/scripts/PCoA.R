@@ -34,7 +34,7 @@ mywidth = as.numeric(opt$width)
 myheight = as.numeric(opt$height)
 
 dissimilarity2 = read_tsv(dissimilarity) %>% suppressMessages(.) %>% as.data.frame(.)
-row.names(dissimilarity2) = dissimilarity2[,1]
+row.names(dissimilarity2) = colnames(dissimilarity2)[-1] # The sample IDs of the header: in the first column, 1.10 is read as 1.1
 dissimilarity2[,1] = NULL
 
 PCoA = cmdscale(dissimilarity2,eig=TRUE,k=2) # Only doing 2D graphs 
@@ -51,6 +51,10 @@ colnames(coordinates) = c("SampleID","PCoA1","PCoA2")
 
 map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t"))
 colnames(map)[1] = "X.SampleID"
+map[,1] = read.csv(mapping_file, header=T, sep="\t", colClasses="character")[,1] # Sample IDs are text: as numbers, 1.1 and 1.10 are the same
+for (column in c(category, color)) if (!column %in% colnames(map))
+  stop("Column '", column, "' was not found in the mapping file ", mapping_file, ". Each column in config key group needs a column with its colors, ",
+       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names.", call. = FALSE)
 
 # Get NMDS coordinates
 

@@ -32,7 +32,7 @@ numOfSamplesPerTrial = opt$reps
 NumOfPermutations = opt$perm
 outputPerm = opt$permuoutput
 
-subsetTable = suppressMessages(read.delim(biomFile, row.names = 1))
+subsetTable = suppressMessages(read.delim(biomFile, row.names = 1, colClasses = c(X="character")))
 
 
 if (distance == "bray"){

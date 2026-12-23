@@ -24,7 +24,8 @@ if (is.null(opt$input)){
 # Functions
 load_and_fix_Dis = function(myInput){
   
-  myDis = read.csv(myInput,comment="",sep = "\t",row.names = 1) %>% as.data.frame(.)
+  myDis = read.csv(myInput,comment="",sep = "\t",row.names = 1,colClasses=c(X="character")) %>% as.data.frame(.)
+  colnames(myDis) = row.names(myDis) # read.csv() changes the names of samples such as S-01 or 1A
   myDis[lower.tri(myDis)] = NA
   myDis[,1] = row.names(myDis)
   colnames(myDis)[1] = "X"
@@ -74,6 +75,7 @@ GiveMeDunn = function(myDis){
 # Load and format mapping file
 mymap = suppressMessages(read.csv(opt$mapping, skip=0, header=T, sep="\t"))
 colnames(mymap)[1] = "SampleID"
+mymap[,1] = read.csv(opt$mapping, header=T, sep="\t", colClasses="character")[,1] # Sample IDs are text: as numbers, 1.1 and 1.10 are the same
 catNum = which(colnames(mymap) == opt$category)
 catSubject = which(colnames(mymap) == opt$subjectID)
 mymap = cbind(mymap[,1],mymap[,catSubject],mymap[,catNum]) %>% as.data.frame(.)
@@ -98,14 +100,14 @@ if (length(unique(myDis$comparison)) == 2){
 
 sink(opt$output)
 print("Only 2 categories are available. No Dunn's comparison can be done. Below is the Friedman's nonparametric test results.")  
-myFriedman
-myStats
+print(myFriedman)
+print(myStats, n = Inf)
 sink()
 }else{
 
 sink(opt$output)
-myFriedman
-myStats
+print(myFriedman)
+print(myStats, n = Inf)
 sink()
 
 myDunn = GiveMeDunn(myDis)
@@ -119,10 +121,11 @@ suppressWarnings(write.table(myTable,file = opt$output,append=TRUE,quote=FALSE,s
   if (length(unique(myDis$comparison)) == 2){
     sink(opt$output)
     print("Only 2 categories are available. No Dunn's comparison can be done. Below is the Friedman's nonparametric test results")  
-    myKruskall
+    print(myFriedman)
     sink()
   }else{ sink(opt$output)
   print("Friedman's nonparametric Test p-value is larger than 0.05, as such, Dunn test below may not correct.")
+  print(myFriedman)
   sink()
   suppressWarnings(write.table(GiveMeDunn(myDis),file = opt$output,append=TRUE,quote=FALSE,sep="\t",row.names = FALSE)) # Do Dunn test and format it as a table
 }}

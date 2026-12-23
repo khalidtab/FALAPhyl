@@ -1,0 +1,115 @@
+# The older targets (alpha, beta, breakdown, paired_alpha, paired_beta): what some of their scripts write, and what they say
+# when the mapping file has no column of colors. How the scripts read sample IDs is in test_reading.R, and what is made again
+# after an edit of the mapping file in test_mapping_file.R.
+root <- if (exists("here")) dirname(here) else normalizePath(".")
+if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
+tmp <- tempfile("older"); dir.create(tmp)
+path <- function(...) file.path(tmp, paste0(...))
+run <- function(name, args, must_work = TRUE) {
+  r <- run_script(file.path(root, "workflow", "scripts", name), shQuote(args))
+  if (must_work) expect(r$status == 0, paste(name, "failed:", paste(tail(r$stderr, 15), collapse = " ")))
+  r
+}
+lines_of <- function(f) readLines(f, warn = FALSE)
+has <- function(l, text) any(grepl(text, l, fixed = TRUE))
+
+# 8 subjects with a sample in each of the groups A, B and C
+ids <- sprintf("S%02d", 1:24)
+map <- data.frame(`#SampleID` = ids, condition = rep(c("A", "B", "C"), each = 8), subject = rep(paste0("p", 1:8), 3),
+                  condition_color = rep(c("#1B9E77", "#D95F02", "#7570B3"), each = 8), check.names = FALSE)
+write_map <- function(m, name) write.table(m, path(name, ".txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+write_map(map, "map"); write_map(map[-4], "no_color")
+
+# ---- 1. friedman.R: the result of the Friedman test is in the file, whatever it is ---------------------------------------
+# AB, AC, BC: the distances between a subject's own samples; all other distances are 0.5. An NA is a pair without a distance
+distances <- function(name, AB, AC, BC) {
+  m <- matrix(0.5, 24, 24, dimnames = list(ids, ids)); diag(m) <- 0
+  for (p in list(list(1:8, 9:16, AB), list(1:8, 17:24, AC), list(9:16, 17:24, BC))) { m[cbind(p[[1]], p[[2]])] <- p[[3]]; m[cbind(p[[2]], p[[1]])] <- p[[3]] }
+  write.table(m, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+}
+friedman <- function(name) {
+  run("friedman.R", c("-i", path(name, ".tsv"), "-m", path("map.txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
+  lines_of(path(name, "_friedman.txt"))
+}
+u <- (1:8) / 100; v <- c(1, -1) / 100         # u rises over the subjects; v changes its sign from one subject to the next
+result <- function(...) { h <- stats::friedman.test(cbind(...)); trimws(tail(utils::capture.output(print(h)), 2)[1]) }   # Friedman chi-squared = 16, df = 2, p-value = 0.0003355
+distances("differ", 0.1 + u, 0.3 + u, 0.6 + u); l <- friedman("differ")
+table_at <- which(startsWith(l, "Category.1\t"))
+expect(has(l, result(1:8, 11:18, 21:28)), paste("1: the Friedman result must be in the file:", paste(l, collapse = " | ")))
+expect(all(vapply(c("^.*B\\+A +0\\.145 ", "^.*C\\+A +0\\.345 ", "^.*C\\+B +0\\.645 "), function(p) any(grepl(p, l[seq_len(table_at - 1)])), TRUE)), paste("1: and the medians above the table:", paste(l, collapse = " | ")))
+expect(length(table_at) == 1 && length(l) == table_at + 3, "1: the table of Dunn's test still follows, with one line for each pair of comparisons")
+distances("alike", 0.3 + v, 0.3 - v, 0.3 + rep(c(0, 0, 0.02, -0.02), 2)); l <- friedman("alike")
+expect(has(l, "p-value is larger than 0.05") && has(l, result(v + 0, -v, rep(c(0, 0, 0.02, -0.02), 2))) && sum(startsWith(l, "Category.1\t")) == 1, paste("1: no difference:", paste(l, collapse = " | ")))
+# two comparisons only: no table of Dunn's test
+distances("two_differ", 0.1 + u, 0.3 + u, NA); l <- friedman("two_differ")
+expect(has(l, "Only 2 categories are available") && has(l, result(1:8, 11:18)) && any(grepl("^.*C\\+A +0\\.345 ", l)), paste("1: two comparisons that differ:", paste(l, collapse = " | ")))
+distances("two_alike", 0.3 + v, 0.3 - v, NA); l <- friedman("two_alike")
+expect(has(l, "Only 2 categories are available") && has(l, result(v + 0, -v)), paste("1: two comparisons that do not differ:", paste(l, collapse = " | ")))
+# Dunn's tests need dunn.test 1.3.5: version 1.4.0 mixes up the groups when the rows are not sorted by group
+env <- function(f) readLines(file.path(root, "workflow", "envs", f), warn = FALSE)
+expect(any(grepl("^ *- r-dunn\\.test *= *1\\.3\\.5( |$)", env("dunn.yaml"))) && any(grepl("/r-dunn.test-1.3.5-", env("dunn.linux-64.pin.txt"), fixed = TRUE)), "1: envs/dunn.yaml and its pin file must have dunn.test 1.3.5")
+
+# ---- 2. paired_alpha: a pair of groups without common subjects is left out, and the pairs after it are compared ----------
+# A and C have the subjects p1 to p8, B and D the subjects q1 to q8
+m <- data.frame(`#SampleID` = sprintf("S%02d", 1:32), condition = rep(c("A", "B", "C", "D"), each = 8), subject = rep(rep(c("p", "q"), 2), each = 8), check.names = FALSE)
+m$subject <- paste0(m$subject, rep(1:8, 4)); write_map(m, "apart")
+write.table(data.frame(Samples = m[[1]], Shannon = 2 + sin(1:32)), path("alpha.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+dir.create(path("pairs"))
+r <- run("alpha_div_subjectlevel_nonparam.R", c("-i", path("alpha.txt"), "-m", path("apart.txt"), "-g", "condition", "-p", "subject", "-o", path("pairs")))
+expect(identical(sort(list.files(path("pairs"))), c("A_C.svg", "B_D.svg")), paste("2: plots of A and C and of B and D; got", paste(list.files(path("pairs")), collapse = ", ")))
+for (p in c("A and one in B", "A and one in D", "B and one in C", "C and one in D")) expect(has(r$stdout, paste("No subject has exactly one sample in", p, "so there is no plot")), paste("2: the log must name the pairs without a plot:", p))
+
+# ---- 3. breakdown: the names of the groups may have spaces and symbols --------------------------------------------------
+# The groups are in the names of some files, so the commands must have these names in quotes. A dry run prints the commands.
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) skip("test_older_targets.R part 3", "snakemake", "FALAPHYL_SNAKEMAKE") else {
+  d <- path("groups"); dir.create(file.path(d, "data"), recursive = TRUE)
+  invisible(file.symlink(file.path(root, "workflow"), file.path(d, "workflow")))
+  invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(d, "data")))
+  old <- Sys.getlocale("LC_CTYPE"); if (nzchar(utf8_locale)) Sys.setlocale("LC_CTYPE", utf8_locale)
+  draw <- "data/plots/betapart_pairwise/test–bray–condition/Healthy site–Crohn's (mild)"
+  id <- "condition+Healthy site"; made <- paste0("data/betapart/test–bray–condition/", c("ingroupdiff/", "permutations/"), id, c("–ingroupdiff.txt", "–permutations.txt"))
+  for (f in c(paste0(draw, ".tsv"), paste0("data/tsv/test–condition/tsv/", id, ".tsv"))) { dir.create(file.path(d, dirname(f)), recursive = TRUE); invisible(file.create(file.path(d, f))) }
+  out <- suppressWarnings(system(sprintf("cd %s && %s -s workflow/snakefile --configfile data/falaphyl.yaml --cores 1 -n -p %s 2>&1", shQuote(d), shQuote(smk), paste(shQuote(c(paste0(draw, ".svg"), made)), collapse = " ")), intern = TRUE))
+  words <- function(script) {      # the words of the command as the shell takes it apart
+    cmd <- sub("^.*Rscript --vanilla", "printf '%s\\\\n'", sub(" 2?> .*$", "", grep(script, out, fixed = TRUE, value = TRUE)))
+    if (length(cmd) == 1) suppressWarnings(system(paste("bash -c", shQuote(cmd), "2>/dev/null"), intern = TRUE)) else character()
+  }
+  got <- list(words("betapart_pairwise_draw.R"), words("betapart_per_id.R"))
+  Sys.setlocale("LC_CTYPE", old)
+  after <- function(w, opt) w[match(opt, w) + 1]
+  expect(identical(after(got[[1]], c("-i", "-o")), paste0(draw, c(".tsv", ".svg"))), paste("3: betapart_pairwise_draw: the file names must be in quotes:", paste(tail(out, 25), collapse = " | ")))
+  expect(identical(after(got[[2]], c("-i", "-z", "-o")), c(paste0("data/tsv/test–condition/tsv/", id, ".tsv"), made)), paste("3: ingroup_var: the file names must be in quotes:", paste(tail(out, 25), collapse = " | ")))
+  expect(sum(grepl(" 2?> 'data/logs/[^']*Healthy site.*(txt|log)' *$", out)) == 2, "3: and so must the names of the logs")
+}
+
+# ---- 4. the column with the colors of the groups: without it, a message that says which column and which config keys ------
+dir.create(path("permutations"))
+for (g in c("A", "B", "C")) write.table(data.frame(x = (1:20) / 40, y = (20:1) / 90, z = (1:20) / 30), path("permutations/condition+", g, "–permutations.txt"), sep = "\t", row.names = FALSE)
+size <- c("-x", "8", "-y", "8")
+older <- list(                                  # each script with the mapping file m and the group column g
+  alpha_plot.R = function(m, g) c("-i", path("alpha.txt"), "-m", m, "-g", g, "-c", paste0(g, "_color"), "-o", path("alpha.svg"), size),
+  NMDS.R = function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", paste0(g, "_color"), "-o", path("nmds.svg"), size),
+  PCoA.R = function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", paste0(g, "_color"), "-o", path("pcoa.svg"), size),
+  adonis_anosim_betadisper.R = function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", "_color", "-t", "adonis", "-o", path("adonis.txt"), size),
+  betapart_plot_permutation.R = function(m, g) c("-i", path("permutations/"), "-m", m, "-b", "test", "-c", "_color", "-d", "bray", "-o", path("breakdown.svg"), size))
+for (s in names(older)) {
+  r <- run(s, older[[s]](path("no_color.txt"), "condition"), must_work = FALSE)
+  expect(r$status != 0 && has(r$stderr, paste0("Column 'condition_color' was not found in the mapping file ", path("no_color.txt"), ".")) && has(r$stderr, "config key group") && has(r$stderr, "config key color"),
+         paste0("4: ", s, " must name the column, the file and the config keys: ", paste(tail(r$stderr, 4), collapse = " | ")))
+}
+r <- run("NMDS.R", older$NMDS.R(path("map.txt"), "conditon"), must_work = FALSE)
+expect(r$status != 0 && has(r$stderr, "Column 'conditon' was not found"), paste("4: a misspelt group column is named itself:", paste(tail(r$stderr, 4), collapse = " | ")))
+# ANOSIM of the two parts of breakdown gets no colors
+invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("no_color.txt"), "-g", "condition", "-t", "anosim", "-o", path("anosim.txt"))))
+expect(file.exists(path("anosim_pairwise.txt")), "4: ANOSIM without -c needs no column of colors")
+
+# ---- 5. breakdown: a group that was renamed or taken out of the mapping file leaves its permutations in the folder --------
+gone <- "condition+Gone–permutations.txt"
+invisible(file.copy(path("permutations/condition+C–permutations.txt"), path("permutations/", gone)))
+r <- run("betapart_plot_permutation.R", older$betapart_plot_permutation.R(path("map.txt"), "condition"))
+l <- lines_of(path("breakdown.svg"))
+expect(has(l, ">C</text>") && !has(l, ">Gone</text>"), "5: the plot shows the groups of the mapping file only")
+expect(has(r$stdout, "Not drawn, because the mapping file has no such group: Gone"), paste("5: the log names the group that is left out:", paste(r$stdout, collapse = " | ")))
+
+unlink(tmp, recursive = TRUE)

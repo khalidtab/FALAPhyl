@@ -12,6 +12,7 @@ option_list = list(
   make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the columns of the formula, as the rule passes it: URL-encoded <column>=<level> pairs, each followed by '&' [default none]"),
   make_option(c("-t", "--type"), type="character", default=NULL, help="dbrda | rda | cca"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="dbrda: distance matrix; rda/cca: feature table tsv (features x samples), or the PhILR coordinates (samples x balances) for rda"),
+  make_option("--counts", type="character", default="", help="With a distance matrix or PhILR coordinates as -i: the feature table (data/tsv/{sample}.tsv); its samples without reads are left out [default none]"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
   make_option(c("-f", "--formula"), type="character", default=NULL, help="Right-hand side of the model, e.g. 'condition + age'; give it as --formula=<text> when it starts with '-'"),
   make_option(c("-k", "--blocks"), type="character", default="", help="Mapping column of subjects (blocks) for the permutations; empty = free permutations [default free]"),
@@ -36,7 +37,7 @@ notes = character()
 # ---- load the response -------------------------------------------------------
 first_line = (function(l) l[!grepl("^# ", l)][1])(readLines(opt$input, n = 3, warn = FALSE))
 is_coords = grepl("PhILR_coords", basename(opt$input)) || (method != "dbrda" && startsWith(first_line, "\t"))  # coordinates file: blank corner cell
-balance_arrows = FALSE   # philr-tree (its Task 4) sets this when the coordinates come from a supplied or taxonomy tree
+balance_arrows = FALSE   # the arrows of single balances mean something only with a tree of the taxa; philr.R's tree is random
 read_features = function(f) {   # `biom convert --to-tsv` layout: comment line(s), "#OTU ID" header, features x samples
   l = readLines(f, warn = FALSE)
   l = l[!grepl("^# ", l)]
@@ -53,18 +54,19 @@ if (method == "dbrda") {
   Y = t(as.matrix(read_features(opt$input)))   # samples x features counts
   ids = rownames(Y)
 }
+empty = if (method == "dbrda" || is_coords) intersect(ids, empty_samples(opt$counts)) else ids[rowSums(Y) == 0]   # without reads
 
 map0 = read_mapping(opt$mapping)
 blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
 where = paste0("config key beta_models", if (nzchar(opt$name)) paste0(" (model '", opt$name, "')"), ": formula")
-v = validate_formula(opt$formula, formula_samples(map0, ids), method, where, refs = reference_levels_arg(opt$reference_levels))   # the shared validator (model_utils.R)
+v = validate_formula(opt$formula, formula_samples(map0, ids[!ids %in% empty]), method, where, refs = reference_levels_arg(opt$reference_levels), empty = empty)   # the shared validator (model_utils.R)
 if (!nzchar(v$fixed)) fml_stop(where, sprintf("The formula '%s' has no terms to test, e.g. condition + age", v$rhs))
 bf = formula_blocks(v, blocks, opt$blocks_key, opt$name, where)    # strata(g), Error(g) or cluster(g): the blocks g
 blocks = bf$blocks; blocks_key = bf$key
 check_block_values(v$frame, blocks, opt$name, blocks_key)
 vt = vegan_terms(v$fixed)                       # the constraints: no intercept token, no special; (age > 50) as I((age > 50)), whose
 rhs = vt$rhs; back = vt$back                    # label survives vegan's and update()'s rebuilt formulas, and back() writes as age > 50
-mod = list(header = v$header, keep = v$keep, vars = unique(unlist(lapply(model_terms(rhs), term_vars, map = v$frame))))
+mod = list(header = v$header, vars = unique(unlist(lapply(model_terms(rhs), term_vars, map = v$frame))))
 Y = if (method == "dbrda") as.dist(Y[rownames(v$frame), rownames(v$frame)]) else Y[rownames(v$frame), , drop = FALSE]
 map = v$frame
 
@@ -76,15 +78,6 @@ if (method == "rda" && !is_coords) {            # centred log-ratio, pseudocount
   notes = c(notes, "rda on PhILR coordinates (euclidean)",
             if (!balance_arrows) "PhILR coordinates come from a random tree: balance arrows are not drawn")
 } else if (method == "cca") {
-  empty = rowSums(Y) == 0
-  if (any(empty)) {
-    Y = Y[!empty, , drop = FALSE]; map = map[!empty, , drop = FALSE]
-    if (length(v$conditions)) v$Z = v$Z[!empty, , drop = FALSE]   # the conditions' columns of the samples left
-    prior = sum(!mod$keep); why = sub("^.*dropped: missing ([^)]*)\\)$", "\\1", mod$header)
-    why = if (prior > 0) paste0("missing ", why, "; ") else ""
-    mod$header = sprintf("# n = %d (%d dropped: %s%d with zero counts)", nrow(Y), prior + sum(empty), why, sum(empty))
-    notes = c(notes, sprintf("%d samples with zero counts removed", sum(empty)))
-  }
   Y = Y[, colSums(Y) > 0, drop = FALSE]
   notes = c(notes, "CAUTION: cca uses chi-square distances on raw counts and is not designed for compositional data; interpret with caution and compare with the CLR-based rda.")
 } else {
@@ -161,6 +154,7 @@ tab = function(by) {
     }
   }
   if (by == "axis") notes <<- unique(c(notes, axis_note(a[[pc]]), axis_F_note(vp, shown = any(!is.na(a[[pc]])))))
+  a[a$Df == 0 & rownames(a) != "Residual", names(a) != "Df"] = NA   # an aliased term: vegan prints rounding errors, F -Inf
   a$Permutation = perm_column(rownames(a), scheme, a[[pc]])
   rownames(a) = back(rownames(a))
   c(h, capture.output(print(as.data.frame(a))))

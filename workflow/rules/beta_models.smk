@@ -9,7 +9,7 @@ def _permutations(m):
     p = m.get("permutations")
     if p is None:
         return 999
-    return int(p) if isinstance(p, str) and p.strip().isdigit() else p
+    return int(p) if isinstance(p, str) and re.fullmatch("[0-9]+", p.strip()) else p
 
 def _blocks_setting(value, key):
     """The permutation blocks that config key `key` asks for: None when it is not set (absent, null, "" or []), so the
@@ -30,15 +30,22 @@ def _blocks_setting(value, key):
     text = str(value).strip()
     if not text:
         return None
-    if text.lower() in ("none", "false"):   # "False": YAML false after beta_diversity.smk turned beta_blocks into text
+    if text.lower() in ("none", "false"):
         return ""
     if text.lower() == "true":
         raise WorkflowError("Config key %s: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations." % key)
     return text
 
-BETA_MODELS = {m["name"]: m for m in (config.get("beta_models") or [])}
-if len(BETA_MODELS) != len(config.get("beta_models") or []):
-    raise WorkflowError("Config key beta_models: every model needs a unique name.")
+BETA_MODELS = {}
+for _i, _m in enumerate(config_list(config.get("beta_models") or []), 1):
+    _name = _m.get("name") if isinstance(_m, dict) else None
+    _name = "" if _name is None or isinstance(_name, (dict, list)) else str(_name)   # YAML may read a name as a number
+    _m = config_block(_m, "Config key beta_models: model %s" % ("'%s'" % _name if _name else _i), ("name", "formula", "by", "blocks", "permutations"))
+    if not _name.strip():
+        raise WorkflowError("Config key beta_models: every model needs a name.")
+    if _name in BETA_MODELS:
+        raise WorkflowError("Config key beta_models: every model needs a unique name.")
+    BETA_MODELS[_name] = _m
 for _name, _m in BETA_MODELS.items():
     for _key in ("formula",):
         if _m.get(_key) is None or _m.get(_key) == "":
@@ -59,10 +66,9 @@ def _model(wildcards):
     return BETA_MODELS[wildcards.model]
 
 # Permutation blocks of a model (a mapping column of subjects, e.g. subject_ID for repeated measures): its own blocks;
-# when that is absent, null or "", the top-level beta_blocks (which the beta target's PERMDISP and Dunn's test read too);
-# when neither is set, free permutations. Read when the job is built, so a malformed beta_blocks stops only these jobs.
-# The column is shell-quoted in params, not with {x:q}: Snakemake 7 renders an empty {x:q} as nothing, which left -k
-# without its argument.
+# when that is absent, null or "", the top-level beta_blocks; when neither is set, free permutations. Read when the job is
+# built, so a malformed beta_blocks stops only these jobs. The column is shell-quoted in params, not with {x:q}: Snakemake 7
+# renders an empty {x:q} as nothing, which left -k without its argument.
 def _blocks(wildcards):
     """(column, where it came from): ("", ...) = free permutations; where = beta_models, beta_blocks or unset"""
     own = _blocks_setting(_model(wildcards).get("blocks"), "beta_models (model '%s'): blocks" % wildcards.model)
@@ -82,13 +88,14 @@ def _subject_hint(wildcards):
     return shlex.quote("" if s is None else str(s).strip())
 
 # Ordination (method, dist) pairs; "dist" is the input kind for rda (CLR / PhILR_coords) and cca (counts)
-_ord = config.get("constrained_ordination") or {}
+_ord = config_block(config.get("constrained_ordination") or None, "Config key constrained_ordination", ("dbrda", "rda", "cca"))
+_ord = {k: config_flag(v, "Config key constrained_ordination: %s" % k) for k, v in _ord.items()}
 ORDINATIONS = []
-if _ord.get("dbrda", False):
+if _ord.get("dbrda"):
     ORDINATIONS += [("dbrda", d) for d in config["distances"]]
-if _ord.get("rda", False):
+if _ord.get("rda"):
     ORDINATIONS += [("rda", "CLR")] + ([("rda", "PhILR_coords")] if "PhILR" in config["distances"] else [])
-if _ord.get("cca", False):
+if _ord.get("cca"):
     ORDINATIONS += [("cca", "counts")]
 
 # beta_div would otherwise also match PhILR_coords as a distance name
@@ -115,6 +122,7 @@ rule adonis2_model: # PERMANOVA with several variables in one model (adonis2); o
       model="[^/–]+"
    input:
       dist="data/distance/beta_div/{sample}–{dist}.tsv",
+      counts="data/tsv/{sample}.tsv",   # shows the samples without reads, which are left out
       map="data/{sample}.txt"
    output:
       report("data/distance/ADONIS_models/{sample}/adonis2–{dist}–{model}.txt",
@@ -140,7 +148,7 @@ rule adonis2_model: # PERMANOVA with several variables in one model (adonis2); o
       "data/logs/ADONIS2–{sample}–{dist}–{model}.txt"
    message: "Beta diversity - {wildcards.dist}: Calculating the adonis2 model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/beta_models.R -i {input.dist:q} -o {output:q} -m {input.map:q} --formula={params.formula:q} -b {params.by} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/beta_models.R -i {input.dist:q} --counts={input.counts:q} -o {output:q} -m {input.map:q} --formula={params.formula:q} -b {params.by} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 def _ordination_input(wildcards):
     if wildcards.method == "dbrda":
@@ -158,6 +166,7 @@ rule constrained_ordination_: # dbRDA on a distance matrix, RDA on CLR counts or
       model="[^/–]+"
    input:
       table=_ordination_input,
+      counts="data/tsv/{sample}.tsv",   # shows the samples without reads, which are left out
       map="data/{sample}.txt"
    output:
       txt=report("data/distance/ORDINATION/{sample}/{method}–{dist}–{model}.txt",
@@ -193,7 +202,7 @@ rule constrained_ordination_: # dbRDA on a distance matrix, RDA on CLR counts or
       "data/logs/ORDINATION–{sample}–{method}–{dist}–{model}.txt"
    message: "Beta diversity - {wildcards.dist}: Constrained ordination ({wildcards.method}) for model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/constrained_ordination.R -t {wildcards.method} -i {input.table:q} -o {output.txt:q} -s {output.svg:q} -m {input.map:q} --formula={params.formula:q} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} -x {params.width} -y {params.height} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/constrained_ordination.R -t {wildcards.method} -i {input.table:q} --counts={input.counts:q} -o {output.txt:q} -s {output.svg:q} -m {input.map:q} --formula={params.formula:q} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} -x {params.width} -y {params.height} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 rule beta_models:
    input:

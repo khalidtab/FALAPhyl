@@ -1,6 +1,7 @@
 # workflow/rules/mapping_file.py: the mapping files as the rules read them while Snakemake plans the jobs.
 # Part 1: mapping_table() and mapping_key(), run by Snakemake as the rule files run them; mapping_table() reads a file as
-# read_mapping() (model_utils.R) does. Part 2: real runs. The filtered table and what is made from it follow the samples of
+# read_mapping() (model_utils.R) does. Part 1b: the older rules (alpha, beta, breakdown, paired_alpha, paired_beta) follow the
+# columns that their scripts read. Part 2: real runs. The filtered table and what is made from it follow the samples of
 # the mapping file, and an edit of a column that they do not use runs nothing.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
@@ -89,6 +90,37 @@ expect(length(unique(unlist(res$same))) == 1 && identical(res$same[[1]], key("pl
 expect(identical(id("missing"), res$keys[["missing:age"]]), "1: without the file the key is a fixed text")
 expect(isTRUE(res$cached) && identical(res$reread[[3]], "48"), "1: a file is read once, and again when it has changed")
 
+# ---- 1b. The older rules: the param `mapping` holds the columns that the script reads, and no other -----------------------
+# Every rule of these files whose command names data/{sample}.txt, and the edits of the file that change its param
+d <- file.path(tmp, "rules"); dir.create(file.path(d, "data"), recursive = TRUE)
+invisible(file.symlink(file.path(root, "workflow"), file.path(d, "workflow")))
+invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(d, "data")))
+full <- readLines(file.path(root, "tests", "data", "test.txt"))
+edit <- function(lines, column, value, rows = 2) {      # the same file with another value in a column
+  cells <- strsplit(lines, "\t"); k <- match(column, cells[[1]])
+  vapply(seq_along(cells), function(i) { v <- cells[[i]]; if (i %in% rows) v[k] <- value; paste(v, collapse = "\t") }, "")
+}
+edits <- list(before = full, age = edit(full, "age", "33"), group = edit(full, "condition", "B"), color = edit(full, "condition_color", "#000000"), subject = edit(full, "subject_ID", "subj99"), removed = full[-2])
+for (e in names(edits)) writeLines(edits[[e]], file.path(d, "data", paste0(e, ".txt")))
+writeLines(c(
+  'include: "workflow/snakefile"', 'import json', 'from snakemake.io import Wildcards', 'found = {}',
+  'for r in workflow.rules:',
+  '    if os.path.basename(str(r.snakefile)) in ("alpha_diversity.smk", "beta_diversity.smk", "betapart.smk", "patient_level_analysis.smk") and "data/{wildcards.sample}.txt" in (r.shellcmd or ""):',
+  sprintf('        found[r.name] = {e: r.params.mapping(Wildcards(fromdict={"sample": e, "group": "condition"})) for e in %s} if hasattr(r.params, "mapping") else {}', jsonlite::toJSON(names(edits))),
+  'json.dump(found, open("rules.json", "w"))'), file.path(d, "Snakefile"))
+r <- run_smk(d, "-s Snakefile --configfile data/falaphyl.yaml --cores 1 -n --rerun-triggers mtime --list-target-rules")
+expect(file.exists(file.path(d, "rules.json")), paste("1b: Snakemake failed:", show(r)))
+found <- jsonlite::fromJSON(file.path(d, "rules.json"), simplifyVector = FALSE)
+uses <- function(...) c("group", ..., "removed")
+want <- list(alpha_div_stats = uses(), nmds_ = uses("color"), pcoa_ = uses("color"), adonis_ = uses(), anosim_ = uses(), permdisp_ = uses("color"), dunns_ = uses(),
+             betapart_pairwise_write = uses(), betapart_pairwise_draw = uses(), repl_anosim_betapart = uses(), norepl_anosim_betapart = uses(), group_and_category = uses(),
+             betapart_plot_permutation = uses("color"), patient_level_alpha_comparison = uses("subject"), patient_level_betapart = uses("subject"), friedman = uses("subject"))
+expect(setequal(names(found), names(want)), paste("1b: the rules that read the mapping file:", paste(names(found), collapse = ", ")))
+for (n in names(want)) {
+  keys <- unlist(found[[n]]); changed <- setdiff(names(keys)[keys != keys[["before"]]], "before")
+  expect(length(keys) && identical(changed, want[[n]]), paste0("1b: ", n, " must run again after an edit of ", paste(want[[n]], collapse = ", "), "; it does after ", paste(changed, collapse = ", ")))
+}
+
 # ---- 2. Real runs (local R and biom, no conda) -----------------------------------------------------------------------
 # Two samples: `test` is the fixture, and `big` its table six times, so that data/tsv/big.tsv is over 100 kB: Snakemake
 # compares such files by time only, not by their content. The alpha diversity is made from the filtered table.
@@ -104,7 +136,6 @@ make_biom <- function(lines, name) {
 }
 make_biom(fixture, "test")
 make_biom(c(fixture[1:2], unlist(lapply(1:6, function(i) sub("\t", paste0("_copy", i, "\t"), fixture[-(1:2)], fixed = TRUE)))), "big")
-full <- readLines(file.path(root, "tests", "data", "test.txt"))
 write_maps <- function(lines) for (s in c("test", "big")) writeLines(lines, file.path(d, "data", paste0(s, ".txt")))
 writeLines(c("mysample: [test, big]", "decontam: {enabled: true, method: frequency, neg_column: \"\"}"), file.path(d, "run.yaml"))
 made <- function(s) file.path(d, "data", c("tsv", "alpha_div"), c(paste0(s, ".tsv"), paste0("calc_", s, "–Shannon.txt")))
@@ -130,6 +161,13 @@ expect(identical(samples("test"), c(59, 59)) && identical(samples("big"), c(59, 
 expect(idle(run()), "2: a second run must do nothing")
 write_maps(edited); r <- run()
 expect(identical(samples("test"), c(60, 60)) && identical(samples("big"), c(60, 60)), paste("2: an added sample must come into both:", show(r)))
+# the comparison of the groups (alpha_div_stats): a sample moved to another group
+stats <- file.path(d, "data", "alpha_div", "stats_test–condition–Shannon.txt")
+invisible(run(stats)); groups_before <- readLines(stats)
+write_maps(edit(edited, "condition", "B")); r <- run(stats)
+expect(any(grepl("^alpha_div_stats +1$", r$out)) && any(grepl("^total +1$", r$out)) && !identical(readLines(stats), groups_before), paste("2: only the comparison must run again, with other results:", show(r)))
+expect(idle(run(stats)), "2: and a second run must do nothing")
+write_maps(edited); invisible(run(stats)); expect(identical(readLines(stats), groups_before), "2: the first results come back with the first groups")
 # a cleaned table whose mapping file is written in the same run (after Snakemake planned the jobs)
 r <- run(made("test_decontam"))
 expect(any(grepl("decontam_biom", r$out)) && samples("test_decontam")[1] == 60, paste("2: decontam must run first:", show(r)))

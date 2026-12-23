@@ -256,7 +256,9 @@ r <- run_bm("condition + smoking", key = "beta_blocks")
 expect(any(grepl("| blocks = none (config key beta_blocks) |", r$out, fixed = TRUE)), "model line: free asked for by beta_blocks")
 
 # 3m. subject-level terms aliased with each other (smoker is a copy of smoking): vegan gives them no F by margin (-Inf
-#     and NA, with 0 Df), so the rows get NA with a warning instead of stopping the job; the ordination likewise
+#     and NA, with 0 Df), so the rows get NA with a warning instead of stopping the job; the ordination likewise. Such a
+#     row holds no result: vegan's rounding errors (a sum of squares of -6e-15, an F of -Inf) print as NA too
+no_row <- c("smoking\t0\tNA\tNA\tNA\tNA\tnone", "smoker\t0\tNA\tNA\tNA\tNA\tnone")
 am <- m0; am$smoker <- am$smoking
 am_map <- file.path(tmp, "alias.txt"); write.table(am, am_map, sep = "\t", quote = FALSE, row.names = FALSE)
 alias_txt <- sprintf("# WARNING: %s cannot be tested: vegan gives it no F (a term aliased with the others, or no residual degrees of freedom), so its p-value is NA.",
@@ -265,10 +267,14 @@ r <- run_bm("condition + smoking + smoker", blocks = "subject_ID", mapping = am_
 tb <- table_of(r$out)
 expect(r$status == 0 && all(alias_txt %in% r$out) && all(is.na(tb[c("smoking", "smoker"), "Pr(>F)"])) &&
        identical(tb[c("smoking", "smoker"), "Permutation"], c("none", "none")), "aliased subject-level terms by margin: NA with a warning, no crash")
+expect(all(no_row %in% r$out), paste("a term with 0 Df must print NA for its sum of squares, R2 and F:", paste(grep("^smok", r$out, value = TRUE), collapse = " | ")))
+r <- run_bm("condition + smoking + smoker", mapping = am_map, perms = "19")
+expect(r$status == 0 && all(no_row %in% r$out) && any(startsWith(r$out, "# NOTE: smokeryes is a combination of other columns of the model (aliased)")), "the same without blocks, and the NOTE says why")
 r <- run_script(co, c("-t", "dbrda", "-i", shQuote(dist_file), "-m", shQuote(am_map), "-f", shQuote("condition + smoking + smoker"), "-k", "subject_ID",
                       "-p", "19", "-o", shQuote(file.path(tmp, "alias_co.txt"))))
 o <- readLines(file.path(tmp, "alias_co.txt"), warn = FALSE)
 expect(r$status == 0 && all(alias_txt %in% o), "aliased subject-level terms, dbrda by margin: NA with a warning")
+expect(sum(grepl("^smok(ing|er) +0 +NA +NA +NA +none *$", o)) == 2, paste("dbrda by margin: NA in the rows of 0 Df:", paste(grep("^smok", o, value = TRUE), collapse = " | ")))
 
 # 3n. a variable constant within some subjects and varying within others (batch: constant within 3 of the 20) gets the mixed
 #     warning; a subject-level term that no relabelling can move (two subjects: swapping their smoking labels only flips the
@@ -554,17 +560,42 @@ for (m in c("rda", "dbrda")) {
   expect(any(grepl("smoking", readLines(svg, warn = FALSE))), paste(m, "arrow label missing from svg"))
 }
 
-# 7. cca: zero-count samples are removed and the n header reflects the fitted samples
-zc <- file.path(tmp, "zero.tsv")
-tl <- readLines(tsv); tl <- tl[-1]
-zt <- read.delim(text = tl, check.names = FALSE, row.names = 1); zt[, "S10"] <- 0
-zt <- cbind(`#OTU ID` = rownames(zt), zt)
-write.table(zt, zc, sep = "\t", quote = FALSE, row.names = FALSE)
-r <- run_script(co, c("-t", "cca", "-i", shQuote(zc), "-m", shQuote(map), "-f", shQuote("condition + age"), "-p", "19", "-n", "z",
-                      "-o", shQuote(file.path(tmp, "z.txt"))))
-expect(r$status == 0, paste("cca zero-count failed:", paste(r$stderr, collapse = " ")))
-expect(any(grepl("^# n = 56 \\(4 dropped: missing age; 1 with zero counts\\)", readLines(file.path(tmp, "z.txt")))), "cca n header must reflect zero-count removal")
+# 7. samples without reads are left out of both scripts, and the header names them: the output is that of the same input
+#    without these samples. adonis2, dbrda and rda on PhILR coordinates see them in the feature table (--counts), cca and
+#    rda on CLR counts in their own input. S06 has no age either; it counts as a sample without reads. Two such samples
+#    have no Bray-Curtis distance to each other (NaN)
+empty <- c("S06", "S10"); used <- setdiff(colnames(counts), empty)
+zt <- counts; zt[, empty] <- 0
+write_tsv <- function(x, name) { f <- file.path(tmp, name); write.table(cbind(`#OTU ID` = rownames(x), x), f, sep = "\t", quote = FALSE, row.names = FALSE); f }
+write_mat <- function(x, name) { f <- file.path(tmp, name); write.table(x, f, sep = "\t", col.names = NA, quote = FALSE); f }
+zc <- write_tsv(zt, "zero.tsv"); set.seed(7)
+zm <- matrix(rnorm(ncol(counts) * 10), ncol(counts), 10, dimnames = list(colnames(counts), sprintf("bal_%02d", 1:10)))   # stands in for PhILR
+zd <- as.matrix(suppressWarnings(vegdist(t(zt), "bray"))); expect(is.nan(zd["S06", "S10"]), "7: fixture check: two empty samples have no distance")
+for (k in list(list("adonis2", zd, zd[used, used]), list("dbrda", zd, zd[used, used]), list("rda", zm, zm[used, ]), list("rda", zt, zt[used]), list("cca", zt, zt[used]))) {
+  table_in <- is.data.frame(k[[2]]); id <- paste(k[[1]], if (table_in) "on counts" else "on a matrix")
+  files <- if (table_in) c(zc, write_tsv(k[[3]], "part.tsv")) else c(write_mat(k[[2]], "z_all_PhILR_coords.tsv"), write_mat(k[[3]], "z_part_PhILR_coords.tsv"))
+  o <- lapply(1:2, function(i) {
+    out <- file.path(tmp, paste0("z", i, ".txt")); unlink(out)
+    r <- run_script(if (k[[1]] == "adonis2") bm else co, c(if (k[[1]] != "adonis2") c("-t", k[[1]]), "-i", shQuote(files[i]), if (i == 1 && !table_in) paste0("--counts=", shQuote(zc)),
+                                                             "-m", shQuote(map), "-f", shQuote("condition + age"), "-p", "19", "-n", "z", "-o", shQuote(out)))
+    expect(r$status == 0, paste("7:", id, "failed:", paste(tail(r$stderr, 5), collapse = " ")))
+    readLines(out, warn = FALSE)
+  })
+  expect(o[[1]][1] == "# n = 56 (2 with zero counts: S06, S10; 2 dropped: missing age)" && o[[2]][1] == "# n = 56 (2 dropped: missing age)", paste("7:", id, "- the header must name the samples without reads; got:", o[[1]][1]))
+  expect(identical(o[[1]][-1], o[[2]][-1]), paste("7:", id, "must give the output of the input without these samples; it differs in:", paste(utils::head(setdiff(o[[1]][-1], o[[2]]), 3), collapse = " | ")))
+}
 
+# 7b. a sample with two rows in the mapping file stops both scripts with its name, because nothing says which row counts; two
+#     rows of a sample that the input does not have change nothing
+l <- readLines(map); twice <- file.path(tmp, "twice.txt"); other <- file.path(tmp, "twice_other.txt")
+writeLines(c(l, sub("^S02", "S01", l[3])), twice); writeLines(c(l, sub("^S02", "S99", l[c(3, 3)])), other)
+row_txt <- "Samples with more than one row in the mapping file: S01. Keep one row for each sample."
+r <- run_bm("condition", mapping = twice)
+expect(r$status != 0 && any(grepl(row_txt, r$stderr, fixed = TRUE)) && !length(r$out), paste("7b: adonis2 with two rows for S01 must stop, got:", paste(tail(r$stderr, 3), collapse = " ")))
+r <- run_script(co, c("-t", "dbrda", "-i", shQuote(dist_file), "-m", shQuote(twice), "-f", "condition", "-p", "19", "-o", shQuote(file.path(tmp, "twice_co.txt"))))
+expect(r$status != 0 && any(grepl(row_txt, r$stderr, fixed = TRUE)), paste("7b: dbrda with two rows for S01 must stop, got:", paste(tail(r$stderr, 3), collapse = " ")))
+r <- run_bm("condition", mapping = other, perms = "19"); r2 <- run_bm("condition", perms = "19")
+expect(r$status == 0 && identical(r$out, r2$out), "7b: two rows of a sample that is not in the distance matrix change nothing")
 
 # 8. rda on PhILR coordinates: the balances come from a random tree, so no balance arrows are drawn and the header says why
 set.seed(7)
@@ -655,6 +686,7 @@ if (!nzchar(smk)) {
     expect(r$status == 0 && n == 5 && identical(k_args(r$out), cs[[3]]),
            paste0(what, ": expected 5 commands with ", cs[[3]], ", got ", n, ": ", paste(k_args(r$out), collapse = " | "), " ", paste(tail(r$out, 5), collapse = " ")))
   }
+  expect(sum(grepl("scripts/(beta_models|constrained_ordination)\\.R .* --counts=data/tsv/test\\.tsv ", r$out)) == 5, "both rules pass the feature table, in which the scripts find the samples without reads (part 7)")
   for (cs in list(list("[subject_ID, batch]", NULL, "Config key beta_models (model 'main'): blocks: give one mapping column for the permutation blocks, not ['subject_ID', 'batch']."),
                   list("true", NULL, "Config key beta_models (model 'main'): blocks: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations."),
                   list(NULL, "true", "Config key beta_blocks: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations."),
@@ -694,6 +726,9 @@ if (!nzchar(smk)) {
   stops('"condition + (1 | subject_ID + batch)"', paste0(km, ": '(1 | subject_ID + batch)' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
                                                          "For repeated measures set blocks instead, which takes one mapping column: e.g. a column that combines subject_ID and batch, made in the mapping file; ",
                                                          "for the logical 'or' of two conditions write I(a | b)."))
+  # a column name that starts with a letter outside ASCII is one name (the advice said "a column made from lder")
+  stops('"condition + (1 | ålder)"', paste0(km, ": '(1 | ålder)' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
+                                            "For repeated measures set blocks: ålder instead; for the logical 'or' of two conditions write I(a | b)."))
   # (fix round 4) a '|' in { } but in no ( ), which lme4 also reads as a random effect: the refusal names the whole
   # formula (7c80147 raised a Python IndexError while Snakemake parsed the Snakefile)
   stops('"condition + {1 | subject_ID}"', paste0(km, ": 'condition + {1 | subject_ID}' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
@@ -722,6 +757,26 @@ if (!nzchar(smk)) {
   }
   r <- smk_run(dry, sub("       permutations: 199", '       permutations: "199"', model_cfg(), fixed = TRUE), c("-n", "-p", "beta_models"))
   expect(r$status == 0 && any(grepl("-u subject_ID -p 199 -n main", r$out, fixed = TRUE)), 'a quoted "199" still runs as 199 permutations')
+  # An unknown setting or a value of the wrong shape stops Snakemake with the key. Each line goes to the end of the config,
+  # where it replaces the key above. One model may stand without the list, and its name may be a number
+  known <- "The settings are: name, formula, by, blocks, permutations."
+  for (cs in list(c("beta_models: [{name: m, formula: age, block: subject_ID}]", paste("beta_models: model 'm': unknown setting 'block' (did you mean 'blocks'?).", known)),
+                  c("beta_models: [{name: m, formula: age}, {nmae: n, formula: age}]", paste("beta_models: model 2: unknown setting 'nmae' (did you mean 'name'?).", known)),
+                  c("beta_models: [{formula: age}]", "beta_models: every model needs a name."),
+                  c("beta_models: [{name: [m], formula: age}]", "beta_models: every model needs a name."),
+                  c("beta_models: [{name: 1, formula: age}, {name: '1', formula: smoking}]", "beta_models: every model needs a unique name."),
+                  c("beta_models: [main]", "beta_models: model 1 must be a block of settings (name, formula, by, blocks, permutations), got 'main'."),
+                  c('beta_models: [{name: m, formula: age, permutations: "²"}]', "beta_models: model 'm' has permutations: ²; use a whole number of at least 2 (999 by default)."),
+                  c("constrained_ordination: {dbRDA: true}", "constrained_ordination: unknown setting 'dbRDA' (did you mean 'dbrda'?). The settings are: dbrda, rda, cca."),
+                  c("constrained_ordination: {rda: maybe}", "constrained_ordination: rda must be true or false, got 'maybe'."),
+                  c("constrained_ordination: [rda]", "constrained_ordination must be a block of settings (dbrda, rda, cca), got a list."))) {
+    r <- smk_run(dry, c(model_cfg(), cs[1]), c("-n", "beta_models"))
+    expect(r$status != 0 && any(paste("Config key", cs[2]) == r$out), paste(cs[1], "must stop with:", cs[2], "got:", paste(tail(r$out, 3), collapse = " ")))
+  }
+  r <- smk_run(dry, c(model_cfg(), "beta_models: {name: 1, formula: age}", 'constrained_ordination: {dbrda: "false", rda: "Yes", cca: "no"}'), c("-n", "-p", "beta_models", "constrained_ordination"))
+  cmd <- grep("scripts/(beta_models|constrained_ordination)\\.R ", r$out, value = TRUE)
+  expect(r$status == 0 && length(cmd) == 3 && all(grepl(" -n 1 ", cmd)) && sum(grepl("constrained_ordination.R -t rda ", cmd, fixed = TRUE)) == 2,
+         paste('dbrda: "false" as text must be off, and one model named 1 must run without a list:', paste(tail(r$out, 5), collapse = " ")))
 
   # 11. real runs through Snakemake (local R, no conda): blocks "" (E7: the jobs stopped with 'short flag "k" requires an
   #     argument') runs free, with the subjectID warning; the beta_blocks fallback restricts the permutations; a misspelled
@@ -746,6 +801,23 @@ if (!nzchar(smk)) {
   lg <- readLines(file.path(d, "data", "logs", "ADONIS2–test–PhILR–main.txt"), warn = FALSE)
   expect(r$status != 0 && any(grepl("Column 'subjct_ID' (config key beta_blocks) is not in the mapping file.", lg, fixed = TRUE)),
          paste("a misspelled beta_blocks must fail naming the column and the key:", paste(lg, collapse = " ")))
+  # model names with a space, brackets, & and an apostrophe: both rules pass them, and the names of their files, whole
+  odd <- c("main model", "adjusted (age)", "A&B", "crude vs. adj'd")
+  cfg <- model_cfg()
+  cfg <- append(cfg, unlist(lapply(odd, function(n) c(sprintf('     - name: "%s"', n), '       formula: "condition + age"', "       permutations: 19"))), which(cfg == "beta_models:"))
+  named <- function(n) c(sprintf("data/distance/ADONIS_models/test/adonis2–PhILR–%s.txt", n), sprintf("data/distance/ORDINATION/test/dbrda–PhILR–%s.txt", n))
+  read_out <- function(t) readLines(file.path(d, t), warn = FALSE)
+  r <- smk_run(d, cfg, shQuote(unlist(lapply(odd, named))))
+  logs <- file.path(d, "data", "logs", unlist(lapply(odd, function(n) sprintf(c("ADONIS2–test–PhILR–%s.txt", "ORDINATION–test–dbrda–PhILR–%s.txt"), n))))
+  expect(r$status == 0 && all(vapply(unlist(lapply(odd, named)), function(t) read_out(t)[1] == "# n = 57 (3 dropped: missing age)", NA)) && all(file.exists(logs)),
+         paste("model names with a space, brackets, & or an apostrophe:", paste(tail(r$out, 15), collapse = "\n")))
+  # an edit of a column of the mapping file runs both again, and only them
+  t <- named(odd[1]); r <- smk_run(d, cfg, shQuote(t))
+  expect(r$status == 0 && any(grepl("Nothing to be done", r$out, fixed = TRUE)), paste("a second run must do nothing:", paste(tail(r$out, 10), collapse = "\n")))
+  before <- lapply(t, read_out); m <- file.path(d, "data", "test.txt"); writeLines(sub("^(S01\t[^\t]*\t)64\t", "\\134\t", readLines(m)), m)
+  r <- smk_run(d, cfg, shQuote(t)); after <- lapply(t, read_out)
+  expect(r$status == 0 && sum(grepl("^rule |^Job [0-9]+: ", r$out)) == 2 && !identical(before[[1]], after[[1]]) && !identical(before[[2]], after[[2]]),
+         paste("a changed age in the mapping file must run both models again:", paste(tail(r$out, 15), collapse = "\n")))
 }
 
 # 12. small designs: "all N possible" only when every permutation is used, the p-value floor, and the number actually
@@ -817,6 +889,16 @@ expect(r$status == 0 && max(Ee) > 4 &&
 r <- run_bm("condition + Condition(probing_depth)", blocks = "subject_ID", perms = "19")
 expect(r$status == 0 && is.na(p_of(r, "condition")) && any(startsWith(r$out, "# WARNING: the within-block p-values are NA: Condition(probing_depth) varies within the blocks of subject_ID")),
        "14: a condition that varies within blocks: NA with the WARNING")
+r <- run_bm("condition + Condition(probing_depth)", by = "none", blocks = "subject_ID", perms = "19")
+expect(r$status == 0 && is.na(p_of(r, "Model")) && any(startsWith(r$out, "# WARNING: the within-block p-values are NA: Condition(probing_depth) varies within the blocks of subject_ID")),
+       "14: the same for the overall test, by none")
+# a column of Condition() that adds nothing to the others (age, constant within each subject, next to subject_ID) is left out
+# of the fit with a NOTE: vegan stops on it by terms
+for (by in c("terms", "margin")) {
+  r <- run_bm("condition + Condition(subject_ID + age)", by = by, blocks = "subject_ID", perms = "19")
+  expect(r$status == 0 && !is.na(p_of(r, "condition")) && any(startsWith(r$out, "# NOTE: age (in Condition(subject_ID + age)) adds nothing")),
+         paste("14: Condition(subject_ID + age) by", by, "- the NOTE and a p-value; got:", paste(c(tail(r$stderr, 2), grep("NOTE", r$out, value = TRUE)), collapse = " | ")))
+}
 r <- run_bm("condition + Condition(subject_ID)", blocks = "subject_ID", perms = "19")
 expect(r$status == 0 && !is.na(p_of(r, "condition")) && !any(grepl("WARNING", r$out)), "14: Condition(subject_ID) with blocks of subject_ID: tested within blocks")
 r <- run_bm("condition + Condition(probing_depth + subject_ID)", blocks = "subject_ID", perms = "19")

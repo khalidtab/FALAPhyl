@@ -66,6 +66,7 @@ rule nmds_: # Plots the beta diversity distances using the Non-Metric Dimensiona
               "Distance type": "{dist}",
               "Grouping category": "{group}"})
    params:
+      mapping=lambda w: mapping_key(w.sample, [w.group, w.group + config["color"][0]]),   # mapping_file.py
       dist=expand("{dist}",dist=config["distances"]),
       group=expand("{group}",group=config["group"]),
       color=config["color"][0],
@@ -83,6 +84,7 @@ rule pcoa_: # Plots the beta diversity distances using the Principal Coordinates
    input:
       betaDiv=rules.beta_div.output
    params: 
+      mapping=lambda w: mapping_key(w.sample, [w.group, w.group + config["color"][0]]),   # mapping_file.py
       dist="{dist}",
       group="{group}",
       color=config["color"][0],
@@ -162,6 +164,7 @@ rule adonis_: # Calculates whether the two groups have similar dispersions (vari
    log:
       "data/logs/ADONIS–{sample}–{dist}–{group}.txt"
    params: 
+      mapping=lambda w: mapping_key(w.sample, [w.group]),   # mapping_file.py
       dist="{dist}",
       group="{group}",
       color=config["color"][0],
@@ -195,6 +198,7 @@ use rule adonis_ as anosim_ with:
    log: 
       "data/logs/ANOSIM–{sample}–{dist}–{group}.txt"
    params: 
+      mapping=lambda w: mapping_key(w.sample, [w.group]),   # mapping_file.py
       dist="{dist}",
       group="{group}",
       color=config["color"][0],
@@ -243,6 +247,7 @@ rule permdisp_: # Calculates whether the two groups have similar dispersions (va
    log: 
       "data/logs/PERMDISP–{sample}–{dist}–{group}.txt"
    params: 
+      mapping=lambda w: mapping_key(w.sample, [w.group, w.group + config["color"][0]]),   # mapping_file.py
       dist="{dist}",
       group="{group}",
       color=config["color"][0],
@@ -266,6 +271,8 @@ rule dunns_: # Plots the beta diversity distances using the Non-Metric Dimension
               "Data type": "Text file",
               "Distance type": "{dist}",
               "Grouping category": "{group}"})
+   params:
+      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
    log:
       "data/logs/Dunn_{sample}–{dist}–{group}.log"
    message: "Beta diversity - {wildcards.dist}: Calculating distances between groups based on Dunn's multiple comaparison for variable {wildcards.group} in {wildcards.sample}"
