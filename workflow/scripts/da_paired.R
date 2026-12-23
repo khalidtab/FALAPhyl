@@ -20,7 +20,7 @@
 .paired_mixed <- c("lli", "lli2", "vli", "neb", "poi", "zig", "lia", "lic")
 # DAtest's methods with the subject as a fixed term:
 .paired_fixed <- c("ds2", "ds2x", "erq", "erq2")
-# FALAPhyl's methods with the subject as random effect (they run below 5 subjects, with a WARNING):
+# FALAPhyl's methods with the subject as random effect, in ma3p as fixed effect (they run below 5 subjects, with a WARNING):
 .paired_custom_random <- c("abc2", "abc2r", "lin", "ma3a", "ma3p", "CPLM", "ZICP", "ZSCP", "ZACP")
 # Codes paired_diff cannot rank, with the reason.
 .paired_refused <- c(
@@ -236,9 +236,10 @@ paired_problems <- function(code, d) {
 paired_notes <- function(code, d) {
   out <- character()
   if (code %in% .paired_custom_random && d$n_paired < .paired_min_subjects) {
-    out <- c(out, paste0(d$n_paired, " subjects have samples in both groups. ", code, " fits the subject as random effect, ",
-                         "and DAtest leaves its own mixed models out below ", .paired_min_subjects, " subjects: with this ",
-                         "few, the random effect is poorly estimated, so treat ", code, "'s p-values with care"))
+    fixed <- code == "ma3p"
+    out <- c(out, paste0(d$n_paired, " subjects have samples in both groups. ", code, " fits the subject as ", if (fixed) "fixed" else "random",
+                         " effect, and DAtest leaves its own mixed models out below ", .paired_min_subjects, " subjects: with this ",
+                         "few, the ", if (fixed) "model" else "random effect", " is poorly estimated, so treat ", code, "'s p-values with care"))
   }
   if (code == "wil" && d$n_paired <= 5) {
     out <- c(out, paste0("with ", d$n_paired, " pairs, the exact Wilcoxon signed-rank test cannot give a p-value below ",

@@ -111,6 +111,8 @@ expect(identical(paired_notes("CPLM", d3), paste0("4 subjects have samples in bo
   "CPLM's p-values with care")) && length(paired_problems("CPLM", d3)) == 0, "1d: CPLM runs with a WARNING")
 expect(identical(paired_notes("abc2r", d3), gsub("CPLM", "abc2r", paired_notes("CPLM", d3), fixed = TRUE)) && length(paired_problems("abc2r", d3)) == 0,
        "1d: abc2r runs with the same WARNING as CPLM and abc2")
+expect(identical(paired_notes("ma3p", d3), gsub("CPLM", "ma3p", sub("as random effect", "as fixed effect", sub("the random effect is", "the model is", paired_notes("CPLM", d3))), fixed = TRUE)),
+       "1d: ma3p fits the subject as fixed effect, and its WARNING says so")
 expect(identical(paired_notes("wil", d3), paste0("with 4 pairs, the exact Wilcoxon signed-rank test cannot give a p-value below 0.125, ",
   "so wil may find little or nothing whatever the data. Tied or zero differences make R use a normal approximation, whose ",
   "smallest p-value differs (with 5 pairs: 0.037 when every difference has the same size, 0.1 with one zero difference)")),

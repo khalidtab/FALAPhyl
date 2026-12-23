@@ -181,11 +181,12 @@ betapart_permutations: # How many permutations to create?
 #   zic  = ZicoSeq, permutation-based                          [GUniFrac]
 #   adxs = ALDEx2 with a scale model (gamma = 0.5)             [ALDEx2]
 # abc2 and the methods above also accept paired_DA_tests (subject as random
-# effect, permutation stratum or paired t-test), and so do CPLM, ZICP, ZSCP and
-# ZACP (subject as random effect, fitted by FALAPhyl with glmmTMB). abc
-# (ANCOM-BC 1) was removed. In the Method column, "(unpaired fallback)" after a
-# Tweedieverse code (e.g. "CPLM (unpaired fallback)") means its paired fit failed
-# and that test ran unpaired; the job log has a WARNING line with the reason.
+# effect, in ma3p as fixed effect, permutation stratum or paired t-test), and so
+# do CPLM, ZICP, ZSCP and ZACP (subject as random effect, fitted by FALAPhyl with
+# glmmTMB). abc (ANCOM-BC 1) was removed. In the Method column, "(unpaired
+# fallback)" after a Tweedieverse code (e.g. "CPLM (unpaired fallback)") means
+# its paired fit failed and that test ran unpaired; the job log has a WARNING
+# line with the reason.
 # DAtest scores every method from its spike-in runs: AUC on raw p-values, FPR
 # as the share of non-spiked features with raw p <= 0.05, and FDR and Power at
 # adjusted p <= 0.1. Built-in methods use their own adjustment (BH for most of

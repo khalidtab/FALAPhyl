@@ -970,20 +970,36 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     on.exit(unlink(out_dir, recursive = TRUE), add = TRUE)
     meta <- x$meta
     meta$predictor <- as.character(meta$predictor)
+    # small_random_effects: with one sample per subject in each group, a random intercept in the prevalence (logistic) model
+    # gives p-values near 1, or far too small ones, to taxa that all the subjects gain (or all lose). The subject is then a
+    # fixed effect in this model, as MaAsLin 3 advises for fewer than 4 samples per subject; the abundance model keeps the
+    # random intercept.
     fit <- suppressWarnings(suppressMessages(maaslin3::maaslin3(
       input_data = as.data.frame(t(x$counts)), input_metadata = meta, output = out_dir,
       fixed_effects = "predictor", reference = paste0("predictor,", levels(x$meta$predictor)[1]),
-      random_effects = if (x$paired) "paired" else NULL,
+      random_effects = if (x$paired) "paired" else NULL, small_random_effects = x$paired,
       min_abundance = 0, min_prevalence = 0, plot_summary_plot = FALSE, plot_associations = FALSE,
       save_models = FALSE, cores = 1, verbosity = "ERROR")))
     r <- fit[[paste0("fit_data_", model)]]$results
     r <- r[r$metadata == "predictor", ]
+    # Taxa found in the same samples have the same prevalence p-value but for the last digits, which differ between computers
+    # and which the AUC of the spike-ins would rank
+    if (model == "prevalence") r$pval_individual <- signif(r$pval_individual, 10)
     if (x$nlev == 2) {
-      return(.da_result(x, r$feature, r$pval_individual, r$qval_individual, r$coef, label))
+      out <- .da_result(x, r$feature, r$pval_individual, r$qval_individual, r$coef, label)
+    } else {
+      pm <- tapply(r$pval_individual, list(r$feature, r$value), function(v) v[1])
+      p <- .min_bonferroni(pm)
+      out <- .da_result(x, rownames(pm), p, p.adjust(p, "BH"), NULL, label)
     }
-    pm <- tapply(r$pval_individual, list(r$feature, r$value), function(v) v[1])
-    p <- .min_bonferroni(pm)
-    .da_result(x, rownames(pm), p, p.adjust(p, "BH"), NULL, label)
+    # MaAsLin 3's own notes on its fits, for the log (run_custom_DA): one line per note, with the taxa
+    noted <- split(x$features[match(r$feature, x$safe)], gsub("\\s+", " ", trimws(r$error)))
+    attr(out, "notes") <- vapply(names(noted), function(n) {
+      taxa <- unique(noted[[n]])
+      paste0(if (model == "abundance") "ma3a" else "ma3p", ": MaAsLin 3's note on ", length(taxa), " of ", nrow(out), " taxa: ", n, " (",
+             paste(utils::head(taxa, 10), collapse = ", "), if (length(taxa) > 10) paste(" and", length(taxa) - 10, "more"), ")")
+    }, "")
+    out
   }
 }
 
@@ -1254,6 +1270,8 @@ run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options =
   if (!all(c("pval", "Feature", "Method") %in% colnames(res))) {
     stop("The following columns has to be present in output: pval, Feature and Method")
   }
+  for (l in attr(res, "notes")) message(l)
+  attr(res, "notes") <- NULL
   details <- attr(res, "details")
   if (!is.null(details)) { attr(res, "details") <- NULL; res <- cbind(res, details) }
   res

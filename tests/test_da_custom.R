@@ -596,4 +596,24 @@ for (case in list(list("Shallow", '{"lib_cut": 1000}'), list("OneSubject", '{"co
   expect(r$status == 0 && nrow(r$table) == 2, paste("12b: the spike-in runs of paired abc2 with", case[[2]], ":", paste(tail(r$stderr, 3), collapse = " ")))
 }
 
+# 13. Paired ma3p, with one sample per subject in each group. A taxon that is found in the second sample of a subject and not
+#     in the first, or the other way round, in every subject whose samples differ: the subject as random effect gives
+#     p-values near 1 (or, with few such subjects, far too small ones), the subject as fixed effect gives usable ones.
+of_A <- which(pred == "A"); of_B <- which(pred == "B"); of_B <- of_B[match(subj[of_A], subj[of_B])]   # pairs: of_A[i] and of_B[i]
+found_in <- function(...) { v <- setNames(numeric(ncol(ct)), colnames(ct)); v[c(...)] <- 50; v }
+pr <- rbind(ct[1:40, ], AllGain = found_in(of_B), SevenGain = found_in(of_B[1:7], of_A[8:20], of_B[8:20]), FourLose = found_in(of_A[1:4], of_A[6:20], of_B[6:20]))
+r <- capture_run(run_custom_DA(as.data.frame(pr), pred, "ma3p", paired = subj))
+p <- setNames(r$value$pval, r$value$Feature)
+expect(is.null(r$error) && p[["AllGain"]] < 1e-4 && p[["SevenGain"]] < 0.05 && p[["FourLose"]] > 0.1,
+       paste("13: paired ma3p on taxa gained by 20 and 7 subjects, and lost by 4: p", paste(signif(p[c("AllGain", "SevenGain", "FourLose")], 3), collapse = " "), r$error))
+# MaAsLin 3's notes on its fits are in the log, with the taxa: here the taxa that every sample has, which have no prevalence model
+everywhere <- rownames(pr)[rowSums(pr == 0) == 0]
+note <- grep("All logistic values are the same", r$messages, value = TRUE)
+expect(length(note) == 1 && grepl(sprintf("ma3p: MaAsLin 3's note on %d of %d taxa", length(everywhere), nrow(pr)), note, fixed = TRUE) && grepl(everywhere[1], note, fixed = TRUE) &&
+       !length(grep("small_random_effects", r$messages)), paste("13: MaAsLin 3's notes in the log:", paste(r$messages, collapse = " | ")))
+# Taxa found in the same samples have the same prevalence p-value, to the last digit: the AUC of the spike-ins ranks them
+twins <- rbind(pr[c(1:30, which(rowSums(pr == 0) %in% 5:30)), ], t(vapply(1:6, function(k) found_in(of_A[1:12], of_B[3:9]) * k, numeric(ncol(ct))))); rownames(twins) <- paste0("t", seq_len(nrow(twins)))
+r <- falaphyl_custom_methods$ma3p(twins, pred)
+expect(length(unique(tail(r$pval, 6))) == 1 && tail(r$pval, 1) < 1 && identical(r$pval, signif(r$pval, 10)), paste("13: ma3p's p-values of taxa found in the same samples:", paste(format(tail(r$pval, 6), digits = 17), collapse = " ")))
+
 unlink(tmp, recursive = TRUE)
