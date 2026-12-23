@@ -104,4 +104,12 @@ expect(r$status != 0 && has(r$stderr, "Column 'conditon' was not found"), paste(
 invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("no_color.txt"), "-g", "condition", "-t", "anosim", "-o", path("anosim.txt"))))
 expect(file.exists(path("anosim_pairwise.txt")), "4: ANOSIM without -c needs no column of colors")
 
+# ---- 5. breakdown: a group that was renamed or taken out of the mapping file leaves its permutations in the folder --------
+gone <- "condition+Gone–permutations.txt"
+invisible(file.copy(path("permutations/condition+C–permutations.txt"), path("permutations/", gone)))
+r <- run("betapart_plot_permutation.R", older$betapart_plot_permutation.R(path("map.txt"), "condition"))
+l <- lines_of(path("breakdown.svg"))
+expect(has(l, ">C</text>") && !has(l, ">Gone</text>"), "5: the plot shows the groups of the mapping file only")
+expect(has(r$stdout, "Not drawn, because the mapping file has no such group: Gone"), paste("5: the log names the group that is left out:", paste(r$stdout, collapse = " | ")))
+
 unlink(tmp, recursive = TRUE)

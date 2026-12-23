@@ -54,6 +54,11 @@ for (column in c(condition, paste0(condition,color))) if (!column %in% colnames(
   stop("Column '", column, "' was not found in the mapping file ", opt$mapping, ". Each column in config key group needs a column with its colors, ",
        "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names.", call. = FALSE)
 
+# The folder can still hold the file of a group that was renamed or taken out of the mapping file
+gone = setdiff(myGroups, as.character(mapping[[condition]]))
+if (length(gone)) print(paste("Not drawn, because the mapping file has no such group:", paste(gone, collapse = ", ")))
+myGroups = setdiff(myGroups, gone)
+
 concatLongTable = NULL
 
 # Let's now filter the files based on the groups

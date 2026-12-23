@@ -40,6 +40,8 @@ checkpoint betapart_pairwise_write: # Create pairwise distance breakdown between
       mem_mb=get_mem_mb
    output:
       directory("data/plots/betapart_pairwise/{sample}–{distance}–{group}/")
+   params:
+      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
    message: "Filtering {wildcards.distance} breakdown of pairwise distances for {wildcards.sample} {wildcards.group}"
    shell:
       "mkdir -p data/plots/betapart_pairwise/{wildcards.sample}–{wildcards.distance}–{wildcards.group}/ && "
@@ -64,6 +66,8 @@ rule betapart_pairwise_draw:
               "Comparison": "{i}",
               "Method": "{distance} breakdown",
               "Grouping category": "{group}"})
+   params:
+      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
    log: 
       "data/logs/betapart_pairwise_draw–{sample}–{distance}–{group}–{i}.txt"
    message: "Graphing {wildcards.distance} breakdown between {wildcards.i} for variable {wildcards.group} of {wildcards.sample}"
@@ -114,6 +118,8 @@ rule repl_anosim_betapart:
          "Description": "ANOSIM of the Replacement component, pairwise comparisons with FDR correction",
          "Grouping category": "{group}",
          "Distance type": "{distance} breakdown"})
+   params:
+      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
    message: "Calculating ANOSIM for {wildcards.distance} balanced (ie replacement) of {wildcards.sample} {wildcards.group}"
    shell:
       " Rscript --vanilla ./workflow/scripts/adonis_anosim_betadisper.R -i {input} -o {output.myreport} -m data/{wildcards.sample}.txt -g {wildcards.group} -t anosim > {log} "
@@ -157,6 +163,8 @@ checkpoint group_and_category: # Will export multiple biom files tagged by their
       "data/tsv/{sample}.tsv"
    output:
       temporary(directory("data/tsv/{sample}–{group}/tsv/"))
+   params:
+      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
    message: "Creating biom files separated by {wildcards.group} for {wildcards.sample}"
    shell:
       "mkdir -p data/tsv/{wildcards.sample}–{wildcards.group}/tsv/ && "
@@ -216,6 +224,7 @@ rule betapart_plot_permutation: # Plots permutations from betapart_permutations 
          "Grouping category": "{group}",
          "Distance type": "{distance} breakdown"})
    params:
+      mapping=lambda w: mapping_key(w.sample, [w.group, w.group + config["color"][0]]),   # mapping_file.py
       color=expand("{color}",color=config["color"]),
       width=config["width"],
       height=config["height"]
