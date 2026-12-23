@@ -3,18 +3,23 @@
 st_key <- function(key) paste0("config key source_tracking: ", key)
 
 # Feature table written by rule filter_biom (or `biom convert --to-tsv`): optional "# " comment lines, then
-# "#OTU ID" and the sample IDs, one row per feature. Returns a samples x features matrix.
+# "#OTU ID" and the sample IDs, one row per feature. The feature names are read as text: as numbers, 1.1 and 1.10 would be
+# the same. Returns a samples x features matrix.
 read_counts <- function(file) {
   l <- readLines(file, warn = FALSE)
   l <- l[!grepl("^# ", l)]
-  t(as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1)))
+  n <- length(strsplit(l[1], "\t", fixed = TRUE)[[1]])
+  t(as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1,
+                         colClasses = c("character", rep(NA, n - 1)))))
 }
 
 # Mapping file with every column read as text, so that sample IDs such as 001 stay intact. Values other than the sample
 # IDs are trimmed, and "", "NA" and cells holding only spaces are missing (NA): the design never gets an empty field.
+# Rows below the header whose first cell begins with # (QIIME 2's #q2:types) and columns without a name are not read.
 read_map <- function(file) {
   m <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   names(m)[1] <- "SampleID"
+  m <- m[!startsWith(m$SampleID, "#") %in% TRUE, c(TRUE, nzchar(trimws(names(m)))[-1]), drop = FALSE]
   m[-1] <- lapply(m[-1], function(x) { x <- trimws(x); x[x %in% c("", "NA")] <- NA; x })
   m
 }

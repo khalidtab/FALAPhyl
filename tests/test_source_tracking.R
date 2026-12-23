@@ -21,11 +21,11 @@ design <- function(out, map_file = map, id = "", ss = "SourceSink", env = "Env",
 feast <- function(des, analysis, run, out, iters = 100, table = tsv)
   run_script(sc("source_tracking_feast.R"), c("-i", shQuote(table), "-g", shQuote(des), "-a", analysis, "-n", run,
                                               "-t", iters, "-o", shQuote(out)))
-summarise_runs <- function(engine, des, runs, prefix, compare_by = "", depth = 0) {
+summarise_runs <- function(engine, des, runs, prefix, compare_by = "", depth = 0, map_file = map) {
   o <- list(p = p(prefix, "_proportions.tsv"), l = p(prefix, "_loo.tsv"), s = p(prefix, "_summary.txt"),
             b = p(prefix, "_stacked.svg"), t = p(prefix, "_heatmap.svg"), k = p(prefix, "_by.tsv"))
   r <- run_script(sc("source_tracking_summary.R"),
-                  c("-e", engine, "-g", shQuote(des), "-m", shQuote(map), "-c", shQuote(compare_by), "-r", depth,
+                  c("-e", engine, "-g", shQuote(des), "-m", shQuote(map_file), "-c", shQuote(compare_by), "-r", depth,
                     "-p", shQuote(o$p), "-l", shQuote(o$l), "-s", shQuote(o$s), "-b", shQuote(o$b), "-t", shQuote(o$t),
                     if (nzchar(compare_by)) c("-k", shQuote(o$k)), "-x", "8", "-y", "6", shQuote(runs)))
   c(r, o)
@@ -243,14 +243,44 @@ expect(all(vapply(c(r$b, r$t), function(f) any(grepl("WARNING", readLines(f, war
 r <- summarise_runs("sourcetracker2", des_shallow, c(fs1, fl1), "shallow_st2", depth = 500)
 expect(r$status == 0 && !any(grepl("WARNING", readLines(r$s))), "SourceTracker2 rarefies to rarefaction_depth: no COVERAGE warning")
 
-# ---- 7. SourceTracker2: the same shape checks, only when sourcetracker2 is installed -------------------------------
+# ---- 7. Names as the files have them ---------------------------------------------------------------------------------
+# Sample IDs 1.1 to 6.10 and features 1.1 to 12.10 (as numbers, 1.1 and 1.10 would be the same name), a row of column
+# types (QIIME 2's #q2:types), which is no sample, and a tab at the end of every line, which makes a column without a name.
+# The results are those of the plain names. FEAST and SourceTracker2 get the samples in the same order, so the random
+# numbers are the same too.
+odd_name <- function(i) sprintf("%d.%d", (i - 1) %/% 10 + 1, (i - 1) %% 10 + 1)
+l <- strsplit(readLines(tsv)[-1], "\t", fixed = TRUE); ids <- l[[1]][-1]; new_id <- setNames(odd_name(seq_along(ids)), ids)
+odd_tsv <- p("odd.tsv"); odd_map <- p("odd.txt")
+writeLines(vapply(c(list(c("#OTU ID", new_id)), Map(function(x, i) c(odd_name(i), x[-1]), l[-1], seq_along(l[-1]))), paste, "", collapse = "\t"), odd_tsv)
+l <- readLines(map); types <- paste(c("#q2:types", rep("categorical", ncol(fixture) - 1)), collapse = "\t")
+writeLines(paste0(c(l[1], types, paste0(new_id[sub("\t.*", "", l[-1])], sub("^[^\t]*", "", l[-1]))), "\t"), odd_map)
+plain_ids <- function(x) { hit <- match(x, new_id); ifelse(is.na(hit), x, names(new_id)[hit]) }
+same_but_ids <- function(odd, plain, column, any_order = FALSE) {   # the same text table once the IDs in `column` are the plain ones again
+  a <- read.delim(odd, check.names = FALSE, colClasses = "character"); b <- read.delim(plain, check.names = FALSE, colClasses = "character")
+  a[[column]] <- plain_ids(a[[column]])
+  if (any_order) { a <- a[do.call(order, a), ]; b <- b[do.call(order, b), ]; rownames(a) <- rownames(b) <- NULL }
+  identical(a, b)
+}
+r <- design(p("design_odd.tsv"), odd_map, table = odd_tsv, compare_by = "condition")
+expect(r$status == 0, paste("design with odd names failed:", errtext(r)))
+expect(!has(r$stdout, "Left out"), paste("a row of column types is no sample that is left out:", paste(r$stdout, collapse = " ")))
+expect(same_but_ids(p("design_odd.tsv"), des_all, "#SampleID"), "odd names: the design of the plain names")
+r <- feast(p("design_odd.tsv"), "sink", 1, p("feast_sink_odd.tsv"), table = odd_tsv)
+expect(r$status == 0 && same_but_ids(p("feast_sink_odd.tsv"), fs1, "sample"), paste("odd names: the FEAST shares of the plain names:", errtext(r)))
+r <- feast(p("design_odd.tsv"), "loo", 1, p("feast_loo_odd.tsv"), table = odd_tsv)
+expect(r$status == 0 && same_but_ids(p("feast_loo_odd.tsv"), fl1, "sample"), paste("odd names: the FEAST leave-one-out shares of the plain names:", errtext(r)))
+r <- summarise_runs("feast", p("design_odd.tsv"), p(c("feast_sink_odd.tsv", "feast_loo_odd.tsv")), "odd", compare_by = "condition", map_file = odd_map)
+expect(r$status == 0 && same_but_ids(r$p, p("feast_all_proportions.tsv"), "sample"), paste("odd names: the proportions of the plain names:", errtext(r)))
+for (x in c("_loo.tsv", "_by.tsv", "_summary.txt")) expect(identical(readLines(p("odd", x)), readLines(p("feast_all", x))), paste("odd names: the plain", x))
+
+# ---- 8. SourceTracker2: the same shape checks, only when sourcetracker2 is installed -------------------------------
 run_sh <- function(args) {
   out <- tempfile(); err <- tempfile(); on.exit(unlink(c(out, err)))
   status <- system2("bash", c(shQuote(sc("source_tracking_st2.sh")), args), stdout = out, stderr = err)
   list(status = status, stdout = readLines(out, warn = FALSE), stderr = readLines(err, warn = FALSE))
 }
-st2 <- function(analysis, run, out, depth = 1000, gibbs = "--restarts 2 --burnin 10 --delay 2")
-  run_sh(c("-i", shQuote(tsv), "-g", shQuote(des_all), "-a", analysis, "-n", run, "-r", depth, "-o", shQuote(out), "-x", shQuote(gibbs)))
+st2 <- function(analysis, run, out, depth = 1000, gibbs = "--restarts 2 --burnin 10 --delay 2", table = tsv, des = des_all)
+  run_sh(c("-i", shQuote(table), "-g", shQuote(des), "-a", analysis, "-n", run, "-r", depth, "-o", shQuote(out), "-x", shQuote(gibbs)))
 if (nzchar(Sys.which("sourcetracker2"))) {
   ss1 <- p("st2_sink_1.tsv"); sl1 <- p("st2_loo_1.tsv")
   for (a in list(c("sink", ss1), c("loo", sl1))) {
@@ -266,16 +296,19 @@ if (nzchar(Sys.which("sourcetracker2"))) {
   r1 <- st2("sink", 7, p("st2_a.tsv"), gibbs = fast); r2 <- st2("sink", 7, p("st2_b.tsv"), gibbs = fast)
   expect(r1$status == 0 && r2$status == 0 && identical(readLines(p("st2_a.tsv")), readLines(p("st2_b.tsv"))),
          "SourceTracker2 runs with the same seed must be identical")
+  r <- st2("sink", 7, p("st2_odd.tsv"), gibbs = fast, table = odd_tsv, des = p("design_odd.tsv"))
+  expect(r$status == 0 && same_but_ids(p("st2_odd.tsv"), p("st2_a.tsv"), "sample", any_order = TRUE),   # it lists the samples in the order of its files
+         paste("odd names: the SourceTracker2 shares of the plain names:", errtext(r)))
   r <- st2("sink", 1, p("x.tsv"), depth = 50000)
   expect(r$status != 0 && any(grepl("rarefaction_depth", r$stderr)), paste("too-high rarefaction depth must stop:", errtext(r)))
 } else {
   cat("SKIP SourceTracker2 checks: sourcetracker2 is not on PATH\n")
 }
 
-# ---- 8. The rules, on 6 sinks and 6 source samples of the test data --------------------------------------------------
+# ---- 9. The rules, on 6 sinks and 6 source samples of the test data --------------------------------------------------
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 if (!nzchar(smk)) {
-  skip("test_source_tracking.R part 8 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
+  skip("test_source_tracking.R part 9 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
 } else {
   wd <- p("rules"); dir.create(file.path(wd, "data", "tsv"), recursive = TRUE); invisible(file.symlink(file.path(root, "workflow"), file.path(wd, "workflow")))
   few <- c(unlist(lapply(envs, function(e) head(fixture[fixture$SourceSink == "source" & fixture$Env == e, 1], 2))),

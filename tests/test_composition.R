@@ -211,6 +211,27 @@ expect(!any(c("uncultured", "Other", "Genus1", "Genus2", "Genus3", "Genus5", "Ge
        "merged, renamed or emptied genera must not appear under their old or bare names")
 expect(sum(read_out(r$out$table)$taxon == "Other") == 60, "the Other bin must stay one row per sample")
 
+# 14b. Names as the files have them: samples 1.1 to 6.10 and features 1.1 to 12.10 (as numbers, 1.1 and 1.10 would be the
+#      same name), a row of column types (QIIME 2's #q2:types), and a tab at the end of every line, which makes a column
+#      without a name. The tables are those of the plain names (part 5).
+odd_name <- function(i) sprintf("%d.%d", (i - 1) %/% 10 + 1, (i - 1) %% 10 + 1)
+sample_of <- setNames(colnames(counts), odd_name(seq_along(counts))); feature_of <- setNames(rownames(counts), odd_name(seq_len(nrow(counts))))
+odd_tsv <- file.path(tmp, "odd.tsv"); odd_map <- file.path(tmp, "odd.txt")
+writeLines(c(paste(c("#OTU ID", names(sample_of)), collapse = "\t"), paste(names(feature_of), apply(counts, 1, paste, collapse = "\t"), sep = "\t")), odd_tsv)
+ml <- readLines(map)
+writeLines(paste0(c(ml[1], paste(c("#q2:types", rep("categorical", ncol(mapping) - 1)), collapse = "\t"),
+                    paste0(names(sample_of)[match(sub("\t.*", "", ml[-1]), sample_of)], sub("^[^\t]*", "", ml[-1]))), "\t"), odd_map)
+r <- run_comp(level = "feature", input = odd_tsv, mapping = odd_map, tag = "odd")
+expect(r$status == 0, paste("odd names failed:", fail_msg(r)))
+expect(!any(grepl("dropped", r$stdout)), paste("no sample may be dropped:", paste(r$stdout, collapse = " ")))
+as_text <- function(f) read.delim(f, check.names = FALSE, colClasses = "character", quote = "", comment.char = "")
+in_order <- function(x) { x <- x[do.call(order, x), ]; rownames(x) <- NULL; x }
+for (k in c("table", "core")) {
+  got <- as_text(r$out[[k]]); want <- as_text(file.path(tmp, "feature", c(table = "stacked.tsv", core = "core.tsv")[[k]]))
+  got$taxon <- ifelse(got$taxon == "Other", "Other", feature_of[got$taxon]); if (k == "table") got$sample <- unname(sample_of[got$sample])
+  expect(identical(in_order(got), in_order(want)), paste(k, "table with odd names: the numbers and names of the plain run"))
+}
+
 # 15. Snakemake (review finding, fix round 1): the target composition runs whenever it is asked for, as there is no on/off
 #     switch. The shipped block and the test block schedule jobs, a config file without the block schedules none and
 #     says so, and an `enabled` key (or any unknown setting) stops with a message naming it. Skipped without snakemake.
