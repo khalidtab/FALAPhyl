@@ -1,6 +1,7 @@
 # workflow/rules/config_checks.py: the shape of config values. Part 1: config_list(), config_flag() and config_block(), run
 # by Snakemake as the rule files run them. Part 2: a single value works as a one-item list for every list key of the
-# shipped config (dry runs of the whole workflow).
+# shipped config (dry runs of the whole workflow). Part 3: the other keys, which are the blocks of settings of the modules:
+# absent, empty, given as text, and with a misspelt setting.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
@@ -102,5 +103,46 @@ expect(r$status != 0, "2: a mysample without a value must stop the run")
 # all others finish: so Snakemake must be able to plan them all.
 r <- run_smk(d, "-s workflow/snakefile alpha beta breakdown network diff paired_alpha paired_beta paired_diff --configfile values.yaml --config subjectID=")
 expect(r$status == 0, paste("2: a subjectID without a value must not stop the other targets:", paste(tail(r$out, 5), collapse = " | ")))
+
+# ---- 3. The blocks of the modules ------------------------------------------------------------------------------------
+# For each block: a target that uses it, the block with one misspelt setting, and what the message must say
+blocks <- list(
+  reference_levels = c("alpha_lmm", "{conditon: A}", " names column 'conditon', which is not in the mapping file"),
+  beta_models = c("beta_models", "[{name: m, formula: age, permutation: 99}]", ": model 'm': unknown setting 'permutation' (did you mean 'permutations'?)"),
+  constrained_ordination = c("constrained_ordination", "{dbRDA: true}", ": unknown setting 'dbRDA' (did you mean 'dbrda'?)"),
+  abc2 = c("diff", "{covariate: age}", ": unknown setting 'covariate'"),
+  composition = c("composition", "{topn: 5}", ": unknown setting 'topn'"),
+  alpha_models = c("alpha_lmm", "[{name: m, formula: age, random_effect: subject_ID}]", ": model 'm': unknown setting 'random_effect' (did you mean 'random'?)"),
+  batch = c("batch", "{column: batch, corrected: true}", ": unknown setting 'corrected' (did you mean 'correct'?)"),
+  qc = c("qc", "{rarefaction_step: 10}", ": unknown setting 'rarefaction_step' (did you mean 'rarefaction_steps'?)"),
+  decontam = c("decontam", "{enable: true}", ": unknown setting 'enable' (did you mean 'enabled'?)"),
+  clinical_association = c("clinical", "{variables: [age], covariate: [smoking]}", ": unknown setting 'covariate' (did you mean 'covariates'?)"),
+  siamcat = c("siamcat", "{label: condition}", ": unknown setting 'label'"),
+  source_tracking = c("source_tracking", "{feasts: true}", ": unknown setting 'feasts' (did you mean 'feast'?)"),
+  netcomi = c("netcomi", "{enabled: true, permutation: 100}", ": unknown setting 'permutation' (did you mean 'permutations'?)"),
+  ancombc2 = c("ancombc2", "[{name: m, fix_formula: condition, groups: condition}]", " (analysis 'm'): unknown setting 'groups'"))
+expect(setequal(sub(":.*", "", ship[top[!is_list]]), names(blocks)), "3: this test must know every block of data/falaphyl.yaml")
+writeLines(paste0(names(single), ": [", single, "]"), file.path(d, "data", "falaphyl.yaml"))   # a config from before the modules
+with_blocks <- function(lines, targets) {
+  f <- file.path(d, "blocks.yaml"); writeLines(lines, f)
+  run_smk(d, paste("-s workflow/snakefile", targets, if (length(lines)) paste("--configfile", shQuote(f))))
+}
+said <- function(r, text) any(startsWith(r$out, text))
+# Without the blocks, and with empty ones, every target can be planned, and nothing more than qc and composition runs
+planned <- function(r) { l <- grep("^[A-Za-z0-9_]+ +[0-9]+$", r$out, value = TRUE); setdiff(sub(" .*", "", l), c("total", unlist(lapply(blocks, `[`, 1)))) }
+every <- paste("alpha beta breakdown network diff paired_alpha paired_beta paired_diff", paste(setdiff(unique(vapply(blocks, `[`, "", 1)), "diff"), collapse = " "))
+absent <- with_blocks(character(), every)
+expect(absent$status == 0 && "qc_report_" %in% planned(absent) && !any(grepl("composition|adonis2|ordination|lmm|batch|decontam|clinical|siamcat|source|netcomi|ancombc2", planned(absent))),
+       paste("3: without the blocks:", paste(c(planned(absent), tail(absent$out, 5)), collapse = " | ")))
+for (empty in c("", " {}")) {
+  r <- with_blocks(paste0(names(blocks), ":", empty), every)
+  expect(r$status == 0 && setequal(planned(r), c(planned(absent), "composition_")), paste0("3: with '", empty, "' in every block: ", paste(c(planned(r), tail(r$out, 5)), collapse = " | ")))
+}
+for (b in names(blocks)) {
+  r <- with_blocks(paste0(b, ": run"), blocks[[b]][1])
+  expect(r$status != 0 && any(grepl(paste0("^Config key ", b, "(: model 1)? must be a (block|list|mapping) of .*"), r$out)), paste("3: text in place of the block", b, "must stop the run:", paste(tail(r$out, 5), collapse = " | ")))
+  r <- with_blocks(paste0(b, ": ", blocks[[b]][2]), blocks[[b]][1])
+  expect(r$status != 0 && said(r, paste0("Config key ", b, blocks[[b]][3])), paste("3: a misspelt setting in the block", b, "must stop the run and be named:", paste(tail(r$out, 5), collapse = " | ")))
+}
 
 unlink(tmp, recursive = TRUE)
