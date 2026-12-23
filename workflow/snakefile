@@ -1,6 +1,17 @@
 report: "report/workflow.rst"
 
 configfile: "data/falaphyl.yaml"
+include: "rules/config_checks.py"   # config_list(), config_flag() and config_block(): the shape of config values
+
+# A single value works like a list with one item (mysample: test): the rules loop over these keys or take their first item.
+# A key without a value stays as it is (an empty list would end the run with nothing done), and so does a mapping.
+# Not here, because their own rule files check their shape: paired_DA_runs, beta_models, alpha_models and ancombc2.
+for _key in ("mysample", "group", "color", "distances", "alpha", "subjectID", "width", "height", "threshold", "sparcc_corr",
+             "sparcc_pvalue", "sparcc_bootstrap", "betapart_samples", "betapart_permutations", "DA_tests", "paired_DA_tests",
+             "DA_effectSize", "DA_minsample", "DA_minread", "DA_minabund"):
+    if not isinstance(config.get(_key), (dict, type(None))):
+        config[_key] = config_list(config[_key])
+
 include: "rules/formula_scan.py"   # parse-time checks of the model formulas (beta_models, alpha_models, clinical_association)
 include: "rules/reference_levels.py"   # config key reference_levels: checked at parse time; reference_arg() for the rules
 include: "rules/alpha_diversity.smk"
