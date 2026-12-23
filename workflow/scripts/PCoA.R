@@ -51,6 +51,9 @@ colnames(coordinates) = c("SampleID","PCoA1","PCoA2")
 
 map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t"))
 colnames(map)[1] = "X.SampleID"
+for (column in c(category, color)) if (!column %in% colnames(map))
+  stop("Column '", column, "' was not found in the mapping file ", mapping_file, ". Each column in config key group needs a column with its colors, ",
+       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names.", call. = FALSE)
 
 # Get NMDS coordinates
 

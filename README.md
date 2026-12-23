@@ -24,6 +24,14 @@ Before executing the code, ensure the following:
 
 1. `filename.biom`, where filename` is the file name that is exactly the same as the other input files (mapping file)
 2. Mapping file in the `filname..txt` format, where `filename` is the file name that is exactly the same as the other input files (`biom`). File is in the format typically used for Qiime2. That is, first column "#SampleID", contains sample IDs that match those in the biom file, then the other columns are the additional variables you're interested in analyzing. It might be best if you use the `FALAPhyl_metadata.txt` as your template, then modify it to be the same name as the `biom` file. Save it as `filename.txt`.
+
+   Each column that you list in `group` in `falaphyl.yaml` needs a second column with the colors of its groups, `<group>_color`: the name of the first column followed by the ending in the config key `color`. Without it, `alpha`, `beta` (also its ADONIS, ANOSIM and beta dispersion) and `breakdown` stop. All rows of a group have the same color, and each group has its own. In both names use only letters, digits, `.` and `_`. For example, with `condition` in `group`:
+
+   | #SampleID | condition | condition_color | age |
+   |---|---|---|---|
+   | S01 | healthy | #1b9e77 | 64 |
+   | S02 | gingivitis | #d95f02 | 51 |
+
 3. `falaphyl.yaml`: the file with the input parameters. The `filename` must be listed in there.
 
 To run the pipeline. Run the following command
@@ -226,7 +234,7 @@ Run it with `snakemake batch --cores all --use-conda`. Outputs, per sample:
 
   To run the rest of the pipeline on the corrected counts, set `mysample: {sample}_batchcorrected` and `correct: false`. With `correct: false` the correction rules are not defined, so the corrected files are plain inputs: Snakemake never re-runs the correction or deletes them, whatever you change in `group`, `batch` or the mapping files, and your edits to `data/{sample}_batchcorrected.txt` stay. Keep `column` set to re-run the diagnostics on the corrected data, or clear it. (With `correct: true`, the `batch` target would correct the corrected table again.)
 
-  While `correct` is `true`, changing `group`, `column`, `distances` (the correction waits for the diagnostics), the counts or `data/{sample}.txt` re-runs the correction and overwrites both corrected files. So add any `<group>_color` columns to `data/{sample}.txt` before correcting (they are copied over), or edit the corrected copy after switching `correct` to `false`.
+  While `correct` is `true`, changing `group`, `column`, `distances` (the correction waits for the diagnostics), the counts or `data/{sample}.txt` re-runs the correction and overwrites both corrected files. So add the `<group>_color` columns to `data/{sample}.txt` before correcting (they are copied over), or edit the corrected copy after switching `correct` to `false`.
 
 Caveats:
 

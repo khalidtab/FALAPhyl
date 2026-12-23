@@ -39,6 +39,9 @@ dis = read.table(dissimilarity,sep="\t",head=TRUE,row.names = 1) %>% as.dist(.)
 # Prepare the mapping file
 map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t"))
 colnames(map)[1] = "SampleID"
+for (column in c(category, paste0(category,color))) if (!column %in% colnames(map))
+  stop("Column '", column, "' was not found in the mapping file ", mapping_file, ". Each column in config key group needs a column with its colors, ",
+       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names.", call. = FALSE)
 map = map[match(colnames(dis %>% as.matrix(.)), map$SampleID),] # Arrange your mapping file to have the same arrangement as your dissimilarity matrix
 
 

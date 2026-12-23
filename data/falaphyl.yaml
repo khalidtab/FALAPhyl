@@ -14,7 +14,7 @@ group:
 reference_levels:
 #   condition: "healthy"
 
-# The suffix to the color column in your mapping file. Only one entry possible. Every column in your "group" variable below will have to have a corresponding column ending with the suffix you have written here, otherwise, you will get an error if you are trying to create plots with them
+# The suffix to the color column in your mapping file. Only one entry possible. Every column in your "group" variable above needs a second column in the mapping file with the colors of its groups, ending with the suffix you have written here: for example condition and condition_color, with colors such as #1b9e77. Without it, alpha, beta (also adonis, anosim and permdisp) and breakdown stop.
 color: 
      - _color
 

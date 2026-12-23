@@ -83,4 +83,25 @@ if (!nzchar(smk)) skip("test_older_targets.R part 3", "snakemake", "FALAPHYL_SNA
   expect(sum(grepl(" 2?> 'data/logs/[^']*Healthy site.*(txt|log)' *$", out)) == 2, "3: and so must the names of the logs")
 }
 
+# ---- 4. the column with the colors of the groups: without it, a message that says which column and which config keys ------
+dir.create(path("permutations"))
+for (g in c("A", "B", "C")) write.table(data.frame(x = (1:20) / 40, y = (20:1) / 90, z = (1:20) / 30), path("permutations/condition+", g, "–permutations.txt"), sep = "\t", row.names = FALSE)
+size <- c("-x", "8", "-y", "8")
+older <- list(                                  # each script with the mapping file m and the group column g
+  alpha_plot.R = function(m, g) c("-i", path("alpha.txt"), "-m", m, "-g", g, "-c", paste0(g, "_color"), "-o", path("alpha.svg"), size),
+  NMDS.R = function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", paste0(g, "_color"), "-o", path("nmds.svg"), size),
+  PCoA.R = function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", paste0(g, "_color"), "-o", path("pcoa.svg"), size),
+  adonis_anosim_betadisper.R = function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", "_color", "-t", "adonis", "-o", path("adonis.txt"), size),
+  betapart_plot_permutation.R = function(m, g) c("-i", path("permutations/"), "-m", m, "-b", "test", "-c", "_color", "-d", "bray", "-o", path("breakdown.svg"), size))
+for (s in names(older)) {
+  r <- run(s, older[[s]](path("no_color.txt"), "condition"), must_work = FALSE)
+  expect(r$status != 0 && has(r$stderr, paste0("Column 'condition_color' was not found in the mapping file ", path("no_color.txt"), ".")) && has(r$stderr, "config key group") && has(r$stderr, "config key color"),
+         paste0("4: ", s, " must name the column, the file and the config keys: ", paste(tail(r$stderr, 4), collapse = " | ")))
+}
+r <- run("NMDS.R", older$NMDS.R(path("map.txt"), "conditon"), must_work = FALSE)
+expect(r$status != 0 && has(r$stderr, "Column 'conditon' was not found"), paste("4: a misspelt group column is named itself:", paste(tail(r$stderr, 4), collapse = " | ")))
+# ANOSIM of the two parts of breakdown gets no colors
+invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("no_color.txt"), "-g", "condition", "-t", "anosim", "-o", path("anosim.txt"))))
+expect(file.exists(path("anosim_pairwise.txt")), "4: ANOSIM without -c needs no column of colors")
+
 unlink(tmp, recursive = TRUE)
