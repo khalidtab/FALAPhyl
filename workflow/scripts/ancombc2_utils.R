@@ -1090,6 +1090,8 @@ abc2m_waterfall <- function(tabs, s) {
   df$key <- paste(df$coefficient, df$taxon, sep = "\r")
   df$key <- factor(df$key, levels = df$key[order(abc2m_bytes(df$coefficient), -df$lfc, method = "radix")])
   df$coefficient <- factor(df$coefficient, levels = abc2m_bsort(df$coefficient))
+  # a turned name starts far to the left of its bar: the left margin is as wide as the longest name, so none is cut
+  room <- grid::grobWidth(grid::textGrob(df$taxon, rot = 60, gp = grid::gpar(fontsize = 7)))
   ggplot(df, aes(x = key, y = lfc, fill = lfc > 0)) + geom_col(colour = "black", width = 0.7) +
     geom_errorbar(aes(ymin = lfc - se, ymax = lfc + se), width = 0.2) +
     scale_x_discrete(labels = function(z) sub("^.*\r", "", z)) +
@@ -1097,7 +1099,8 @@ abc2m_waterfall <- function(tabs, s) {
     facet_wrap(~ coefficient, scales = "free_x") +
     labs(x = NULL, y = "log fold change (natural log) +- SE", title = title,
          caption = if (any(df$weak)) "* significant, but the taxon did not pass the pseudo-count sensitivity analysis (passed_ss FALSE)" else NULL) +
-    theme_minimal() + theme(axis.text.x = element_text(angle = 60, hjust = 1, size = 7))
+    theme_minimal() + theme(axis.text.x = element_text(angle = 60, hjust = 1, size = 7),
+                            plot.margin = grid::unit.c(unit(rep(5.5, 3), "pt"), room))
 }
 
 abc2m_write_tsv <- function(d, file) utils::write.table(d, file, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")

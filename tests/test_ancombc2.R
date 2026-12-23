@@ -930,6 +930,14 @@ if (!isTRUE(v216)) {
          identical(sub("\r.*", "", levels(wf2$data$key)), rep(c("R2", "_r3", "r1"), each = 2)) && identical(sub("^.*\r", "", levels(wf2$data$key)), c("t2", "t1", "t1", "t2", "t1", "t2")),
          paste("2d: byte order of the random effect's levels and the plots:", paste(levels(pb2$meta$b1_), collapse = " "), "|", paste(levels(hm2$data$column), collapse = " "),
                "|", paste(levels(hm2$data$taxon), collapse = " "), "|", paste(levels(wf2$data$key), collapse = " ")))
+  # the waterfall's turned names stay inside the picture, also the name of the first bar: where each name starts, from the
+  # place of its end and the length of the text that the SVG gives
+  tw <- data.frame(taxon = sprintf("k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Family%d; g__Genus%d", 1:12, 1:12), lfc_g1 = 12:1, diff_g1 = TRUE, se_g1 = 0.1,
+                   passed_ss_g1 = FALSE, lfc_g2 = 1:12, diff_g2 = rep(c(TRUE, FALSE), 6), se_g2 = 0.1, passed_ss_g2 = TRUE)
+  wsvg <- file.path(tmp, "waterfall.svg"); abc2m_save_svg(abc2m_waterfall(list(res = tw), list(name = "b", alpha = 0.05)), wsvg, 16, 8)
+  nm <- grep("rotate(-60)", readLines(wsvg), value = TRUE, fixed = TRUE)
+  starts <- as.numeric(sub(".*translate\\(([0-9.]+),.*", "\\1", nm)) - as.numeric(sub(".*textLength='([0-9.]+)px'.*", "\\1", nm)) * cos(pi / 3)
+  expect(length(starts) == 18 && all(starts > 0), paste("2d: the waterfall's names start inside the picture:", paste(round(starts), collapse = " ")))
   mu8 <- file.path(tmp, "utf8_group.txt"); l <- readLines(mapf); hd <- strsplit(l[1], "\t")[[1]]; ua <- rawToChar(as.raw(c(0x47, 0x72, 0x75, 0x70, 0x70, 0x65, 0x2d, 0xc3, 0xa4)))
   for (i in 2:length(l)) { f <- strsplit(l[i], "\t")[[1]]; if (identical(f[match("condition", hd)], "A")) { f[match("condition", hd)] <- ua; l[i] <- paste(f, collapse = "\t") } }
   writeLines(l, mu8, useBytes = TRUE)
