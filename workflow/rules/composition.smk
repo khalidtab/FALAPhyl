@@ -114,7 +114,7 @@ rule composition_: # Stacked bars of the top taxa (per sample and group means), 
       "Rscript --vanilla ./workflow/scripts/composition.R -i {input.tsv:q} -m {input.map:q} -g {wildcards.group:q} "
       "-l {params.level:q} -n {params.top_n} -p {params.prevalence} -d {params.detection} "
       "--stacked {output.stacked:q} --stacked_mean {output.stacked_mean:q} --heatmap {output.heatmap:q} --upset {output.upset:q} "
-      "--core {output.core:q} --stacked_table {output.table:q} -x {params.width} -y {params.height} > {log} 2>&1"
+      "--core {output.core:q} --stacked_table {output.table:q} -x {params.width} -y {params.height} > {log:q} 2>&1"
 
 rule composition:
    input:

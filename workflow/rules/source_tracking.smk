@@ -6,20 +6,15 @@
 import re
 import shlex
 
-_st_block = config.get("source_tracking") or {}
-if not isinstance(_st_block, dict):
-    raise WorkflowError("Config key source_tracking must be a block of settings (feast: true, ...), not %r." % (_st_block,))
-ST = dict({"feast": False, "sourcetracker2": False, "sourcesink_column": "SourceSink", "env_column": "Env", "id_column": "",
-           "rarefaction_depth": 1000, "runs": 5, "compare_by": ""}, **_st_block)
+ST = {"feast": False, "sourcetracker2": False, "sourcesink_column": "SourceSink", "env_column": "Env", "id_column": "",
+      "rarefaction_depth": 1000, "runs": 5, "compare_by": ""}
+ST.update(config_block(config.get("source_tracking"), "Config key source_tracking", ST))
 for _k in ("feast", "sourcetracker2"):
-    if isinstance(ST[_k], str) and ST[_k].strip().lower() in ("true", "false"):   # --config passes values as text
-        ST[_k] = ST[_k].strip().lower() == "true"
-    if not isinstance(ST[_k], bool):
-        raise WorkflowError("Config key source_tracking: %s must be true or false, not %r." % (_k, ST[_k]))
+    ST[_k] = config_flag(ST[_k], "Config key source_tracking: %s" % _k)
 ST_ENGINES = [e for e in ("feast", "sourcetracker2") if ST[e]]
 if ST_ENGINES:
     for _k, _min in (("runs", 1), ("rarefaction_depth", 0)):
-        if isinstance(ST[_k], str) and ST[_k].strip().isdigit():
+        if isinstance(ST[_k], str) and re.fullmatch("[0-9]+", ST[_k].strip()):   # --config passes values as text
             ST[_k] = int(ST[_k])
         if isinstance(ST[_k], bool) or not isinstance(ST[_k], int) or ST[_k] < _min:
             raise WorkflowError("Config key source_tracking: %s must be a whole number of at least %d, not %r." % (_k, _min, ST[_k]))
@@ -39,8 +34,12 @@ ST_COMPARE = {"compare": report("data/source_tracking/{sample}/{engine}_by_%s.ts
                       "Description": "Sink shares compared by %s (Wilcoxon or Kruskal-Wallis, BH-adjusted)" % ST["compare_by"],
                       "Data type": "Text file",
                       "Engine": "{engine}"})} if ST_ENGINES and ST["compare_by"] else {}
+# The design job checks the column of compare_by, so that a wrong name stops the run before the engines start. It gets the
+# name in the text of its command and not as a param: after a change of a param, Snakemake would run the design again, and
+# with it every FEAST and SourceTracker2 job.
+ST_CHECK_COMPARE = "-c %s " % shlex.quote(ST["compare_by"]) if ST_ENGINES and ST["compare_by"] else ""
 
-rule source_tracking_design: # Checks the source, sink, environment and id columns once; the design is read by every engine
+rule source_tracking_design: # Checks the source, sink, environment, id and compare_by columns once; the design is read by every engine
    conda:
       "../../workflow/envs/feast.yaml"
    wildcard_constraints:
@@ -58,7 +57,7 @@ rule source_tracking_design: # Checks the source, sink, environment and id colum
       "data/logs/source_tracking–{sample}–design.txt"
    message: "Source tracking: checking the source and sink samples of {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/source_tracking_design.R -i {input.tsv} -m {input.map} -s {params.sourcesink:q} -e {params.env:q} {params.id} -o {output} > {log} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/source_tracking_design.R -i {input.tsv} -m {input.map} -s {params.sourcesink:q} -e {params.env:q} {params.id} " + ST_CHECK_COMPARE + "-o {output} > {log} 2>&1"
 
 rule source_tracking_feast_: # FEAST: one seeded run (seed = run) of the sinks (sink) or of the leave-one-out check (loo)
    conda:

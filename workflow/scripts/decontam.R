@@ -48,6 +48,13 @@ if (has_neg) {
   need_column(opt$negcolumn, "neg_column")
   v = trimws(map[[opt$negcolumn]])
   neg_ids = map[[1]][!is.na(v) & v == opt$negvalue]
+  if (!use_neg && !length(neg_ids)) {   # frequency runs without them, but the blanks would stay in the cleaned table
+    found = unique(v[!is.na(v) & nzchar(v)])
+    text = paste0("No sample has ", opt$negcolumn, " = '", opt$negvalue, "' (config keys decontam: neg_column, neg_value); the column ",
+                  if (length(found)) paste0("has: ", paste(c(head(found, 5), if (length(found) > 5) "..."), collapse=", ")) else "is empty", ".")
+    if (length(found) > 1) stop(text, " Set neg_value to the value of the negative controls, or neg_column to \"\" if there are none.", call.=FALSE)
+    message("WARNING: ", text, " No sample is left out as a negative control.")
+  }
 }
 neg = ids %in% neg_ids
 scored = colSums(x) > 0   # decontam drops samples without reads; drop them here so the checks below match

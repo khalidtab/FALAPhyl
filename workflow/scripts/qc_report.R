@@ -40,6 +40,8 @@ if (!length(groups)) stop("No group column given (config key group).", call.=FAL
 absent = setdiff(groups, colnames(map))
 if (length(absent)) stop("Column '", paste(absent, collapse="', '"), "' is not in the mapping file (config key group).", call.=FALSE)
 ids = colnames(x)
+idx = match(ids, map[[1]])
+if (anyNA(idx)) stop("Samples in the feature table but not in the mapping file: ", paste(head(ids[is.na(idx)], 10), collapse=", "), call.=FALSE)
 message(sprintf("QC of %s: %d samples, %d features, %.0f reads", basename(opt$input), ncol(x), nrow(x), sum(x)))
 
 # ---- depth summary ---------------------------------------------------------------
@@ -51,7 +53,6 @@ depth = data.frame(SampleID=ids, reads=reads, observed_features=colSums(x > 0),
 if (!any(x == 1)) message("No singletons in the table (e.g. DADA2 output): Good's coverage is 1 for every sample and says little.")
 
 # ---- plots: one panel per group column, coloured by its levels --------------------
-idx = match(ids, map[[1]])
 long = do.call(rbind, lapply(groups, function(g)
   data.frame(SampleID=ids, variable=g, level=paste0(g, ": ", map[[g]][idx]), stringsAsFactors=FALSE)))
 long$variable = factor(long$variable, levels=groups)
@@ -114,7 +115,7 @@ filter_effect = data.frame(combos, features_total=rep(nrow(x), nrow(combos)),
                            note=vapply(eff, function(e) e$note, character(1)), stringsAsFactors=FALSE)
 
 # ---- write -------------------------------------------------------------------------
-save_svg = function(p, file) {   # cairo svg: the env this runs in has no svglite
+save_svg = function(p, file) {   # R's own svg device
   grDevices::svg(file, width=opt$width, height=opt$height)
   print(p)
   invisible(grDevices::dev.off())

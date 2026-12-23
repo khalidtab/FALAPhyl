@@ -430,12 +430,14 @@ qc:
 # the contaminants, the negative-control samples and any sample left with no reads (named in the log), with the scores
 # in data/qc/{sample}/decontam_scores.tsv. To analyse the cleaned data, set mysample to {sample}_decontam
 # (e.g. july21_decontam) and run the other targets as usual; keep enabled: true meanwhile if Snakemake should make the
-# cleaned files when they are missing and remake them when {sample} changes.
+# cleaned files when they are missing and remake them when {sample} changes. The target netcomi cannot wait for
+# them: run decontam first.
 #   method: prevalence (needs negative controls: flags features more prevalent in them than in the true samples),
 #           frequency (needs DNA concentrations: flags features whose share falls as the concentration rises),
 #           or combined (needs both)
 #   neg_column / neg_value: the mapping column and the value in it that mark the negative controls (blanks); keep the
 #           quotes. Also used by frequency to leave the blanks out; set neg_column to "" if there are no blanks.
+#           A neg_value that no sample has stops the run (frequency only warns when the column has a single value).
 #   conc_column: the mapping column with the DNA concentration of every sample, blanks included (positive numbers);
 #           used by frequency and combined, so set it to "" if there are no concentrations and the method is prevalence
 #   threshold: a feature is a contaminant when its decontam score is below this, from 0 to 1 (decontam's default 0.1; 0.5 is more aggressive)
@@ -488,18 +490,19 @@ siamcat:
 #   id_column: e.g. a subject ID; each sink is then compared only with the sources that share its value, and a sink
 #              with no such source stops the run. The leave-one-out check always uses all source samples.
 #   rarefaction_depth: SourceTracker2 rarefies each sink and each pooled source environment to this many reads, so
-#              every source and sink needs at least this many. FEAST rarefies to the lowest depth among the samples.
+#              every source and sink needs at least this many; 0 uses all reads, which takes much longer. FEAST
+#              rarefies to the lowest depth among the samples.
 #   runs: seeds 1..runs; the outputs give the mean and the SD over runs. SourceTracker2 is slow (many seconds per
 #              sink and run), so each engine x analysis (sinks, leave-one-out) x run is a separate job that can run in parallel.
 #   compare_by: compares each source's share in the sinks between the groups of this column (Wilcoxon rank-sum for
-#              2 groups, Kruskal-Wallis for more; BH-adjusted).
+#              2 groups, Kruskal-Wallis for more; BH-adjusted). The sinks count as independent samples (README).
 source_tracking:
      feast: false            # checkbox
      sourcetracker2: false   # checkbox
      sourcesink_column: SourceSink   # values: source / sink
      env_column: Env                 # source environment labels
      id_column: ""                   # optional: each sink is only compared with sources sharing this id
-     rarefaction_depth: 1000         # used by SourceTracker2; FEAST uses its own default
+     rarefaction_depth: 1000         # used by SourceTracker2; FEAST rarefies to the lowest depth among the samples
      runs: 5                         # repeated seeded runs; mean ± SD reported
      compare_by: ""                  # optional mapping column to compare sink proportions between groups
 

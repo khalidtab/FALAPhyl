@@ -53,10 +53,13 @@ if (is.na(opt$detection) || opt$detection < 0 || opt$detection >= 1)
   die("core_detection must be at least 0 and below 1 (config key composition: core_detection), got '", opt$detection, "'.")
 
 # ---- inputs -------------------------------------------------------------------------------------
-read_features = function(f) {   # `biom convert --to-tsv` layout: optional "# ..." comment line, "#OTU ID" header, features x samples
+# `biom convert --to-tsv` layout: optional "# ..." comment line, "#OTU ID" header, features x samples. The feature names are
+# read as text: as numbers, 0001 would be 1.
+read_features = function(f) {
   l = readLines(f, warn=FALSE)
   l = l[!grepl("^# ", l)]
-  tab = read.delim(text=l, quote="", comment.char="", check.names=FALSE, row.names=1)
+  n = length(strsplit(l[1], "\t", fixed=TRUE)[[1]])
+  tab = read.delim(text=l, quote="", comment.char="", check.names=FALSE, row.names=1, colClasses=c("character", rep(NA, n - 1)))
   bad = names(tab)[!vapply(tab, is.numeric, logical(1))]
   if (length(bad)) die("The feature table must hold counts only; column(s) ", paste(head(bad, 5), collapse=", "), " are not numeric.")
   as.matrix(tab)

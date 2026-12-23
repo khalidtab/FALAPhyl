@@ -2,7 +2,8 @@
 # Source tracking design: checks the source/sink columns of the mapping file against the feature table and writes the
 # design that both engines (FEAST, SourceTracker2) and the summary read. It stops with a clear message, instead of
 # letting an engine crash, on: a missing column, no sources or no sinks, a source environment with a single sample, a
-# sink with no source sharing its id_column value, samples without reads, non-integer counts.
+# sink with no source sharing its id_column value, samples without reads, non-integer counts, a compare_by column that
+# gives the sinks fewer than 2 groups (only the summary uses that column, but the summary comes after every engine run).
 # Columns: #SampleID, SourceSink (source | sink), Env, id (the id_column value, or "all"), depth (reads). The file is
 # also a valid SourceTracker2 mapping file.
 set.seed(1234)
@@ -16,11 +17,13 @@ option_list = list(
   make_option(c("-s", "--sourcesink"), type="character", default="SourceSink", help="Column marking each sample as source or sink [default %default]"),
   make_option(c("-e", "--env"), type="character", default="Env", help="Column with the environment of each source sample [default %default]"),
   make_option(c("-d", "--id"), type="character", default="", help="Optional column: each sink is compared only with the sources sharing its value"),
+  make_option(c("-c", "--compare_by"), type="character", default="", help="Optional column that the summary compares the sinks by; it is only checked here"),
   make_option(c("-o", "--output"), type="character", default=NULL, help="Design file (tsv)")
 )
 opt = parse_args(OptionParser(option_list=option_list))
 if (is.null(opt$input) || is.null(opt$mapping) || is.null(opt$output)) stop("-i, -m and -o are required.", call.=FALSE)
 id_col = if (is.null(opt$id) || is.na(opt$id)) "" else opt$id
+compare_by = if (is.null(opt$compare_by) || is.na(opt$compare_by)) "" else opt$compare_by
 
 map = read_map(opt$mapping)
 cols = c(sourcesink_column = opt$sourcesink, env_column = opt$env, id_column = id_col)
@@ -66,6 +69,12 @@ if (nzchar(id_col)) {
     cat(sprintf("Source samples with no %s (used only in the leave-one-out check): %s\n", id_col, first_n(map$SampleID[src & is.na(id)])))
 } else {
   id = rep("all", nrow(map))
+}
+
+# compare_by: at least 2 groups among the sinks, and a warning for a column of measurements
+if (nzchar(compare_by)) {
+  warn = compare_warning(compare_groups(map, compare_by, map$SampleID[!src]), compare_by)
+  if (nzchar(warn)) cat(warn, "\n", sep = "")
 }
 
 depth = rowSums(counts)[map$SampleID]

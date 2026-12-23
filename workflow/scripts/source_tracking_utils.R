@@ -3,18 +3,23 @@
 st_key <- function(key) paste0("config key source_tracking: ", key)
 
 # Feature table written by rule filter_biom (or `biom convert --to-tsv`): optional "# " comment lines, then
-# "#OTU ID" and the sample IDs, one row per feature. Returns a samples x features matrix.
+# "#OTU ID" and the sample IDs, one row per feature. The feature names are read as text: as numbers, 1.1 and 1.10 would be
+# the same. Returns a samples x features matrix.
 read_counts <- function(file) {
   l <- readLines(file, warn = FALSE)
   l <- l[!grepl("^# ", l)]
-  t(as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1)))
+  n <- length(strsplit(l[1], "\t", fixed = TRUE)[[1]])
+  t(as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1,
+                         colClasses = c("character", rep(NA, n - 1)))))
 }
 
 # Mapping file with every column read as text, so that sample IDs such as 001 stay intact. Values other than the sample
 # IDs are trimmed, and "", "NA" and cells holding only spaces are missing (NA): the design never gets an empty field.
+# Rows below the header whose first cell begins with # (QIIME 2's #q2:types) and columns without a name are not read.
 read_map <- function(file) {
   m <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   names(m)[1] <- "SampleID"
+  m <- m[!startsWith(m$SampleID, "#") %in% TRUE, c(TRUE, nzchar(trimws(names(m)))[-1]), drop = FALSE]
   m[-1] <- lapply(m[-1], function(x) { x <- trimws(x); x[x %in% c("", "NA")] <- NA; x })
   m
 }
@@ -31,6 +36,27 @@ read_design <- function(file) {
 # Up to `n` items, then "and k more"
 first_n <- function(x, n = 10) {
   if (length(x) > n) paste0(paste(x[seq_len(n)], collapse = ", "), " and ", length(x) - n, " more") else paste(x, collapse = ", ")
+}
+
+# The group of each sink in the column compare_by (NA: no value). Stops when the column is not in the mapping file, or when
+# it gives the sinks fewer than 2 groups.
+compare_groups <- function(map, column, sinks) {
+  if (!column %in% names(map)) stop("Column '", column, "' is not in the mapping file (", st_key("compare_by"), ").", call. = FALSE)
+  group <- map[[column]][match(sinks, map$SampleID)]
+  if (length(unique(group[!is.na(group)])) < 2) stop("Column '", column, "' (", st_key("compare_by"), ") has fewer than 2 groups among the sinks.", call. = FALSE)
+  group
+}
+
+# A column of measurements, such as age, makes a group of nearly every sink. Returns a warning when the column has more than
+# 10 different numbers, or fewer than 2 sinks per group on average, else "".
+compare_warning <- function(group, column) {
+  group <- group[!is.na(group)]; n <- length(unique(group))
+  measured <- n > 10 && !anyNA(suppressWarnings(as.numeric(group)))
+  if (!measured && length(group) >= 2 * n) return("")
+  sprintf(paste("WARNING: Column '%s' (%s) has %d different values among %d sinks, and each value counts as a group of its own.",
+                "The tests need a few groups with several sinks in each. For a measurement such as age, add a column with classes",
+                "to the mapping file (for example below 50, and 50 or more) and name that column."),
+          column, st_key("compare_by"), n, length(group))
 }
 
 # FEAST rarefies every sample to COVERAGE, the lowest depth among the design samples, and its Unknown share shrinks as

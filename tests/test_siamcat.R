@@ -186,4 +186,107 @@ rm("train.model", envir = sc_env)
 expect(grepl("siamcat: folds", e) && grepl("1 or 0 observations", e), paste("glmnet's small-class error must name the keys:", e))
 expect(identical(e2, "unrelated failure"), paste("other training errors must pass unchanged:", e2))
 
+# 10. Names and values that R or SIAMCAT would change: samples 1 to 60 (phyloseq gives such samples other names), columns
+#     called "arm (dose)" and "subject ID", levels 01 to 03, subjects 1.1 to 1.20 (as numbers, 1.1 and 1.10 would be one
+#     block), an apostrophe in a feature name, and two features whose names differ in one symbol only. The numbers are those
+#     of the run in part 5, and the features have the names of the table, in the features file and in the plot. The plots are
+#     written as PDF here: its text can be read.
+sc_env$svg <- function(file, width, height, family) pdf(file, width = width, height = height, useKerning = FALSE, compress = FALSE)
+run_main <- function(tag, table, mapping, opts) {   # main() in this session, with the options of the command line
+  f <- out(paste0(tag, c("_perf.tsv", "_feat.tsv", "_eval.pdf", "_interp.pdf")))
+  problem <- tryCatch({ suppressMessages(suppressWarnings(sc_env$main(c("-i", table, "-m", mapping, "-o", f[1], "-f", f[2], "-e", f[3], "-p", f[4], opts)))); "" }, error = conditionMessage)
+  expect(problem == "", paste0(tag, " failed: ", problem))
+  list(header = grep("^#", readLines(f[1], warn = FALSE), value = TRUE), perf = read.delim(f[1], comment.char = "#"),
+       feat = read.delim(f[2], quote = "", check.names = FALSE), plot = readLines(f[4], warn = FALSE))
+}
+in_plot <- function(r, text) any(grepl(paste0("(", text, ")"), r$plot, fixed = TRUE, useBytes = TRUE))   # as a whole label
+write_counts <- function(x, file) write.table(cbind(`#OTU ID` = rownames(x), x), file, sep = "\t", quote = FALSE, row.names = FALSE)
+g <- function(k) grep(paste0("g__Genus", k, "$"), rownames(counts))
+odd <- rownames(counts)
+odd[g(9)] <- sub("Genus9$", "Genus'9", odd[g(9)])
+odd[g(3)] <- sub("Genus3$", "Genus-3", odd[g(3)]); odd[g(4)] <- sub("Genus-3$", "Genus/3", odd[g(3)])   # 3 and 4 keep their places in the alphabet
+oc <- cbind(counts, `61` = 5); dimnames(oc) <- list(odd, 1:61)   # sample 61 is not in the mapping file
+om <- read.delim(mapf, check.names = FALSE, colClasses = "character")
+om$condition <- c(A = "01", B = "02", C = "03")[om$condition]
+om$subject_ID <- paste0("1.", match(om$subject_ID, unique(om$subject_ID)))
+om[[1]] <- 1:60
+names(om)[match(c("condition", "subject_ID"), names(om))] <- c("arm (dose)", "subject ID")
+write_counts(oc, out("odd.tsv")); write.table(om, out("odd.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+r <- run_main("odd", out("odd.tsv"), out("odd.txt"), c("-l", "arm (dose)", "--case=02", "--control=01", "-t", "lasso", "-k", "5", "-r", "3", "--block=subject ID", "--color=_color"))
+expect("# arm (dose) = 02 (case, n = 20) vs 01 (control, n = 20)" %in% r$header, paste("levels 01 and 02 must stay as they are:", r$header[2]))
+expect("# 1 left out: not in the mapping file (61)" %in% r$header, paste("a sample without a line in the mapping file must be reported:", paste(r$header, collapse = " | ")))
+expect(identical(r$perf, perf), "the performance must be the same with other names")
+expect(identical(r$feat$feature, odd[match(feat$feature, rownames(counts))]) && identical(r$feat[2:8], feat[2:8]), "the features file must have the names of the table and the same weights")
+expect(in_plot(r, odd[g(3)]) && in_plot(r, odd[g(4)]) && in_plot(r, odd[g(9)]), "the interpretation plot must show the names of the table")
+expect(in_plot(r, "probing depth") && !in_plot(r, "condition color"), "the interpretation plot must leave out the colour columns, and only these")
+# ...feature names that look like numbers are names, too: 0001 is not 1, and 1.1 and 1.10 are two features
+writeLines(c("#OTU ID\t1\t2", "0001\t5\t0", "1.1\t3\t4", "1.10\t2\t1"), out("num.tsv"))
+num <- tryCatch(rownames(sc_env$read_features(out("num.tsv"))), error = conditionMessage)
+expect(identical(num, c("0001", "1.1", "1.10")), paste("feature names 0001, 1.1 and 1.10 were read as", paste(num, collapse = ", ")))
+# ...and a table that has no sample in common with the mapping file is reported as that, not as an unknown level
+e <- tryCatch({ sc_env$main(c("-i", tsv, "-m", out("odd.txt"), "-l", "arm (dose)", "-o", out("n1"), "-f", out("n2"), "-e", out("n3"), "-p", out("n4"))); "" }, error = conditionMessage)
+expect(e == "None of the samples of the feature table (S01, S02, S03, S04, S05, ...) is in the first column of the mapping file (1, 2, 3, 4, 5, ...).", paste("no sample in common:", e))
+
+# 11. Elastic net and ridge. The table has a feature called Unassigned, which SIAMCAT leaves out of every model: the header
+#     names it, and the features file does not list it. Without a colour suffix, every column stays in the plot.
+un <- counts; rownames(un)[g(20)] <- "Unassigned"
+write_counts(un, out("un.tsv"))
+for (m in c("enet", "ridge")) {
+  r <- run_main(m, out("un.tsv"), mapf, c("-l", "condition", "--case=B", "--control=A", "-t", m, "-k", "3", "-r", "1", "--block=subject_ID"))
+  expect(r$header[1] == sprintf("# SIAMCAT %s model", m) && r$perf$estimate[1] > 0.7, paste(m, "AUROC for B vs A should exceed 0.7, got", r$perf$estimate[1]))
+  expect(any(grepl("left out.*Unassigned", r$header)) && any(grepl("of 119 kept by the abundance filter", r$header)), paste(m, "header must name the unmapped feature:", paste(r$header, collapse = " | ")))
+  expect(nrow(r$feat) > 10 && all(r$feat$feature %in% rownames(un)) && !"Unassigned" %in% r$feat$feature, paste(m, "features file is wrong"))
+  up <- r$feat[r$feat$feature %in% rownames(un)[unlist(lapply(1:10, g))] & r$feat$mean.weight != 0, ]
+  expect(nrow(up) >= 3 && all(up$direction == "B"), paste(m, "enriched features should have direction B (the case)"))
+  expect(in_plot(r, "condition color"), paste(m, "without a colour suffix every column stays in the plot"))
+}
+rm("svg", envir = sc_env)
+# SIAMCAT leaves out every name that the script takes for one of these
+um <- matrix(0.01, length(sc_env$UNMAPPED) + 2, length(sel$ids), dimnames = list(c(sc_env$UNMAPPED, "Genus1", "Genus2"), sel$ids))
+um <- SIAMCAT::filter.features(SIAMCAT::siamcat(feat = um, label = SIAMCAT::label(sc), verbose = 0), verbose = 0)
+expect(identical(rownames(SIAMCAT::get.filt_feat.matrix(um)), c("Genus1", "Genus2")), "SIAMCAT must leave out every name in UNMAPPED")
+
+# 12. The rule, with a small program in the place of Rscript that writes down its arguments and makes the output files: a
+#     column name with a space and brackets reaches the script and the log file whole, the colour suffix is passed on, and an
+#     edit of the mapping file runs the job again. A label_column given as a list with one name works, one with two stops.
+smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
+if (!nzchar(smk)) {
+  skip("test_siamcat.R part 12 (the rule)", "snakemake", "FALAPHYL_SNAKEMAKE")
+} else {
+  wd <- out("rule"); dir.create(file.path(wd, "data", "tsv"), recursive = TRUE); dir.create(file.path(wd, "bin"))
+  file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))
+  file.copy(tsv, file.path(wd, "data", "tsv", "test.tsv"))   # used as it is: there is no data/test.biom to make it from
+  ml <- readLines(mapf); writeLines(c(sub("\tcondition\t", "\tarm (dose)\t", ml[1]), ml[-1]), file.path(wd, "data", "test.txt"))
+  writeLines(c("#!/bin/sh", "for a in \"$@\"; do echo \"$a\"; done > args.txt",
+               "while [ $# -gt 1 ]; do case \"$1\" in -o|-f|-e|-p) echo made > \"$2\";; esac; shift; done"), file.path(wd, "bin", "Rscript"))
+  Sys.chmod(file.path(wd, "bin", "Rscript"), "755")
+  run_smk <- function(block, args = character()) {   # block: lines of the siamcat block, read after tests/falaphyl_test.yaml
+    writeLines(c("siamcat:", paste0("     ", block)), file.path(wd, "block.yaml")); log <- file.path(wd, "snakemake.out")
+    status <- system2(smk, c("-s", shQuote(file.path(wd, "workflow", "snakefile")), "-d", shQuote(wd), "--cores", "1", args, "siamcat", "--configfile",
+                             shQuote(file.path(root, "tests", "falaphyl_test.yaml")), shQuote(file.path(wd, "block.yaml"))),
+                      stdout = log, stderr = log, env = paste0("PATH=", shQuote(paste(file.path(wd, "bin"), Sys.getenv("PATH"), sep = ":"))))
+    list(status = status, out = readLines(log, warn = FALSE))
+  }
+  said <- function(r, text) any(grepl(text, r$out, fixed = TRUE, useBytes = TRUE))
+  show <- function(r) paste(tail(r$out, 12), collapse = " | ")
+  arm <- "label_column: \"arm (dose)\""
+  r <- run_smk(arm)
+  expect(r$status == 0, paste("a column name with a space and brackets must work:", show(r)))
+  a <- readLines(file.path(wd, "args.txt"))
+  expect(a[match("-l", a) + 1] == "arm (dose)" && a[match("-m", a) + 1] == "data/test.txt" && "--color=_color" %in% a, paste("arguments:", paste(a, collapse = " | ")))
+  expect(any(grepl("arm (dose)", list.files(file.path(wd, "data", "logs")), fixed = TRUE)), "the log file must have the whole column name")
+  r <- run_smk(arm, "-n")
+  expect(r$status == 0 && said(r, "Nothing to be done"), paste("nothing changed, so nothing is to be done:", show(r)))
+  ml <- readLines(file.path(wd, "data", "test.txt")); ml[2] <- sub("\tA\t", "\tB\t", ml[2]); writeLines(ml, file.path(wd, "data", "test.txt"))
+  Sys.setFileTime(file.path(wd, "data", "test.txt"), Sys.time() + 2)
+  r <- run_smk(arm, "-n")
+  expect(r$status == 0 && said(r, "classifier of arm (dose) in test"), paste("a sample moved to another group must run the job again:", show(r)))
+  r <- run_smk("label_column: [condition]", "-n")
+  expect(r$status == 0 && said(r, "classifier of condition in test"), paste("label_column as a list with one name:", show(r)))
+  for (case in list(c("label_column: [condition, smoking]", "label_column"), c("block_column: [subject_ID, batch]", "block_column"))) {
+    r <- run_smk(case[1], "-n")
+    expect(r$status != 0 && said(r, paste0("Config key siamcat: ", case[2])), paste(case[1], "must stop with the key:", show(r)))
+  }
+}
+
 unlink(tmp, recursive = TRUE)

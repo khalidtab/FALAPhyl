@@ -7,13 +7,14 @@ model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 # Read the mapping file. The first column holds the sample IDs, which stay text as the file has them (001, 1.10, 1e5);
 # it gets the name `id` (NULL: the file's own). Rows below the header whose first cell begins with # (comments, QIIME 2's
 # #q2:types row) and other columns without a name (left behind by a spreadsheet) are not read. Every other column gets its
-# type from its values, as read.delim() gives it.
-read_mapping <- function(file, id = "SampleID") {
+# type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T).
+read_mapping <- function(file, id = "SampleID", text = character()) {
   map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   if (!is.null(id)) colnames(map)[1] <- id
   map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, nzchar(trimws(colnames(map)))[-1]), drop = FALSE]
   rownames(map) <- NULL
-  for (v in seq_along(map)[-1]) map[[v]] <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
+  for (v in seq_along(map)[-1]) if (!colnames(map)[v] %in% text)
+    map[[v]] <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
   map
 }
 

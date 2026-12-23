@@ -9,16 +9,12 @@
 import collections.abc
 import shlex
 
-for _block in ("qc", "decontam"):
-    if not isinstance(config.get(_block) or {}, dict):
-        raise WorkflowError("Config key %s must be a block of keys (see data/falaphyl.yaml)." % _block)
 QC = {"rarefaction_steps": 50}
-QC.update(config.get("qc") or {})
+QC.update(config_block(config.get("qc"), "Config key qc", QC))
 DECONTAM = {"enabled": False, "method": "prevalence", "neg_column": "neg_control", "neg_value": "yes",
             "conc_column": "dna_conc", "threshold": 0.1}
-DECONTAM.update(config.get("decontam") or {})
-if not isinstance(DECONTAM["enabled"], bool):
-    raise WorkflowError("Config key decontam: enabled must be true or false (unquoted).")
+DECONTAM.update(config_block(config.get("decontam"), "Config key decontam", DECONTAM))
+DECONTAM["enabled"] = config_flag(DECONTAM["enabled"], "Config key decontam: enabled")
 if isinstance(QC["rarefaction_steps"], bool) or not isinstance(QC["rarefaction_steps"], int) or QC["rarefaction_steps"] < 2:
     raise WorkflowError("Config key qc: rarefaction_steps must be a whole number of at least 2.")
 if DECONTAM["enabled"]:
@@ -46,10 +42,38 @@ rule qc_report_: # Reads, observed features and Good's coverage per sample, dept
       tsv="data/tsv/{sample}.tsv",
       map="data/{sample}.txt"
    output:
-      depth="data/qc/{sample}/depth_summary.tsv",
-      filter="data/qc/{sample}/DA_filter_effect.tsv",
-      histogram="data/plots/qc_{sample}/depth_histogram.svg",
-      curves="data/plots/qc_{sample}/rarefaction_curves.svg"
+      depth=report("data/qc/{sample}/depth_summary.tsv",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Sequencing depth",
+      labels={
+              "Description": "Reads, observed features and Good's coverage of each sample",
+              "Sample": "{sample}",
+              "Data type": "Text file"}),
+      filter=report("data/qc/{sample}/DA_filter_effect.tsv",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Filters of the differential abundance",
+      labels={
+              "Description": "Features that each combination of DA_minabund, DA_minread and DA_minsample keeps",
+              "Sample": "{sample}",
+              "Data type": "Text file"}),
+      histogram=report("data/plots/qc_{sample}/depth_histogram.svg",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Sequencing depth",
+      labels={
+              "Description": "Histogram of the reads per sample",
+              "Sample": "{sample}",
+              "Data type": "Plot - SVG"}),
+      curves=report("data/plots/qc_{sample}/rarefaction_curves.svg",
+      caption="../report/qc.rst",
+      category="Quality control",
+      subcategory="Sequencing depth",
+      labels={
+              "Description": "Rarefaction curve of each sample",
+              "Sample": "{sample}",
+              "Data type": "Plot - SVG"})
    params: # read when the qc job is built, so a malformed key can stop only this job, not the parse of every target
       groups=lambda wildcards: _qc_join(config["group"]),
       steps=QC["rarefaction_steps"],
@@ -72,7 +96,14 @@ if DECONTAM["enabled"]:
           tsv="data/tsv/{sample}.tsv",
           map="data/{sample}.txt"
        output:
-          scores="data/qc/{sample}/decontam_scores.tsv",
+          scores=report("data/qc/{sample}/decontam_scores.tsv",
+          caption="../report/decontam.rst",
+          category="Quality control",
+          subcategory="Contaminants (decontam)",
+          labels={
+                  "Description": "Score of each feature as a contaminant",
+                  "Sample": "{sample}",
+                  "Data type": "Text file"}),
           tsv=temp("data/tmp/decontam/{sample}_decontam.tsv"),
           map="data/{sample}_decontam.txt"
        params:
@@ -91,14 +122,15 @@ if DECONTAM["enabled"]:
        conda:
           "../../workflow/envs/biom.yaml"
        input:
-          "data/tmp/decontam/{sample}_decontam.tsv"
+          tsv="data/tmp/decontam/{sample}_decontam.tsv",
+          source="data/{sample}.biom"   # the taxonomy and other metadata of the features
        output:
           "data/{sample}_decontam.biom"
        log:
           "data/logs/decontam_biom–{sample}.txt"
        message: "decontam: writing data/{wildcards.sample}_decontam.biom"
        shell:
-          'biom convert -i {input} -o {output} --to-json --table-type="OTU table" > {log} 2>&1'
+          "python ./workflow/scripts/tsv_to_biom.py {input.tsv:q} {input.source:q} {output:q} > {log:q} 2>&1"
 
 rule qc:
    input:

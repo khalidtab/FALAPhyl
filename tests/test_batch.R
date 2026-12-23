@@ -28,6 +28,8 @@ subj <- as.integer(factor(m$subject_ID)); visit <- ave(seq_along(subj), subj, FU
 m$batch_block <- paste0("run", visit + 3 * (subj > 10))       # subjects 1-10 in runs 1-3, 11-20 in runs 4-6: aliased, V = 0.45
 m$batch_small <- m$batch; m$batch_small[c(1, 2, 21, 41)] <- "run3"  # a 4-sample run: expected counts < 5
 m$batch_na <- m$batch; m$batch_na[c(5, 30)] <- NA
+m$batch_one <- m$batch; m$batch_one[5] <- "run3"               # S05 alone in run3
+m$batch_same <- c(A = "run1", B = "run2", C = "run3")[m$condition]   # one batch per condition
 map <- file.path(tmp, "test.txt")
 write.table(m, map, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 
@@ -250,6 +252,48 @@ expect(r$status == 0 && any(startsWith(d$header, "# Note: SourceSink is determin
        "diagnostics with correction on must note the redundant column and give no warning")
 expect(identical(d$sec$association$flag, c("none", "none")), "Env and SourceSink are not CONFOUNDED with the fixture batch")
 
+# 12b. a batch of one sample (S05 alone in run3): the correction cannot tell the batch from the sample. With correction on,
+#      the diagnostics and the log warn and name the batch and the sample; the corrected table is still written.
+one <- "WARNING: Batch run3 has one sample (S05)"
+r <- run_diag("batch_one", correct = TRUE)
+expect(r$status == 0 && any(startsWith(read_diag(r$file)$header, paste("#", one))) && any(startsWith(r$stderr, one)), paste("diagnostics of a batch of one sample:", paste(r$stderr, collapse = " ")))
+r <- run_diag("batch_one")
+expect(r$status == 0 && !any(grepl("WARNING", read_diag(r$file)$header)), "without the correction there is nothing to warn about")
+r <- run_corr("batch_one")
+expect(r$status == 0 && !is.null(r$tab) && any(startsWith(r$stderr, one)), paste("the correction log of a batch of one sample:", paste(r$stderr, collapse = " ")))
+
+# 12c. a group and a batch that cannot be separated: by margin, the one that the other determines has 0 Df. vegan then
+#      prints rounding errors (R2 7e-16, F Inf). The row must have NA, and a note and the plot must say why.
+shown <- function(f) paste(gsub("<[^>]*>", "", grep("<text", readLines(f, warn = FALSE), value = TRUE)), collapse = "\n")
+for (case in list(list(b = "batch_full", none = "batch_full", why = "every level of condition is in one batch only, so batch_full adds nothing to condition"),
+                  list(b = "batch_nested", none = "condition", why = "every batch has one level of condition only, so condition adds nothing to batch_nested"),
+                  list(b = "batch_same", none = c("condition", "batch_same"), why = "every level of condition has a batch of its own, so neither adds anything to the other"))) {
+  r <- run_diag(case$b); d <- read_diag(r$file)
+  expect(r$status == 0 && sum(startsWith(d$header, "# Note: ")) == 1 && any(grepl(case$why, d$header, fixed = TRUE)), paste0(case$b, ": the note is missing: ", paste(d$header, collapse = "\n")))
+  ad <- d$sec$adonis2; ad <- ad[ad$model == paste("condition +", case$b) & ad$term %in% c("condition", case$b), ]
+  zero <- ad$term %in% case$none
+  expect(nrow(ad) == 4 && all(ad$Df[zero] == 0) && all(is.na(ad[zero, c("SumOfSqs", "R2", "F", "Pr(>F)")])) && !anyNA(ad[!zero, ]) && all(ad$Df[!zero] > 0), paste(case$b, "rows by margin"))
+  for (f in svgs) for (v in case$none)
+    expect(grepl(paste(v, "no test (confounded with", setdiff(c("condition", case$b), v)), shown(f), fixed = TRUE) && !grepl("R2 = 0.000|p = NA", shown(f)), paste(case$b, "subtitle of the plot"))
+}
+
+# 12d. names as the files have them: sample IDs like 1.10, in quotes in the mapping file (as write.table() writes them),
+#      features 0001, 0002 ..., batches 1.1 and 1.10 (one batch, if they were numbers), columns called "seq run" and
+#      "study arm", and a row of column types (QIIME 2's #q2:types), which is no sample
+ref <- run_corr("batch"); num <- sprintf("%d.%d", (seq_len(60) - 1) %/% 10 + 1, (seq_len(60) - 1) %% 10 + 1); code <- sprintf("%04d", seq_len(nrow(X)))
+oddt <- file.path(tmp, "odd.tsv"); writeLines(c(paste(c("#OTU ID", num), collapse = "\t"), paste(code, apply(X, 1, paste, collapse = "\t"), sep = "\t")), oddt)
+rows <- sub("^[^\t]*", "", readLines(map)); oddm <- file.path(tmp, "odd.txt")
+rows <- sub("\trun2\\b", "\t1.10", sub("\trun1\\b", "\t1.1", rows))
+spaced <- function(header) sub("\tbatch\t", "\tseq run\t", sub("\tcondition\t", "\tstudy arm\t", header))
+writeLines(c(spaced(readLines(map, n = 1)), paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t"), paste0("\"", num, "\"", rows[-1])), oddm)
+out <- file.path(tmp, "odd_corrected.tsv"); mo <- file.path(tmp, "odd_corrected.txt")
+r <- run_script(be, c("-t", "correct", "-i", shQuote(oddt), "-m", shQuote(oddm), "-b", "'seq run'", "-g", "'study arm'", "-o", shQuote(out), "-a", shQuote(mo)))
+expect(r$status == 0, paste("correct failed on IDs like 1.10:", paste(r$stderr, collapse = " ")))
+got <- strsplit(readLines(out), "\t")
+expect(identical(got[[1]][-1], num) && identical(vapply(got[-1], `[`, "", 1), code), "the corrected table must have the sample IDs and the feature names of the table (0001, not 1)")
+expect(all(do.call(rbind, lapply(got[-1], function(x) as.numeric(x[-1]))) == ref$tab), "...and the numbers of the plain IDs")
+expect(identical(readLines(mo), readLines(oddm)), "...and the mapping file keeps its lines")
+
 # 13-14. Snakemake level (fix round 1), on a copy of the fixture: needs snakemake and the biom CLI
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 biom <- find_program("FALAPHYL_BIOM", "biom")
@@ -285,16 +329,27 @@ if (!nzchar(smk) || !nzchar(biom)) {
   #     correct: false) must never re-run the correction, which overwrote or deleted the corrected files: (a) turning the
   #     module off (column ""), (b) adding a group column, (c) an edited data/test.txt; and a user edit of the corrected
   #     mapping file (a smoking_color column, which the plots of the group smoking need) must survive
+  #     The corrected biom file keeps the taxonomy that the features have in data/test.biom. The name of the batch column
+  #     has a space.
   wd <- setup_wd("smk_follow_on")
-  r <- run_smk(wd, "batch", c("batch:", "     column: batch", "     correct: true"))
+  l <- readLines(file.path(wd, "data", "test.txt")); l[1] <- sub("\tbatch\t", "\tseq run\t", l[1]); writeLines(l, file.path(wd, "data", "test.txt"))
+  tax <- file.path(tmp, "taxonomy.tsv"); writeLines(c("#OTUID\ttaxonomy", paste(rownames(counts), rownames(counts), sep = "\t")), tax)
+  src <- file.path(wd, "data", "test.biom")
+  st <- system2(biom, c("add-metadata", "-i", shQuote(src), "-o", shQuote(src), "--observation-metadata-fp", shQuote(tax), "--sc-separated", "taxonomy", "--output-as-json"),
+                stdout = FALSE, stderr = FALSE, env = tool_env)
+  expect(st == 0, "biom add-metadata failed")
+  r <- run_smk(wd, "batch", c("batch:", "     column: seq run", "     correct: true"))
   expect(r$status == 0, paste("snakemake batch failed:", paste(tail(r$out, 20), collapse = "\n")))
   corrected <- file.path(wd, "data", c("test_batchcorrected.biom", "test_batchcorrected.txt"))
   expect(all(file.exists(corrected)), "snakemake batch must write the corrected biom and mapping file")
+  rows <- jsonlite::fromJSON(paste(readLines(corrected[1], warn = FALSE), collapse = ""), simplifyVector = FALSE)$rows
+  expect(length(rows) == nrow(counts) && all(vapply(rows, function(x) identical(paste(unlist(x$metadata$taxonomy), collapse = "; "), x$id), NA)),
+         "the corrected biom file must keep the taxonomy of the source")
   follow <- c("mysample:", "     - test_batchcorrected")
   r <- run_smk(wd, "beta", c(follow, "batch:", "     column: \"\"", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(a) module off: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
-  r <- run_smk(wd, "alpha", c(follow, "group:", "     - condition", "     - smoking", "batch:", "     column: batch", "     correct: false"), "-n")
+  r <- run_smk(wd, "alpha", c(follow, "group:", "     - condition", "     - smoking", "batch:", "     column: seq run", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(b) new group column: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
   add_color <- function(f) {   # a user edit: a smoking_color column
@@ -302,7 +357,7 @@ if (!nzchar(smk) || !nzchar(biom)) {
     l[1] <- paste0(l[1], "\tsmoking_color"); l[body] <- paste0(l[body], "\t#1b9e77"); writeLines(l, f)
   }
   add_color(file.path(wd, "data", "test.txt")); add_color(corrected[2])
-  r <- run_smk(wd, "beta", c(follow, "batch:", "     column: batch", "     correct: false"), "-n")
+  r <- run_smk(wd, "beta", c(follow, "batch:", "     column: seq run", "     correct: false"), "-n")
   expect(r$status == 0 && !scheduled(r, "batch_correct_") && !scheduled(r, "batch_corrected_biom"),
          paste("(c) edited mapping file: the correction must not be scheduled:", paste(tail(r$out, 30), collapse = "\n")))
   r <- run_smk(wd, "data/tsv/test_batchcorrected.tsv", c(follow, "batch:", "     column: \"\"", "     correct: false"))
@@ -329,6 +384,22 @@ if (!nzchar(smk) || !nzchar(biom)) {
   expect(length(clog) == 1 && any(grepl("MMUPHin cannot correct: condition and batch_full", readLines(clog, warn = FALSE), fixed = TRUE)),
          "the correction log must say why it stopped")
   expect(!any(file.exists(file.path(wd, "data", c("test_batchcorrected.biom", "test_batchcorrected.txt")))), "no corrected table on error")
+
+  # 15. The settings (dry runs): a list of one item names the batch column, and "false" in quotes switches the correction
+  #     off. A longer list, a setting that does not exist, another word for the switch, or a value where the block belongs
+  #     stops the run with the key.
+  wd <- setup_wd("smk_settings")
+  r <- run_smk(wd, "batch", c("batch:", "     column: [batch]", "     correct: \"false\""), "-n")
+  expect(r$status == 0 && any(grepl("Checking the batch column batch against condition", r$out, fixed = TRUE)) && !scheduled(r, "batch_correct_"),
+         paste("column: [batch] and correct: \"false\":", paste(tail(r$out, 10), collapse = "\n")))
+  for (case in list(
+      list(c("batch:", "     column: [batch, smoking]"), "Config key batch: column takes one value, got a list of 2 (batch, smoking)."),
+      list(c("batch:", "     colum: batch"), "Config key batch: unknown setting 'colum' (did you mean 'column'?)"),
+      list(c("batch:", "     correct: maybe"), "Config key batch: correct must be true or false, got 'maybe'."),
+      list("batch: run", "Config key batch must be a block of settings (column, correct), got 'run'."))) {
+    r <- run_smk(wd, "batch", case[[1]], "-n")
+    expect(r$status != 0 && any(grepl(case[[2]], r$out, fixed = TRUE)), paste("must stop with:", case[[2]], "- got:", paste(tail(r$out, 5), collapse = "\n")))
+  }
 }
 
 unlink(tmp, recursive = TRUE)

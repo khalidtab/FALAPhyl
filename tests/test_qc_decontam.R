@@ -26,9 +26,9 @@ err_of <- function(r) paste(c(r$stderr, r$stdout), collapse = " ")
 # ---- QC report ----------------------------------------------------------------
 abund <- c("0", "0.001"); reads <- c("0", "1", "5", "1000"); samples <- c("0", "2", "50", "61")
 qc_files <- file.path(tmp, c("depth_summary.tsv", "DA_filter_effect.tsv", "depth_histogram.svg", "rarefaction_curves.svg"))
-run_qc <- function(input = tsv, groups = "condition") {
+run_qc <- function(input = tsv, groups = "condition", mapping = map) {
   unlink(qc_files)
-  run_script(qc, c("-i", shQuote(input), "-m", shQuote(map), "-g", shQuote(groups), "-n", "20",
+  run_script(qc, c("-i", shQuote(input), "-m", shQuote(mapping), "-g", shQuote(groups), "-n", "20",
                    "-a", paste(abund, collapse = ","), "-r", paste(reads, collapse = ","), "-s", paste(samples, collapse = ","),
                    "-d", shQuote(qc_files[1]), "-f", shQuote(qc_files[2]), "-p", shQuote(qc_files[3]), "-c", shQuote(qc_files[4]),
                    "-x", "8", "-y", "5"))
@@ -120,10 +120,10 @@ expect(!any(file.exists(qc_files)), "no QC output on a non-numeric DA value")
 dcounts <- read_counts(dtsv)
 contam <- rownames(dcounts)[11:12]                # planted contaminants
 blanks <- grep("^BLANK", colnames(dcounts), value = TRUE)
-run_dc <- function(method, input = dtsv, mapping = dmap, neg = "neg_control", conc = "dna_conc", tag = method) {
+run_dc <- function(method, input = dtsv, mapping = dmap, neg = "neg_control", conc = "dna_conc", tag = method, value = "yes") {
   out <- file.path(tmp, paste0(tag, c("_scores.tsv", "_clean.tsv", "_clean.txt")))
   unlink(out)
-  r <- run_script(dc, c("-i", shQuote(input), "-m", shQuote(mapping), "-t", method, "-n", shQuote(neg), "-v", "yes",
+  r <- run_script(dc, c("-i", shQuote(input), "-m", shQuote(mapping), "-t", method, "-n", shQuote(neg), "-v", value,
                         "-c", shQuote(conc), "-p", "0.1", "-s", shQuote(out[1]), "-o", shQuote(out[2]), "-b", shQuote(out[3])))
   r$files <- out
   r
@@ -213,6 +213,45 @@ r <- run_dc("prevalence", input = tinyf, mapping = tinym, tag = "e7")
 expect(r$status != 0 && grepl("No true sample has reads left", err_of(r)), paste("no sample left with reads must fail clearly:", err_of(r)))
 expect(!any(file.exists(r$files)), "no decontam output when no sample is left")
 
+# 11b. frequency needs no negative controls, but when neg_column marks some, they leave the table. A neg_value that no
+#      sample has (YES for yes) stops the run and names the values: the blanks would stay in the cleaned table. When the
+#      column has one value only (no blanks at all), a warning is enough.
+r <- run_dc("frequency", value = "YES", tag = "e8")
+expect(r$status != 0 && grepl("No sample has neg_control = 'YES' (config keys decontam: neg_column, neg_value); the column has: no, yes.", err_of(r), fixed = TRUE) &&
+       !any(file.exists(r$files)), paste("frequency with a neg_value that no sample has:", err_of(r)))
+r <- run_dc("frequency", input = tsv, mapping = map, tag = "no_blanks")
+expect(r$status == 0 && any(grepl("WARNING: No sample has neg_control = 'yes' (config keys decontam: neg_column, neg_value); the column has: no.", r$stderr, fixed = TRUE)) &&
+       ncol(read_counts(r$files[2])) == 60, paste("frequency without blanks and with neg_column must warn:", err_of(r)))
+
+# 11c. IDs that look like numbers stay as the files have them (samples 1.1 and 1.10, features 0001, 0002 ...), a row of
+#      column types (QIIME 2's #q2:types) is no sample, and column names may have a space or brackets: the results are those
+#      of the plain files with the IDs exchanged
+num <- setNames(sprintf("%d.%d", (seq_along(colnames(dcounts)) - 1) %/% 10 + 1, (seq_along(colnames(dcounts)) - 1) %% 10 + 1), colnames(dcounts))
+code <- setNames(sprintf("%04d", seq_len(nrow(dcounts))), rownames(dcounts))
+odd <- dcounts; dimnames(odd) <- list(code, num); oddf <- file.path(tmp, "odd.tsv"); write_counts(odd, oddf)
+cells <- strsplit(readLines(dmap), "\t"); types <- c("#q2:types", rep("categorical", length(cells[[1]]) - 1))
+cells[[1]][match(c("condition", "neg_control", "dna_conc"), cells[[1]])] <- c("study arm", "neg control", "DNA conc (ng)")
+oddm <- file.path(tmp, "odd.txt")
+writeLines(vapply(c(cells[1], list(types), lapply(cells[-1], function(x) c(num[[x[1]]], x[-1]))), paste, "", collapse = "\t"), oddm)
+expect(run_qc(input = dtsv, mapping = dmap)$status == 0, "qc_report.R failed on the table with blanks"); plain <- list(read_out(qc_files[1]), read_out(qc_files[2]))
+r <- run_qc(input = oddf, mapping = oddm, groups = "study arm")
+expect(r$status == 0, paste("qc_report.R failed on IDs like 1.10:", err_of(r)))
+got <- read.delim(qc_files[1], colClasses = c(SampleID = "character")); plain[[1]]$SampleID <- unname(num[plain[[1]]$SampleID])
+expect(identical(got, plain[[1]]) && identical(read_out(qc_files[2]), plain[[2]]), "the QC tables must have the same numbers for IDs like 1.10")
+ref <- run_dc("combined"); r <- run_dc("combined", input = oddf, mapping = oddm, neg = "neg control", conc = "DNA conc (ng)", tag = "odd")
+expect(r$status == 0, paste("decontam.R failed on IDs like 1.10:", err_of(r)))
+got <- read.delim(r$files[1], colClasses = c(Feature = "character")); want <- read_out(ref$files[1]); want$Feature <- unname(code[want$Feature])
+expect(isTRUE(all.equal(got[order(got$Feature), ], want[order(want$Feature), ], check.attributes = FALSE)), "the scores must be the same, with the features named as in the table (0001, not 1)")
+cl <- strsplit(readLines(r$files[2]), "\t"); clean <- read_counts(ref$files[2])
+expect(identical(cl[[1]][-1], unname(num[colnames(clean)])) && identical(vapply(cl[-1], `[`, "", 1), unname(code[rownames(clean)])),
+       "the cleaned table must have the IDs of the table, for its samples and its features")
+expect(identical(readLines(r$files[3]), readLines(oddm)[!sub("\t.*", "", readLines(oddm)) %in% num[blanks]]), "the cleaned mapping file must lose the rows of the blanks only")
+
+# 11d. a sample that is not in the mapping file stops the QC report; it would be drawn in a group called NA
+short <- file.path(tmp, "short.txt"); writeLines(readLines(map)[-6], short)
+r <- run_qc(mapping = short)
+expect(r$status != 0 && grepl("Samples in the feature table but not in the mapping file: S05", err_of(r)) && !any(file.exists(qc_files)), paste("qc without S05 in the mapping file:", err_of(r)))
+
 # ---- pipeline checks: Snakemake 7.32.4 with local R, no conda ------------------------
 # Each check runs in its own scratch directory holding a copy of workflow/ and the data files it needs. A filtered
 # table placed in data/tsv/ is used as it is (its biom file is absent), so no biom CLI is needed.
@@ -229,8 +268,8 @@ set_in <- function(l, block, key, value) {   # key inside a top-level block, e.g
   repeat { i <- i + 1; stopifnot(i <= length(l), grepl("^\\s", l[i])); if (grepl(paste0("^\\s+", key, ":"), l[i])) break }
   l[i] <- sub(":.*$", paste0(": ", value), l[i]); l
 }
-drop_block <- function(l) {   # the config without this module's blocks, like a falaphyl.yaml from before it
-  s <- grep("^# === QC report and decontam ===", l); stopifnot(length(s) == 1)
+drop_block <- function(l, title = "QC report and decontam") {   # the config without this module's blocks, like a falaphyl.yaml from before it
+  s <- grep(paste("^# ===", title, "==="), l); stopifnot(length(s) == 1)
   e <- grep("^# === ", l); e <- c(e[e > s], length(l) + 1)[1] - 1
   l[-(s:e)]
 }
@@ -240,11 +279,11 @@ pipe_dir <- function(files) {   # files: c("<path under data/>" = "<source file>
   for (n in names(files)) if (nzchar(files[[n]])) file.copy(files[[n]], file.path(d, "data", n)) else file.create(file.path(d, "data", n))
   d
 }
-run_smk <- function(d, cfg, args) {   # targets before --configfile, which takes several values
+run_smk <- function(d, cfg, args, first = character(), libs = character(), snakefile = "workflow/snakefile") {   # targets before --configfile, which takes several values; first: folders that go first in PATH
   cf <- file.path(d, "config.yaml"); writeLines(cfg, cf); out <- file.path(d, "snakemake.out")
-  status <- system2(smk, c("-s", shQuote(file.path(d, "workflow", "snakefile")), "-d", shQuote(d), "--cores", "1", args,
+  status <- system2(smk, c("-s", shQuote(file.path(d, snakefile)), "-d", shQuote(d), "--cores", "1", args,
                            "--configfile", shQuote(cf)), stdout = out, stderr = out,
-                    env = c(r_libs_env(), paste0("PATH=", shQuote(paste(R.home("bin"), Sys.getenv("PATH"), sep = ":")))))
+                    env = c(r_libs_env(libs), paste0("PATH=", shQuote(paste(c(first, R.home("bin"), Sys.getenv("PATH")), collapse = ":")))))
   list(status = status, out = readLines(out, warn = FALSE))
 }
 job_counts <- function(out) {   # the "Job stats" table of a dry run
@@ -274,15 +313,18 @@ expect(r$status == 0 && all(c("decontam_", "decontam_biom") %in% names(jc)), "de
 
 # 13. empty config values reach the scripts as '' (Snakemake's {x:q} turns "" into nothing, so the option lost its
 #     argument and optparse stopped): frequency with neg_column "" and prevalence with conc_column "" run,
-#     DA_minabund: [] gives a filter table with no rows, and group: [] stops with qc_report.R's own message
+#     DA_minabund: [] gives a filter table with no rows, and group: [] stops with qc_report.R's own message. The column of
+#     the negative controls and the group column of part 14 have a space in their names.
 dlog <- "decontam–test.txt"; qlog <- "qc–test.txt"
 d <- pipe_dir(c("test.txt" = map, "tsv/test.tsv" = tsv))
 r <- run_smk(d, set_in(cfg_lines, "decontam", "neg_column", '""'), "data/qc/test/decontam_scores.tsv")
 expect(r$status == 0, paste("decontam with neg_column \"\" failed:", smk_err(r, d, dlog)))
 sc <- read_out(file.path(d, "data", "qc", "test", "decontam_scores.tsv"))
 expect(all(contam %in% sc$Feature[sc$contaminant]) && all(is.na(sc$prev_neg)), "neg_column \"\": both contaminants flagged, prev_neg NA")
-d <- pipe_dir(c("blanks.txt" = dmap, "tsv/blanks.tsv" = dtsv))
+spaced <- function(from, column, name) { l <- readLines(from); l[1] <- sub(column, name, l[1], fixed = TRUE); f <- tempfile("map", tmpdir = tmp); writeLines(l, f); f }
+d <- pipe_dir(c("blanks.txt" = spaced(dmap, "neg_control", "neg control"), "tsv/blanks.tsv" = dtsv))
 cfg <- set_in(set_in(set_top(cfg_lines, "mysample", "[blanks]"), "decontam", "method", "prevalence"), "decontam", "conc_column", '""')
+cfg <- set_in(cfg, "decontam", "neg_column", "neg control")
 r <- run_smk(d, cfg, "data/qc/blanks/decontam_scores.tsv")
 expect(r$status == 0, paste("prevalence with conc_column \"\" failed:", smk_err(r, d, "decontam–blanks.txt")))
 expect(!any(grepl("^BLANK", readLines(file.path(d, "data", "blanks_decontam.txt")))), "prevalence with conc_column \"\": no blanks in the cleaned mapping")
@@ -298,15 +340,101 @@ r <- run_smk(d, set_top(cfg_lines, "group", "[]"), "qc")
 expect(r$status != 0 && any(grepl("No group column given (config key group)", log_of(d, qlog), fixed = TRUE)),
        paste("group: [] must stop with qc_report.R's message:", smk_err(r, d, qlog)))
 
-# 14. a single value where the config has a list (DA_minread: 5, group: condition) is read as a one-item list, as
+# 14. a single value where the config has a list (DA_minread: 5, group: study arm) is read as a one-item list, as
 #     expand() reads it: every target still parses, and qc gets the right values
-cfg <- set_top(set_top(cfg_lines, "DA_minread", "5"), "group", "condition")
-d <- pipe_dir(c("test.txt" = map, "tsv/test.tsv" = tsv))
+cfg <- set_top(set_top(cfg_lines, "DA_minread", "5"), "group", "study arm")
+d <- pipe_dir(c("test.txt" = spaced(map, "condition", "study arm"), "tsv/test.tsv" = tsv))
 r <- run_smk(d, cfg, c("-n", "alpha"))
 expect(r$status == 0 && "alpha_div_calc" %in% names(job_counts(r$out)), paste("DA_minread: 5 breaks the alpha target:", smk_err(r, d, "")))
 r <- run_smk(d, cfg, "qc")
-expect(r$status == 0, paste("qc with DA_minread: 5 and group: condition failed:", smk_err(r, d, qlog)))
+expect(r$status == 0, paste("qc with DA_minread: 5 and group: study arm failed:", smk_err(r, d, qlog)))
 fe <- read_out(file.path(d, "data", "qc", "test", "DA_filter_effect.tsv"))
 expect(nrow(fe) == 1 && fe$minabund == 0.001 && fe$minread == 5 && fe$minsample == 2, "qc must read DA_minread: 5 as the list [5]")
+
+# 15. The settings (dry runs): one that does not exist stops the run and is named, "false" in quotes switches decontam off,
+#     and a value where the block belongs stops with the key
+add_in <- function(l, block, line) append(l, paste0("     ", line), grep(paste0("^", block, ":"), l))
+d <- pipe_dir(c("test.txt" = map, "test.biom" = "", "tsv/test.tsv" = tsv))
+for (case in list(
+    list(add_in(cfg_lines, "qc", "rarefaction_step: 20"), "Config key qc: unknown setting 'rarefaction_step' (did you mean 'rarefaction_steps'?)"),
+    list(add_in(cfg_lines, "decontam", "treshold: 0.5"), "Config key decontam: unknown setting 'treshold' (did you mean 'threshold'?)"),
+    list(set_in(cfg_lines, "decontam", "enabled", "maybe"), "Config key decontam: enabled must be true or false, got 'maybe'."),
+    list(c(drop_block(cfg_lines), "decontam: on"), "Config key decontam must be a block of settings (enabled, method, "))) {
+  r <- run_smk(d, case[[1]], c("-n", "decontam"))
+  expect(r$status != 0 && any(grepl(case[[2]], r$out, fixed = TRUE)), paste("must stop with:", case[[2]], "- got:", smk_err(r, d, "")))
+}
+for (on in c("true", "false")) {
+  r <- run_smk(d, set_in(cfg_lines, "decontam", "enabled", paste0("\"", on, "\"")), c("-n", "decontam"))
+  expect(r$status == 0 && "decontam_" %in% names(job_counts(r$out)) == (on == "true"), paste0("enabled: \"", on, "\" in quotes: ", smk_err(r, d, "")))
+}
+
+# 15b. The results of both targets are part of the Snakemake report, each with a description and a caption file
+writeLines(c('include: "workflow/snakefile"',
+             'with open("report.tsv", "w") as out:',
+             '    for r in workflow.rules:',
+             '        for f in r.output:',
+             '            if r.name in ("qc_report_", "decontam_") and f.flags.get("report"):',
+             '                e = f.flags["report"]',
+             '                print(f, e.category, e.labels["Description"], e.caption.get_path_or_uri(), sep="\\t", file=out)'), file.path(d, "report.smk"))
+r <- run_smk(d, cfg_lines, c("-n", "qc"), snakefile = "report.smk")
+expect(r$status == 0, paste("the list of the report entries failed:", smk_err(r, d, "")))
+entries <- tryCatch(read.delim(file.path(d, "report.tsv"), header = FALSE, quote = ""), error = function(e) data.frame(V1 = character()))
+expect(setequal(basename(entries$V1), c("depth_summary.tsv", "DA_filter_effect.tsv", "depth_histogram.svg", "rarefaction_curves.svg", "decontam_scores.tsv")),
+       paste("report entries of qc and decontam:", paste(entries$V1, collapse = ", ")))
+expect(all(nzchar(entries$V2)) && !anyDuplicated(entries$V3) && all(file.exists(entries$V4)), "each entry needs a category, its own description and a caption file")
+
+# 16. The cleaned biom file keeps the taxonomy and the other metadata that the features have in the biom file it was made
+#     from (tsv_to_biom.py, which the batch correction uses too). ANCOM-BC2 reads the names of its tax_level there: the
+#     features of this table have IDs without a name (asv001 ...). Without metadata, the file is what biom convert writes.
+biom <- find_program("FALAPHYL_BIOM", "biom")
+biom_py <- find_program("FALAPHYL_BIOM_PYTHON", file.path(dirname(biom), "python"))
+if (!nzchar(biom) || !nzchar(biom_py)) {
+  skip("test_qc_decontam.R part 16 (the metadata of the biom file)", "biom, or a python with the package biom,", "FALAPHYL_BIOM and FALAPHYL_BIOM_PYTHON")
+} else {
+  tool <- function(cmd, ...) {
+    o <- suppressWarnings(system2(cmd, shQuote(c(...)), stdout = TRUE, stderr = TRUE))
+    expect(is.null(attr(o, "status")), paste(basename(cmd), "failed:", paste(tail(o, 5), collapse = " | "))); o
+  }
+  named <- rownames(dcounts); asv <- sprintf("asv%03d", seq_along(named)); lineage <- setNames(strsplit(named, "; ", fixed = TRUE), asv)
+  hashed <- dcounts; rownames(hashed) <- asv; hf <- file.path(tmp, "hashed.tsv"); write_counts(hashed, hf)
+  part <- hashed[c("asv007", "asv002", "asv030"), 5:9]; pf <- file.path(tmp, "part.tsv"); write_counts(part, pf)
+  gen <- file.path(tmp, "add_metadata.py"); nf <- file.path(tmp, "names.txt"); writeLines(named, nf)
+  writeLines(c("import sys", "from biom import load_table", "from biom.util import biom_open",
+               "table, names = load_table(sys.argv[1]), open(sys.argv[2]).read().splitlines()",
+               "table.add_metadata({i: {'taxonomy': n.split('; '), 'confidence': 0.5, 'length': 250}",
+               "                    for i, n in zip(table.ids(axis='observation'), names)}, axis='observation')",
+               "with biom_open(sys.argv[3], 'w') as f: table.to_hdf5(f, 'test')"), gen)
+  h5 <- file.path(tmp, "hashed.biom"); invisible(tool(biom_py, gen, hf, nf, h5))
+  features <- function(f) { rows <- jsonlite::fromJSON(paste(readLines(f, warn = FALSE), collapse = ""), simplifyVector = FALSE)$rows
+                            setNames(lapply(rows, `[[`, "metadata"), vapply(rows, `[[`, "", "id")) }
+  has_lineage <- function(f) { m <- features(f); length(m) > 0 && all(mapply(function(x, id) identical(unlist(x$taxonomy), lineage[[id]]), m, names(m))) }
+  script <- file.path(root, "workflow", "scripts", "tsv_to_biom.py")
+  o <- tool(biom_py, script, pf, h5, file.path(tmp, "part.biom")); m <- features(file.path(tmp, "part.biom"))
+  expect(identical(names(m), rownames(part)) && has_lineage(file.path(tmp, "part.biom")), "each kept feature must have its own taxonomy")
+  expect(all(vapply(m, function(x) x$confidence == 0.5 && x$length == 250, NA)), "...and its other metadata")
+  expect(any(grepl("3 of 3 features have the metadata of", o)), paste("the log must say how many features have metadata:", paste(o, collapse = " | ")))
+  back <- file.path(tmp, "part_back.tsv"); invisible(tool(biom, "convert", "-i", file.path(tmp, "part.biom"), "-o", back, "--to-tsv"))
+  expect(identical(read_counts(back) + 0, read_counts(pf) + 0), "...and the counts must not change")   # + 0: biom writes 5 as 5.0
+  # the same without metadata: the same file as before, except for the time in it
+  plain <- file.path(tmp, c("plain.biom", "ours.biom", "convert.biom"))
+  for (i in c(1, 3)) invisible(tool(biom, "convert", "-i", c(hf, "", pf)[i], "-o", plain[i], "--to-json", "--table-type=OTU table"))
+  invisible(tool(biom_py, script, pf, plain[1], plain[2]))
+  untimed <- function(f) sub("\"date\": \"[^\"]*\"", "", paste(readLines(f, warn = FALSE), collapse = "\n"))
+  expect(identical(untimed(plain[2]), untimed(plain[3])), "without metadata the file must be the one that biom convert writes")
+  # the documented way: mysample is the cleaned table. decontam makes it, and ANCOM-BC2 finds its genera.
+  ancombc_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
+  v216 <- tryCatch(utils::packageVersion("ANCOMBC", lib.loc = c(ancombc_lib, test_lib)) >= "2.16.0", error = function(e) FALSE)
+  if (!isTRUE(v216)) skip("test_qc_decontam.R part 16 (ANCOM-BC2 on the cleaned table)", "ANCOMBC 2.16.0 or later", "FALAPHYL_ANCOMBC_LIB")
+  d <- pipe_dir(c("hashed.txt" = dmap, "hashed.biom" = h5))
+  cfg <- c(set_top(drop_block(cfg_lines, "ANCOM-BC2"), "mysample", "[hashed_decontam]"),
+           "ancombc2: [{name: genus, fix_formula: smoking, tax_level: genus, pseudo_sens: false}]")
+  r <- run_smk(d, cfg, if (isTRUE(v216)) "ancombc2" else "data/ancombc2/hashed_decontam/taxonomy.tsv", dirname(c(biom_py, biom)), ancombc_lib)
+  expect(r$status == 0, paste("ANCOM-BC2 with tax_level on the cleaned table failed:", smk_err(r, d, "ancombc2–hashed_decontam–genus.txt")))
+  expect(has_lineage(file.path(d, "data", "hashed_decontam.biom")), "the biom file of the target decontam must have the taxonomy")
+  if (isTRUE(v216)) {
+    res <- read_out(file.path(d, "data", "ancombc2", "hashed_decontam", "genus–res.tsv"))
+    expect(nrow(res) > 5 && any(grepl("g__Genus1", res$taxon)), paste("ANCOM-BC2 must test genera:", paste(head(res$taxon), collapse = ", ")))
+  }
+}
 
 unlink(tmp, recursive = TRUE)

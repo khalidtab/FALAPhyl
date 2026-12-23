@@ -38,7 +38,7 @@ groups = split_arg(opt$group)
 if (!nzchar(batch)) stop("No batch column given (config key batch: column).", call.=FALSE)
 if (!length(groups)) stop("No group column given (config key group).", call.=FALSE)
 if (batch %in% groups) stop("The batch column '", batch, "' is also a group column (config keys batch: column and group).", call.=FALSE)
-map = read_mapping(opt$mapping)
+map = read_mapping(opt$mapping, text = batch)   # as numbers, batches 1.1 and 1.10 would be one batch
 for (v in c(batch, groups)) if (!v %in% colnames(map))
   stop("Column '", v, "' is not in the mapping file (config key ", key(v), ").", call.=FALSE)
 
@@ -72,6 +72,13 @@ association = function(g, b) {
 confounded_warning = function(g, v)
   sprintf("%s is CONFOUNDED with %s (Cramer's V = %.2f > 0.5); the batch correction may also remove part of the %s differences (the corrected table is still written).", g, batch, v, g)
 
+# Batches of one sample among the samples that are corrected (mod: prepare())
+single_warnings = function(mod) {
+  b = mod$map[[batch]]; one = names(which(table(b) == 1))
+  sprintf("Batch %s has one sample (%s). The correction cannot tell what comes from the batch from what comes from the sample, so the corrected counts of this sample are not reliable. To leave the sample out, empty its cell in the column '%s' of the mapping file.",
+          one, mod$ids[match(one, b)], batch)
+}
+
 # The group columns as MMUPHin covariates. MMUPHin needs `~ batch + covariates` to have full rank, and it reports any rank
 # deficit as "Covariates and batch are confounded!", even one among the group columns alone (every Env 'sink' sample is a
 # SourceSink 'sink'). So the covariates are the linearly independent columns of the groups' design, built the way MMUPHin
@@ -103,8 +110,19 @@ correction_plan = function(meta) {
   list(cov = cov, notes = notes)
 }
 
-tidy_adonis = function(fit, g, dist, model)
-  data.frame(group = g, distance = dist, model = model, term = gsub("`", "", rownames(fit)), as.data.frame(fit), check.names = FALSE, row.names = NULL)
+# An adonis2 table as rows of the output. A term with 0 Df adds nothing to the other term: it gets NA, where vegan prints
+# rounding errors (R2 7e-16, F Inf).
+tidy_adonis = function(fit, g, dist, model) {
+  fit = as.data.frame(fit)
+  fit[fit$Df == 0, names(fit) != "Df"] = NA
+  data.frame(group = g, distance = dist, model = model, term = gsub("`", "", rownames(fit)), fit, check.names = FALSE, row.names = NULL)
+}
+# Why the terms `none` (the group, the batch or both) have 0 Df by margin
+aliased_note = function(g, none)
+  sprintf("# Note: %s and %s are confounded: %s (0 Df by margin, no test).", g, batch,
+          if (length(none) == 2) sprintf("every level of %s has a batch of its own, so neither adds anything to the other", g)
+          else if (none == batch) sprintf("every level of %s is in one batch only, so %s adds nothing to %s", g, batch, g)
+          else sprintf("every batch has one level of %s only, so %s adds nothing to %s", g, g, batch))
 
 pcoa_plot = function(Dm, meta, g, dist, res, file) {
   pc = cmdscale(as.dist(Dm), k = 2, eig = TRUE)
@@ -113,7 +131,7 @@ pcoa_plot = function(Dm, meta, g, dist, res, file) {
   big = names(which(table(df$batch) >= 4))    # an ellipse needs a few points
   stat = function(model, term) {
     r = res[res$model == model & res$term == term, ]
-    sprintf("R2 = %.3f (p = %s)", r$R2, format(r[["Pr(>F)"]], digits = 2))
+    if (r$Df == 0) sprintf("no test (confounded with %s)", setdiff(c(g, batch), term)) else sprintf("R2 = %.3f (p = %s)", r$R2, format(r[["Pr(>F)"]], digits = 2))
   }
   both = paste(g, "+", batch)
   sub = sprintf("adonis2, %s alone: %s\n%s by margin: %s %s, %s %s", batch, stat(batch, batch), both, g, stat(both, g), batch, stat(both, batch))
@@ -157,13 +175,15 @@ diagnose = function() {
       fits[[length(fits) + 1]] = res
       if (g == groups[1]) pcoa_plot(D[[k]][mod$ids, mod$ids], mod$map, g, dists[k], res, svgs[k])
     }
+    none = intersect(c(g, batch), res$term[res$Df == 0])   # the same for every distance
+    if (length(none)) notes = c(notes, aliased_note(g, none))
   }
   if (isTRUE(opt$correct)) {   # what rule batch_correct_ (run after this, on the same feature table) will do
-    plan = tryCatch(correction_plan(prepare(ids, c(groups, batch))$map),
+    plan = tryCatch({ used = prepare(ids, c(groups, batch)); c(correction_plan(used$map), list(single = single_warnings(used))) },
                     error = function(e) list(error = paste("The batch correction will stop:", conditionMessage(e))))
     if (!is.null(plan$error)) warn = plan$error else {
       if (length(plan$notes)) notes = c(notes, paste("# Note:", plan$notes))
-      warn = vapply(names(conf), function(g) confounded_warning(g, conf[[g]]), "", USE.NAMES = FALSE)
+      warn = c(vapply(names(conf), function(g) confounded_warning(g, conf[[g]]), "", USE.NAMES = FALSE), plan$single)
     }
   }
 
@@ -182,9 +202,12 @@ diagnose = function() {
   for (w in warn) message("WARNING: ", w)
 }
 
-read_features = function(f) {   # `biom convert --to-tsv` layout: optional comment line(s), "#OTU ID" header, features x samples
-  l = readLines(f, warn = FALSE)
-  as.matrix(read.delim(text = l[!grepl("^# ", l)], quote = "", comment.char = "", check.names = FALSE, row.names = 1))
+# `biom convert --to-tsv` layout: optional comment line(s), "#OTU ID" header, features x samples. The feature names are read
+# as text: as numbers, 0001 would be 1.
+read_features = function(f) {
+  l = readLines(f, warn = FALSE); l = l[!grepl("^# ", l)]
+  n = length(strsplit(l[1], "\t", fixed = TRUE)[[1]])
+  as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1, colClasses = c("character", rep(NA, n - 1))))
 }
 
 correct = function() {
@@ -194,8 +217,8 @@ correct = function() {
   mod = prepare(colnames(X), c(groups, batch))
   if (any(!mod$keep)) message("WARNING: ", sub("^# ", "", mod$header), "; those samples are left out of the corrected table and its mapping file.")
   l = readLines(opt$mapping, warn = FALSE)   # the mapping lines of the corrected samples, copied unchanged
-  rows = seq_along(l) > 1 & sub("\t.*$", "", l) %in% mod$ids
-  if (sum(rows) != length(mod$ids)) stop("The mapping file lines do not match the samples one to one (quoted or duplicated sample IDs?).", call.=FALSE)
+  rows = seq_along(l) > 1 & gsub('^"|"$', "", sub("\t.*$", "", l)) %in% mod$ids
+  if (sum(rows) != length(mod$ids)) stop("The mapping file lines do not match the samples one to one (duplicated sample IDs?).", call.=FALSE)
   plan = correction_plan(mod$map)
   if (!is.null(plan$error)) stop(plan$error, call.=FALSE)
   for (n in plan$notes) message("Note: ", n)
@@ -208,6 +231,7 @@ correct = function() {
     a = association(mod$map[[g]], mod$map[[batch]])
     if (a$v > 0.5) message("WARNING: ", confounded_warning(g, a$v))
   }
+  for (w in single_warnings(mod)) message("WARNING: ", w)
   Y = fit$feature_abd_adj
   if (all(Y == round(Y))) storage.mode(Y) = "integer"   # counts stay counts, written without scientific notation
   write.table(data.frame(`#OTU ID` = rownames(Y), Y, check.names = FALSE), opt$output, sep = "\t", quote = FALSE, row.names = FALSE)
