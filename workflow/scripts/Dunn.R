@@ -23,7 +23,8 @@ if (is.null(opt$input)){
 # Functions
 load_and_fix_Dis = function(myInput){
   
-  myDis = read.csv(myInput,comment="",sep = "\t",row.names = 1) 
+  myDis = read.csv(myInput,comment="",sep = "\t",row.names = 1,colClasses=c(X="character")) 
+  colnames(myDis) = row.names(myDis) # read.csv() changes the names of samples such as S-01 or 1A
   myDis[lower.tri(myDis)] = NA
   myDis[,1] = row.names(myDis)
   colnames(myDis)[1] = "X"
@@ -67,6 +68,7 @@ GiveMeDunn = function(myDis){
 # Load and format mapping file
 mymap = suppressMessages(read.csv(opt$mapping, skip=0, header=T, sep="\t"))
 colnames(mymap)[1] = "SampleID"
+mymap[,1] = read.csv(opt$mapping, header=T, sep="\t", colClasses="character")[,1] # Sample IDs are text: as numbers, 1.1 and 1.10 are the same
 catNum = which(colnames(mymap) == opt$category)
 mymap = cbind(mymap[,1],mymap[,catNum]) %>% as.data.frame(.)
 colnames(mymap) = c("SampleID","condition")

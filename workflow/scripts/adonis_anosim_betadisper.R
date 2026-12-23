@@ -34,11 +34,12 @@ output_for_pcoa = opt$pcoa
 mywidth = as.numeric(opt$width)
 myheight = as.numeric(opt$height)
 
-dis = read.table(dissimilarity,sep="\t",head=TRUE,row.names = 1) %>% as.dist(.)
+dis = read.table(dissimilarity,sep="\t",head=TRUE,row.names = 1,colClasses=c(X="character")) %>% as.dist(.)
 
 # Prepare the mapping file
 map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t"))
 colnames(map)[1] = "SampleID"
+map[,1] = read.csv(mapping_file, header=T, sep="\t", colClasses="character")[,1] # Sample IDs are text: as numbers, 1.1 and 1.10 are the same
 for (column in c(category, paste0(category,color))) if (!column %in% colnames(map))
   stop("Column '", column, "' was not found in the mapping file ", mapping_file, ". Each column in config key group needs a column with its colors, ",
        "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names.", call. = FALSE)

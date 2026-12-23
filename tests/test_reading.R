@@ -143,4 +143,42 @@ both("alpha_plot.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k,
 both("alpha_div_subjectlevel_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-p", "subject_ID", "-o", path(k, "_pairs")), "pairs/A_B.svg", part = 6)
 expect(any(grepl(">n = 8 ", lines_of(path("num_pairs/A_B.svg")), fixed = TRUE)), "6: the 8 subjects of A and B are compared")
 
+# ---- 7. the older scripts that read distances and feature tables --------------------------------------------------------
+ids <- list(num = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24))
+write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)            # text.txt has a #q2:types row too
+for (k in c("zeros", "count")) {
+  rename(k, ids[[k]])
+  for (f in c(".tsv", "_bray.tsv")) writeLines(swap(lines_of(path("plain", f)), ids[[k]]), path(k, f))
+}
+# The results of the plain names and of the names in `ks`; `made`: a file or a folder. The order of the lines (in a plot, of
+# the points) follows the IDs, so the lines are sorted before they are compared.
+read_all <- function(f) if (dir.exists(f)) unlist(lapply(list.files(f), function(x) paste(x, lines_of(file.path(f, x)), sep = "\t"))) else lines_of(f)
+older <- function(name, args, made, ks = "num", lines = read_all) {
+  for (k in c("plain", ks)) { if (!grepl(".", made, fixed = TRUE)) dir.create(path(k, "_", made)); run(name, args(k)) }
+  for (k in ks) {
+    got <- lines(path(k, "_", made))
+    expect(length(got) && identical(sort(got), sort(swap(lines(path("plain_", made)), ids[[k]]))), paste0("7: ", name, " must give the numbers of the plain names with IDs like ", ids[[k]][1], " and ", ids[[k]][10]))
+  }
+}
+drawn <- function(what) function(f) grep(what, read_all(f), value = TRUE)      # points and words of a plot
+size <- c("-x", "8", "-y", "8")
+by_group <- function(k) c("-m", path(k, ".txt"), "-g", "condition", "-c", "condition_color")
+older("NMDS.R", function(k) c("-i", path(k, "_bray.tsv"), by_group(k), "-o", path(k, "_nmds.svg"), size), "nmds.svg",
+      lines = function(f) sub("cx='.*' cy='.*' r=", "", drawn("<circle")(f)))      # NMDS starts at random: the points and their colors, not their places
+older("PCoA.R", function(k) c("-i", path(k, "_bray.tsv"), by_group(k), "-o", path(k, "_pcoa.svg"), size), "pcoa.svg", ks = c("num", "zeros"), lines = drawn("<circle|<text"))
+for (f in c("num_nmds.svg", "num_pcoa.svg")) for (i in ids_num) expect(any(grepl(paste0(">", i, "</text>"), lines_of(path(f, "withnames.svg")), fixed = TRUE)), paste("7: the plot with names shows sample", i, "in", f))
+older("adonis_anosim_betadisper.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-g", "condition", "-c", "_color", "-t", "adonis", "-o", path(k, "_adonis.txt"), size), "adonis.txt",
+      lines = function(f) sub("\t[^\t]*$", "", lines_of(f)))                          # without the p-value of the random permutations
+older("Dunn.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-c", "condition", "-o", path(k, "_dunn.txt")), "dunn.txt", ks = c("num", "text"))
+older("friedman.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-c", "condition", "-s", "subject_ID", "-o", path(k, "_friedman.txt")), "friedman.txt", ks = c("num", "text"))
+parts <- function(k) c("-i", path(k, "_bray.tsv"), "-r", path(k, "_bray.tsv"), "-n", path(k, "_PhILR.tsv"), "-d", "bray", "-m", path(k, ".txt"), "-c", "condition")
+older("betapart_pairwise_write.R", function(k) c(parts(k), "-o", path(k, "_pairwise")), "pairwise")
+older("betapart_subjectlevel.R", function(k) c(parts(k), "-p", "subject_ID", "-o", path(k, "_subjects")), "subjects",
+      lines = function(f) sub("^[^\t]*\t", "", drawn("<circle|n =|P-value")(f)))        # the IDs decide which group of a pair comes first
+older("separate_bioms.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_groups")), "groups", ks = c("num", "count"))
+f <- path("num_groups/condition+A.tsv"); writeLines(sub("^1[.]8\t", "1.20\t", lines_of(f)), f)         # 1.2 and 1.20 in one group
+older("betapart_per_id.R", function(k) c("-i", path(k, "_groups/condition+A.tsv"), "-z", path(k, "_ingroup.txt"), "-o", path(k, "_perm.txt"), "-r", "3", "-p", "5", "-d", "bray"), "ingroup.txt")
+for (k in c("plain", "num")) biomformat::write_biom(biomformat::make_biom(`colnames<-`(counts, if (k == "num") ids_num else plain_ids)), path(k, ".biom"))
+older("make_core.R", function(k) c("-i", path(k, ".biom"), "-m", path(k, ".txt"), "-c", "condition", "-t", "0.6", "-o", paste0(path(k, "_core"), "/")), "core")
+
 unlink(tmp, recursive = TRUE)
