@@ -263,7 +263,9 @@ DA_tests:
 #     them in DA_tests), and the multi-group, correlation and mva codes cannot
 #     be used here.
 # Paired fits take longer than unpaired ones (neb about 100x, lin about 20x,
-# poi about 8x): see paired_DA_runs below.
+# poi about 8x). abc2, ma3a, ma3p and CPLM are slower than lin and poi: with a
+# table of 2,000 ASVs, one of their spike-in jobs takes 40 minutes to an hour.
+# See paired_DA_runs below.
 paired_DA_tests:
      - ds2
      - ds2x

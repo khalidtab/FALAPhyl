@@ -198,13 +198,25 @@ builtin_ok <- setdiff(c(.paired_one_per_group, .paired_mixed, .paired_fixed), na
 expect(all(table(c(builtin_ok, names(.paired_refused), names(.removed_codes)))[all_codes] == 1) &&
        setequal(all_codes, c(builtin_ok, setdiff(names(.paired_refused), "mva"), names(.removed_codes))),
        "1n: every code of testDA() must be accepted, refused or removed (abc), once; mva is refused although testDA does not list it")
-for (v in c("complete", "missing", "repeated", "four")) {
-  d <- rd(v)
-  kept <- DAtest:::pruneTests(all_codes, d$group, d$subject, NULL, TRUE, FALSE, TRUE)
-  ours <- builtin_ok[vapply(builtin_ok, function(code) length(paired_problems(code, d)) == 0, logical(1))]
-  expect(setequal(ours, kept), paste0("1n: on ", v, ", paired_diff's verdicts differ from DAtest's pruneTests (only ours: ",
-                                       paste(setdiff(ours, kept), collapse = ", "), "; only DAtest: ", paste(setdiff(kept, ours), collapse = ", "), ")"))
+# pruneTests() also drops the codes whose R package is not installed, which paired_problems() does not look at (the job
+# script does): with a package missing, its codes are left out on both sides. `installed`: the names of the packages.
+verdicts_differ <- function(installed) {
+  prune <- DAtest:::pruneTests
+  environment(prune) <- list2env(list(installed.packages = function(...) matrix("", length(installed), 1, dimnames = list(installed, NULL))), parent = asNamespace("DAtest"))
+  left_out <- names(.paired_packages)[!.paired_packages %in% installed]
+  unlist(lapply(c("complete", "missing", "repeated", "four"), function(v) {
+    d <- rd(v)
+    kept <- setdiff(prune(all_codes, d$group, d$subject, NULL, TRUE, FALSE, TRUE), left_out)
+    ours <- setdiff(builtin_ok[vapply(builtin_ok, function(code) length(paired_problems(code, d)) == 0, logical(1))], left_out)
+    if (!setequal(ours, kept)) paste0("on ", v, " (only ours: ", paste(setdiff(ours, kept), collapse = ", "), "; only DAtest: ", paste(setdiff(kept, ours), collapse = ", "), ")")
+  }))
 }
+installed <- rownames(installed.packages())
+for (p in setdiff(.paired_packages, installed)) skip(paste("test_da_paired.R 1n for", paste(names(.paired_packages)[.paired_packages == p], collapse = ", ")), paste("the R package", p), "FALAPHYL_TEST_LIB")
+bad <- verdicts_differ(installed)
+expect(!length(bad), paste("1n: paired_diff's verdicts differ from DAtest's pruneTests:", paste(bad, collapse = "; ")))
+bad <- verdicts_differ(setdiff(installed, c("samr", "metagenomeSeq")))
+expect(!length(bad), paste("1n: without the R packages samr and metagenomeSeq, paired_diff's verdicts differ from DAtest's pruneTests:", paste(bad, collapse = "; ")))
 # 1o. the spike-in output checks
 tab <- function(n, flat = FALSE) data.frame(Method = "t-test (ttt)", AUC = if (flat) 0.5 else 0.9, FPR = 0, FDR = 0, Power = if (flat) 0 else 0.5, Run = seq_len(n))
 msgs_of <- function(expr) { w <- character(); withCallingHandlers(expr, message = function(m) { w <<- c(w, sub("\n$", "", conditionMessage(m))); invokeRestart("muffleMessage") }); w }
