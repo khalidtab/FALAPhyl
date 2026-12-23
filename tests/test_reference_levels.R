@@ -410,7 +410,7 @@ if (nzchar(system.file(package = "DAtest", lib.loc = c(if (nzchar(test_lib)) tes
   da <- function(code, o, ..., script = "DA_test.R", bb = b, extra = character())
     run_script(file.path(scripts, script), c("-i", shQuote(paste0(bb, ".tsv")), "-m", shQuote(paste0(bb, ".txt")), "-c", "condition", "-s", "0", "-r", "0", "-a", "0",
                                              "-t", code, "-o", shQuote(o), extra, ...))
-  col_of <- c(ttt = "log2FC", adx = "effect", adxs = "logFC", CPLM = "logFC")   # CPLM: Tweedieverse, as ZICP, ZSCP and ZACP
+  col_of <- c(ttt = "log2FC", adx = "effect", adxs = "logFC", CPLM = "logFC")   # CPLM: Tweedieverse; ZICP, ZSCP and ZACP: the code of paired CPLM, below
   for (code in names(col_of)) {
     o0 <- file.path(tmp, paste0(code, "0.tsv")); o1 <- file.path(tmp, paste0(code, "1.tsv")); o2 <- file.path(tmp, paste0(code, "2.tsv"))
     r0 <- da(code, o0); r1 <- da(code, o1, "--reference_levels=", paste0("--reference_map=", shQuote(full))); r2 <- da(code, o2, key)

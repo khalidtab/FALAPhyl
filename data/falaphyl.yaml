@@ -166,9 +166,11 @@ betapart_permutations: # How many permutations to create?
 #
 # --- Tweedieverse models (added by FALAPhyl) ---
 #   CPLM = Compound Poisson Linear Model                       [Tweedieverse]
-#   ZICP = Zero-Inflated Compound Poisson                      [Tweedieverse]
-#   ZSCP = Zero-Squeezed Compound Poisson                      [Tweedieverse]
-#   ZACP = Zero-Adjusted Compound Poisson                      [Tweedieverse]
+#   ZICP = Zero-Inflated Compound Poisson                      [glmmTMB]
+#   ZSCP = Zero-Squeezed Compound Poisson                      [glmmTMB]
+#   ZACP = Zero-Adjusted Compound Poisson                      [glmmTMB]
+#   FALAPhyl fits ZICP, ZSCP and ZACP itself with glmmTMB, because Tweedieverse
+#   can no longer fit them. In diff's Method column they are "ZICP (glmmTMB)" etc.
 #
 # --- Newer methods (added by FALAPhyl, run inside DAtest) ---
 #   lin  = LinDA, linear models on CLR data                    [MicrobiomeStat]

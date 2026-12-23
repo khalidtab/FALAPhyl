@@ -1050,17 +1050,20 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
 }
 
 # ---- CPLM / ZICP / ZSCP / ZACP: Tweedieverse models (input is relative abundance) ---------------
-# Paired fit (subject as random intercept), done here because Tweedieverse 5b45cd7 cannot do it: its
-# fit.CPLM/ZICP/ZSCP/ZACP rebuild the mixed-model formula from all.vars() (fit_CPLM.R:54-56), which turns
-# the offset(log(offset)) term into a plain covariate called "offset", and the results step then stops
-# at `if (x == y)` (fit_CPLM.R:227). This fits the model Tweedieverse means to fit, per feature:
+# Tweedieverse fits unpaired CPLM. The other fits are done here with glmmTMB, because Tweedieverse 5b45cd7 cannot do them:
+# - Unpaired ZICP, ZSCP and ZACP: its zero-inflated fits call zcpglm(), which the R package cplm no longer has. Every ZICP
+#   and ZACP run fails, and ZSCP gives no p-value for a feature with more than 30% zeros.
+# - Paired fits (subject as random intercept): its fit.CPLM/ZICP/ZSCP/ZACP rebuild the mixed-model formula from all.vars()
+#   (fit_CPLM.R:54-56), which turns the offset(log(offset)) term into a plain covariate called "offset", and the results
+#   step then stops at `if (x == y)` (fit_CPLM.R:227).
+# This fits the model Tweedieverse means to fit, per feature, with (1 | paired) only when there are pairs:
 #   glmmTMB(expr ~ predictor + offset(log(offset)) + (1 | paired), family = tweedie(link = "log"))
 # with zero inflation ~0 (CPLM), ~1 (ZICP), ~1 only above 30% zeros (ZSCP), or the lower-BIC fit of the
 # two (ZACP). Then a Wald test per predictor level, BH, and Tweedieverse's median comparison, with
 # Tweedieverse 5b45cd7's defaults. The Tweedie power is held in [1.01, 1.99], the range cpglm uses in
-# the unpaired fit. Never raises: a failure returns list(table = NULL, error = <reason>).
+# Tweedieverse's fit. Never raises: a failure returns list(table = NULL, error = <reason>).
 .tweedie_bound_p <- c(1.01, 1.99)
-.tweedie_paired <- function(x, base_model) {
+.tweedie_glmmTMB <- function(x, base_model) {
   fail <- function(reason) list(table = NULL, error = reason)
   if (!requireNamespace("glmmTMB", quietly = TRUE)) return(fail("glmmTMB is not installed"))
   if (utils::packageVersion("glmmTMB") < "1.1.5") {
@@ -1073,9 +1076,10 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   feats <- feats[, colSums(feats > 0) > 0, drop = FALSE]          # Tweedieverse's filters at the thresholds
   feats <- feats[, apply(feats, 2, stats::sd) > 0, drop = FALSE]  # FALAPhyl passes (abd, prev, var = 0)
   if (ncol(feats) == 0) return(fail("no feature varies across samples"))
-  md <- data.frame(predictor = as.character(x$meta$predictor), paired = x$meta$paired,
+  md <- data.frame(predictor = as.character(x$meta$predictor),
                    offset = rowSums(feats))                       # Tweedieverse's default offset
-  fml <- expr ~ predictor + offset(log(offset)) + (1 | paired)
+  if (x$paired) md$paired <- x$meta$paired
+  fml <- if (x$paired) expr ~ predictor + offset(log(offset)) + (1 | paired) else expr ~ predictor + offset(log(offset))
   probe <- tryCatch(glmmTMB::fitTMB(glmmTMB::glmmTMB(fml, data = cbind(expr = feats[, 1], md),
                                                      family = glmmTMB::tweedie(link = "log"), doFit = FALSE),
                                     doOptim = FALSE), error = function(e) e)
@@ -1115,7 +1119,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
                coef = cf[, 1], stderr = cf[, 2], pval = cf[, 4], stringsAsFactors = FALSE)
   })
   tab <- do.call(rbind, rows)
-  if (is.null(tab)) return(fail("the mixed model failed for every feature"))
+  if (is.null(tab)) return(fail(paste("the", if (x$paired) "mixed model" else "model", "failed for every feature")))
   tab$qval <- stats::p.adjust(tab$pval, method = "BH")
   tab <- tab[!is.na(tab$qval), , drop = FALSE]
   if (nrow(tab) == 0) return(fail("no feature gave a p-value"))
@@ -1166,27 +1170,35 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
       if (nrow(tab) == 0) return(fail_results("Tweedieverse returned no results (every feature failed)"))
       list(table = tab, error = err)
     }
+    run_glmmTMB <- function(x) tryCatch(.tweedie_glmmTMB(x, base_model),   # an unforeseen error is a failure with a reason too
+                                        error = function(e) list(table = NULL, error = paste0("unexpected error: ",
+                                          if (nzchar(trimws(conditionMessage(e)))) conditionMessage(e) else "no error message")))
+    fitter <- if (base_model == "CPLM") "Tweedieverse" else "glmmTMB"     # of the fit without pairs
+    run_unpaired <- function() {
+      if (fitter == "Tweedieverse") return(run_once(predictor_df))
+      x$paired <- FALSE
+      run_glmmTMB(x)
+    }
     label <- base_model
     paired_error <- NULL
     if (x$paired) {
       print(paste("Running", base_model, "with the subject as random effect (glmmTMB)"))
-      run <- tryCatch(.tweedie_paired(x, base_model),   # an unforeseen error falls back too, with its reason
-                      error = function(e) list(table = NULL, error = paste0("unexpected error: ",
-                        if (nzchar(trimws(conditionMessage(e)))) conditionMessage(e) else "no error message")))
+      run <- run_glmmTMB(x)
       if (is.null(run$table)) {
         paired_error <- run$error
         message("WARNING: the paired ", base_model, " fit (glmmTMB, subject as random effect) failed (",
-                paired_error, "); refitting with Tweedieverse without the random effect. Method is labelled '",
+                paired_error, "); refitting with ", fitter, " without the random effect. Method is labelled '",
                 base_model, " (unpaired fallback)'.")
         label <- paste0(base_model, " (unpaired fallback)")
-        run <- run_once(predictor_df)
+        run <- run_unpaired()
       }
     } else {
-      print(paste("Running Tweedieverse", base_model))
-      run <- run_once(predictor_df)
+      print(paste("Running", fitter, base_model))
+      if (fitter == "glmmTMB") label <- paste0(base_model, " (glmmTMB)")
+      run <- run_unpaired()
     }
     if (is.null(run$table)) {
-      stop("Tweedieverse ", base_model, " failed: ", run$error,
+      stop(fitter, " ", base_model, " failed: ", run$error,
            if (!is.null(paired_error)) paste0(" (the paired fit had failed first: ", paired_error, ")"),
            call. = FALSE)
     }
@@ -1197,7 +1209,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     if (!is.null(lfc) && x$nlev == 2 && "value" %in% colnames(myTable))   # the level of each coefficient: Tweedieverse and glmmTMB
       lfc <- ifelse(myTable$value == levels(x$meta$predictor)[1], -lfc, lfc)   # sort the text themselves (Task 11e)
     out <- .da_result(x, myTable$feature, myTable$pval, NULL, lfc, label)
-    # features Tweedieverse did not report stay at pval = 1; FDR over all features as before
+    # features without a result stay at pval = 1; FDR over all features as before
     out$pval.adj <- p.adjust(out$pval, method = "fdr")
     out
   }

@@ -172,8 +172,8 @@ write_results <- function(output, features) {
 if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   CPLM <- falaphyl_custom_methods$CPLM
 
-  # 8. Paired: FALAPhyl fits CPLM, ZICP, ZSCP and ZACP itself with glmmTMB (subject as random effect), because
-  #    Tweedieverse's own paired fit fails; Tweedieverse fits them unpaired, and is the fallback.
+  # 8. FALAPhyl fits ZICP, ZSCP and ZACP itself with glmmTMB, and with pairs CPLM too (subject as random effect), because
+  #    Tweedieverse's own fits of them fail. Tweedieverse fits CPLM without pairs, also when CPLM's paired fit fails.
   rel <- apply(ct, 2, function(x) x / sum(x))
   with_binding <- function(name, value, env, expr) {   # swaps a binding for the time of expr, then puts it back
     locked <- bindingIsLocked(name, env); old <- get(name, envir = env)
@@ -182,7 +182,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     on.exit({ assign(name, old, envir = env); if (locked) lockBinding(name, env) }, add = TRUE)
     expr
   }
-  tw_env <- environment(.da_tweedie)                    # where da_custom_methods.R defines .tweedie_paired
+  tw_env <- environment(.da_tweedie)                    # where da_custom_methods.R defines .tweedie_glmmTMB
   tw_ns <- asNamespace("Tweedieverse")
   fake_calls <- 0
   fake_tw <- function(input_features, input_metadata, output, ...) {
@@ -194,7 +194,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     reason, "); refitting with Tweedieverse without the random effect. Method is labelled 'CPLM (unpaired fallback)'.\n")
 
   # 8a. a paired fit that fails falls back to one unpaired Tweedieverse fit, with a WARNING and a labelled Method
-  r <- capture_run(with_binding(".tweedie_paired", paired_fails("simulated glmmTMB failure"), tw_env,
+  r <- capture_run(with_binding(".tweedie_glmmTMB", paired_fails("simulated glmmTMB failure"), tw_env,
                                 with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(rel, pred, paired = subj))))
   expect(is.null(r$error) && fake_calls == 1, paste("a failed paired fit should be refitted once, unpaired:", r$error))
   expect(nrow(r$value) == nrow(ct) && all(r$value$Method == "CPLM (unpaired fallback)"), "fallback rows and Method label")
@@ -202,12 +202,12 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   # 8c. an unforeseen error in the paired fit falls back too, with a reason even when its message is empty
   for (case in list(list(function(x, base_model) stop(), "unexpected error: no error message"),
                     list(function(x, base_model) stop("boom"), "unexpected error: boom"))) {
-    r <- capture_run(with_binding(".tweedie_paired", case[[1]], tw_env,
+    r <- capture_run(with_binding(".tweedie_glmmTMB", case[[1]], tw_env,
                                   with_binding("Tweedieverse", fake_tw, tw_ns, CPLM(rel, pred, paired = subj))))
     expect(is.null(r$error) && fallback_warning(case[[2]]) %in% r$messages, paste("unforeseen paired error:", case[[2]]))
   }
   # 8d. when the unpaired refit fails as well, the job stops with both reasons
-  r <- capture_run(with_binding(".tweedie_paired", paired_fails("simulated glmmTMB failure"), tw_env,
+  r <- capture_run(with_binding(".tweedie_glmmTMB", paired_fails("simulated glmmTMB failure"), tw_env,
                                 with_binding("Tweedieverse", function(...) stop("simulated total failure"), tw_ns,
                                              CPLM(rel, pred, paired = subj))))
   expect(identical(r$error, paste0("Tweedieverse CPLM failed: simulated total failure (the paired fit had failed first: ",
@@ -321,6 +321,44 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     expect(min(abs(direct - unpaired)) > 0.05 && is.null(r$error) && isTRUE(max(abs(got - direct)) < 1e-4),
            paste("paired CPLM, features 72 and 88: p", paste(signif(got, 6), collapse = " "), "but the direct paired fit gives",
                  paste(signif(direct, 6), collapse = " "), "and the unpaired fit", paste(signif(unpaired, 6), collapse = " ")))
+    # 8i. without pairs: ZICP, ZSCP and ZACP are the same fits without the subject, and their label names glmmTMB.
+    #     Tweedieverse, whose zero-inflated fits need a function that the package cplm no longer has, is not called.
+    no_tweedieverse <- function(...) stop("Tweedieverse must not be called")
+    plain_model <- function(f, zi) !grepl("paired", f$formula) && paired_model(modifyList(f, list(formula = paste(f$formula, "+ (1 | paired)"))), zi)
+    for (code in c("ZICP", "ZSCP", "ZACP")) {
+      r <- with_binding("Tweedieverse", no_tweedieverse, tw_ns, recorded(falaphyl_custom_methods[[code]](zset, pred)))
+      expect(is.null(r$error) && nrow(r$value) == nrow(zset) && identical(colnames(r$value), cols) && all(r$value$Method == paste(code, "(glmmTMB)")) &&
+             !length(grep("WARNING", r$messages)), paste("unpaired", code, ":", r$error, paste(r$messages, collapse = " ")))
+      zi <- vapply(r$fits, `[[`, "", "zi")
+      want <- switch(code, ZICP = rep("~1", nrow(zset)), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
+      expect(identical(zi, want) && all(mapply(plain_model, r$fits, zi)), paste("unpaired", code, "fits:", paste(zi, collapse = " ")))
+    }
+    # known answer: features 60 and 111 have a zero in one sample only, so ZSCP gives the p-values of a direct glmmTMB fit without
+    # zero inflation. Their fitted Tweedie powers are inside the bounds (features 72 and 88 reach them without the subject).
+    two <- rel[c(60, 111), ]; md$offset <- colSums(two)
+    direct <- vapply(rownames(two), wald, 0, fml = expr ~ predictor + offset(log(offset)))
+    with_subject <- vapply(rownames(two), wald, 0, fml = expr ~ predictor + offset(log(offset)) + (1 | paired))
+    r <- with_binding("Tweedieverse", no_tweedieverse, tw_ns, recorded(falaphyl_custom_methods$ZSCP(two, pred)))
+    got <- r$value$pval[match(rownames(two), r$value$Feature)]
+    expect(max(abs(direct - with_subject)) > 0.01 && is.null(r$error) && isTRUE(max(abs(got - direct)) < 1e-4),
+           paste("unpaired ZSCP, features 60 and 111: p", paste(signif(got, 6), collapse = " "), "but the direct fit gives",
+                 paste(signif(direct, 6), collapse = " "), "and the fit with the subject", paste(signif(with_subject, 6), collapse = " "), r$error))
+    # their paired fit failing: refitted with glmmTMB without the subject, not with Tweedieverse
+    no_pairs <- function(...) if (grepl("(1 | paired)", paste(deparse(list(...)[[1]]), collapse = " "), fixed = TRUE)) stop("simulated setup failure") else orig(...)
+    r <- capture_run(with_binding("Tweedieverse", no_tweedieverse, tw_ns, with_binding("glmmTMB", no_pairs, gl_ns, falaphyl_custom_methods$ZICP(zset, pred, paired = subj))))
+    expect(is.null(r$error) && all(r$value$Method == "ZICP (unpaired fallback)") && min(r$value$pval) < 1 &&
+           paste0("WARNING: the paired ZICP fit (glmmTMB, subject as random effect) failed (glmmTMB could not set up the model: simulated setup failure); ",
+                  "refitting with glmmTMB without the random effect. Method is labelled 'ZICP (unpaired fallback)'.\n") %in% r$messages,
+           paste("ZICP's paired fit failing:", r$error, paste(r$messages, collapse = " ")))
+    r <- capture_run(with_binding("glmmTMB", function(...) stop("simulated setup failure"), gl_ns, falaphyl_custom_methods$ZACP(zset, pred)))
+    expect(identical(r$error, "glmmTMB ZACP failed: glmmTMB could not set up the model: simulated setup failure"), paste("unpaired ZACP failing:", r$error))
+    # the spike-in, on 30 taxa of which six have more than 30% zeros
+    few <- ct[c(1:24, 109:114), ]; few[25:30, seq(1, ncol(few), 2)] <- 0
+    for (code in c("ZICP", "ZSCP", "ZACP")) {
+      r <- capture_run(run_custom_testDA(few, pred, code, effectSize = 4, R = 2))
+      expect(is.null(r$error) && nrow(r$value) == 2 && all(r$value$Method == paste(code, "(glmmTMB)")) && !length(grep("WARNING", r$messages)),
+             paste("spike-in of unpaired", code, ":", r$error, paste(r$messages, collapse = " ")))
+    }
   }
 
   # 8b. a failing unpaired fit stops with the real Tweedieverse error
