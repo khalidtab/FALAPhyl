@@ -554,16 +554,30 @@ for (m in c("rda", "dbrda")) {
   expect(any(grepl("smoking", readLines(svg, warn = FALSE))), paste(m, "arrow label missing from svg"))
 }
 
-# 7. cca: zero-count samples are removed and the n header reflects the fitted samples
-zc <- file.path(tmp, "zero.tsv")
-tl <- readLines(tsv); tl <- tl[-1]
-zt <- read.delim(text = tl, check.names = FALSE, row.names = 1); zt[, "S10"] <- 0
-zt <- cbind(`#OTU ID` = rownames(zt), zt)
-write.table(zt, zc, sep = "\t", quote = FALSE, row.names = FALSE)
-r <- run_script(co, c("-t", "cca", "-i", shQuote(zc), "-m", shQuote(map), "-f", shQuote("condition + age"), "-p", "19", "-n", "z",
-                      "-o", shQuote(file.path(tmp, "z.txt"))))
-expect(r$status == 0, paste("cca zero-count failed:", paste(r$stderr, collapse = " ")))
-expect(any(grepl("^# n = 56 \\(4 dropped: missing age; 1 with zero counts\\)", readLines(file.path(tmp, "z.txt")))), "cca n header must reflect zero-count removal")
+# 7. samples without reads are left out of both scripts, and the header names them: the output is that of the same input
+#    without these samples. adonis2, dbrda and rda on PhILR coordinates see them in the feature table (--counts), cca and
+#    rda on CLR counts in their own input. S06 has no age either; it counts as a sample without reads. Two such samples
+#    have no Bray-Curtis distance to each other (NaN)
+empty <- c("S06", "S10"); used <- setdiff(colnames(counts), empty)
+zt <- counts; zt[, empty] <- 0
+write_tsv <- function(x, name) { f <- file.path(tmp, name); write.table(cbind(`#OTU ID` = rownames(x), x), f, sep = "\t", quote = FALSE, row.names = FALSE); f }
+write_mat <- function(x, name) { f <- file.path(tmp, name); write.table(x, f, sep = "\t", col.names = NA, quote = FALSE); f }
+zc <- write_tsv(zt, "zero.tsv"); set.seed(7)
+zm <- matrix(rnorm(ncol(counts) * 10), ncol(counts), 10, dimnames = list(colnames(counts), sprintf("bal_%02d", 1:10)))   # stands in for PhILR
+zd <- as.matrix(suppressWarnings(vegdist(t(zt), "bray"))); expect(is.nan(zd["S06", "S10"]), "7: fixture check: two empty samples have no distance")
+for (k in list(list("adonis2", zd, zd[used, used]), list("dbrda", zd, zd[used, used]), list("rda", zm, zm[used, ]), list("rda", zt, zt[used]), list("cca", zt, zt[used]))) {
+  table_in <- is.data.frame(k[[2]]); id <- paste(k[[1]], if (table_in) "on counts" else "on a matrix")
+  files <- if (table_in) c(zc, write_tsv(k[[3]], "part.tsv")) else c(write_mat(k[[2]], "z_all_PhILR_coords.tsv"), write_mat(k[[3]], "z_part_PhILR_coords.tsv"))
+  o <- lapply(1:2, function(i) {
+    out <- file.path(tmp, paste0("z", i, ".txt")); unlink(out)
+    r <- run_script(if (k[[1]] == "adonis2") bm else co, c(if (k[[1]] != "adonis2") c("-t", k[[1]]), "-i", shQuote(files[i]), if (i == 1 && !table_in) paste0("--counts=", shQuote(zc)),
+                                                             "-m", shQuote(map), "-f", shQuote("condition + age"), "-p", "19", "-n", "z", "-o", shQuote(out)))
+    expect(r$status == 0, paste("7:", id, "failed:", paste(tail(r$stderr, 5), collapse = " ")))
+    readLines(out, warn = FALSE)
+  })
+  expect(o[[1]][1] == "# n = 56 (2 with zero counts: S06, S10; 2 dropped: missing age)" && o[[2]][1] == "# n = 56 (2 dropped: missing age)", paste("7:", id, "- the header must name the samples without reads; got:", o[[1]][1]))
+  expect(identical(o[[1]][-1], o[[2]][-1]), paste("7:", id, "must give the output of the input without these samples; it differs in:", paste(utils::head(setdiff(o[[1]][-1], o[[2]]), 3), collapse = " | ")))
+}
 
 
 # 8. rda on PhILR coordinates: the balances come from a random tree, so no balance arrows are drawn and the header says why
@@ -655,6 +669,7 @@ if (!nzchar(smk)) {
     expect(r$status == 0 && n == 5 && identical(k_args(r$out), cs[[3]]),
            paste0(what, ": expected 5 commands with ", cs[[3]], ", got ", n, ": ", paste(k_args(r$out), collapse = " | "), " ", paste(tail(r$out, 5), collapse = " ")))
   }
+  expect(sum(grepl("scripts/(beta_models|constrained_ordination)\\.R .* --counts=data/tsv/test\\.tsv ", r$out)) == 5, "both rules pass the feature table, in which the scripts find the samples without reads (part 7)")
   for (cs in list(list("[subject_ID, batch]", NULL, "Config key beta_models (model 'main'): blocks: give one mapping column for the permutation blocks, not ['subject_ID', 'batch']."),
                   list("true", NULL, "Config key beta_models (model 'main'): blocks: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations."),
                   list(NULL, "true", "Config key beta_blocks: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations."),

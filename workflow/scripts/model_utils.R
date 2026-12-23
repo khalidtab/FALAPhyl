@@ -946,6 +946,23 @@ formula_samples <- function(map, ids) {
   if (length(unknown)) stop("Samples not found in the mapping file: ", paste(head(unknown, 5), collapse = ", "), call. = FALSE)
   out <- map[match(ids, map$SampleID), , drop = FALSE]; rownames(out) <- out$SampleID; out
 }
+# The samples without any reads in a feature table (data/tsv/{sample}.tsv: features x samples), by their IDs; none without
+# a file. The models leave them out: such a sample has no community, but its alpha diversity (Shannon 0) and its distances
+# (Bray-Curtis 1 to every other sample) would count as data.
+empty_samples <- function(file) {
+  if (!nzchar(file)) return(character())
+  l <- readLines(file, warn = FALSE)
+  x <- utils::read.delim(text = l[!grepl("^# ", l)], quote = "", comment.char = "", check.names = FALSE)[-1]
+  names(x)[colSums(x) == 0]
+}
+# "n = 57 (1 with zero counts: S12; 2 dropped: missing age)": the number of samples used; those left out because they have
+# no reads (`empty`, their IDs, which `ids = FALSE` leaves out); and how many (`dropped`) were left out for a missing value
+# in one of the columns `miss`
+n_line <- function(n, dropped, miss, empty = character(), ids = TRUE) {
+  out <- c(if (length(empty)) paste0(length(empty), " with zero counts", if (ids) paste0(": ", paste(empty, collapse = ", "))),
+           if (dropped) sprintf("%d dropped: missing %s", dropped, paste(miss, collapse = ", ")))
+  if (length(out)) sprintf("n = %d (%s)", n, paste(out, collapse = "; ")) else sprintf("n = %d", n)
+}
 # ---- config key reference_levels (Task 11e) -----------------------------------------------------------------------
 # The rules pass the key as --reference_levels='<column>=<level>&...': each column and level URL-encoded (Python's
 # urllib.parse.quote(safe="")), every pair followed by '&' (optparse drops a trailing '='), only the listed columns the
@@ -1106,8 +1123,9 @@ expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
 # intercept_span (whether the columns span the intercept), centres). `extra`: more columns that must have a value.
 # `refs`: config key reference_levels (reference_levels_arg()): a listed text column that the model uses gets that level
 # first (reference_in_formula()); the result then also has references (column -> reference level of the listed columns
-# whose levels the model takes with that level first) and NOTE lines that name it (ruling 5).
-validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character()) {
+# whose levels the model takes with that level first) and NOTE lines that name it (ruling 5). `empty`: the IDs of the
+# samples that the caller has left out because they have no reads (empty_samples()); the header names them.
+validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character(), empty = character()) {
   pf <- parse_formula(rhs, colnames(map), consumer, where, map)
   stray <- stray_text(map, own_columns(pf)); pf$notes <- c(pf$notes, stray); done <- FALSE
   on.exit(if (!done) for (l in stray) message(sub("^# ", "", l)))   # often the reason why a check below stops
@@ -1117,10 +1135,10 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
   need <- unique(c(pf$vars, extra))
   keep <- if (length(need)) stats::complete.cases(map[, need, drop = FALSE]) else rep(TRUE, nrow(map))
   miss <- need[vapply(need, function(v) anyNA(map[[v]]), logical(1))]
-  header <- if (any(!keep)) sprintf("# n = %d (%d dropped: missing %s)", sum(keep), sum(!keep), paste(miss, collapse = ", ")) else sprintf("# n = %d", sum(keep))
+  header <- paste("#", n_line(sum(keep), sum(!keep), miss, empty))
   if (sum(keep) < 3) {
     nm <- colSums(is.na(map[, need, drop = FALSE])); nm <- nm[nm > 0]
-    fml_stop(where, sprintf("Only %d of the %d samples have a value in every column of the model (at least 3 are needed). Missing values: %s", sum(keep), nrow(map),
+    fml_stop(where, sprintf("Only %d of the %d samples%s have a value in every column of the model (at least 3 are needed). Missing values: %s", sum(keep), nrow(map), if (length(empty)) " with reads" else "",
                             if (length(nm)) paste(sprintf("'%s' in %s", names(nm), ifelse(nm == nrow(map), sprintf("all %d samples", nrow(map)), nm)), collapse = ", ") else "none"))
   }
   frame <- map[keep, , drop = FALSE]

@@ -20,11 +20,11 @@ calc <- function(metric, input = filt) {
   expect(r$status == 0 && file.exists(out), paste("alpha_generate.R failed for", metric, paste(r$stderr, collapse = " ")))
   out
 }
-run_lmm <- function(input, formula = "condition + age", random = "subject_ID", mapping = map, out = file.path(tmp, "out.txt")) {
+run_lmm <- function(input, formula = "condition + age", random = "subject_ID", mapping = map, out = file.path(tmp, "out.txt"), counts = "") {
   unlink(out)
   # --random= is the form rule alpha_lmm_ uses: Snakemake's {x:q} writes nothing at all for an empty string
   r <- run_script(lmm, c("-i", shQuote(input), "-m", shQuote(mapping), "-f", shQuote(formula), paste0("--random=", shQuote(random)),
-                         "-n", "main", "-o", shQuote(out)))
+                         if (nzchar(counts)) paste0("--counts=", shQuote(counts)), "-n", "main", "-o", shQuote(out)))
   r$out <- if (file.exists(out)) readLines(out, warn = FALSE) else character()
   r
 }
@@ -162,6 +162,22 @@ ok(r, "lmer with a non-finite value, written to a new folder")
 expect("# n = 56 (3 dropped: missing age)" %in% r$out, "non-finite: n header wrong")
 expect(any(grepl("^# also left out: 1 sample with a non-finite Shannon value \\(S10\\)", r$out)), "non-finite sample not reported")
 
+# 8b. samples without reads (--counts, the feature table) are left out, and the header names them: the output is that of the
+#     alpha file without them. Their Shannon index is 0, their InvSimpson is Inf; S06 has no age either
+zt <- read.delim(filt, check.names = FALSE); zt[c("S06", "S10")] <- 0
+zfilt <- write_tab(zt, file.path(tmp, "zero.tsv"))
+for (metric in c("Shannon", "InvSimpson")) for (random in c("subject_ID", "")) {
+  zcalc <- calc(metric, zfilt); a <- read.delim(zcalc, check.names = FALSE)
+  expect(all(a[a$Samples %in% c("S06", "S10"), metric] == if (metric == "Shannon") 0 else Inf), "8b: fixture check: the values of samples without reads")
+  part <- write_tab(a[!a$Samples %in% c("S06", "S10"), ], file.path(tmp, "calc_part.txt"))
+  r1 <- run_lmm(zcalc, random = random, counts = zfilt); r2 <- run_lmm(part, random = random)
+  ok(r1, paste("8b:", metric, "with --counts")); ok(r2, paste("8b:", metric, "without the samples"))
+  expect("# n = 56 (2 with zero counts: S06, S10; 2 dropped: missing age)" %in% r1$out && identical(r1$out[-2], r2$out[-2]),
+         paste0("8b: ", metric, " (random '", random, "'): samples without reads must be left out and named; got: ", r1$out[2], "; other lines that differ: ", paste(setdiff(r1$out[-2], r2$out), collapse = " | ")))
+}
+r <- run_lmm(calc("Shannon"), formula = "condition", random = "", counts = write_tab(within(zt, S06 <- S05), file.path(tmp, "zero1.tsv")))
+expect("# n = 59 (1 with zero counts: S10)" %in% r$out, paste("8b: a sample without reads and no missing value:", r$out[2]))
+
 # 9. factor x covariate interaction: the Type III main effect of condition is at the mean age, where the Tukey contrasts
 # are, not at age 0 (the data span 34-70). The planted slopes cross near the mean age, so condition differs only away from it.
 m9 <- read.delim(map, check.names = FALSE, stringsAsFactors = FALSE)
@@ -290,8 +306,8 @@ if (nzchar(smk)) {
   file.symlink(file.path(root, "workflow"), file.path(wd, "workflow"))
   file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(wd, "data"))
   writeLines(c("alpha_models:", "  - name: \"main model\"", "    formula: \"condition + age\"", "    random: \"subject_ID\""), file.path(wd, "space.yaml"))
-  smk_list <- function(configs) {
-    cmd <- sprintf("cd %s && %s -s workflow/snakefile --list --configfile %s 2>&1", shQuote(wd), shQuote(smk), paste(shQuote(configs), collapse = " "))
+  smk_list <- function(configs, args = "--list") {
+    cmd <- sprintf("cd %s && %s -s workflow/snakefile %s --configfile %s 2>&1", shQuote(wd), shQuote(smk), args, paste(shQuote(configs), collapse = " "))
     out <- suppressWarnings(system2("sh", c("-c", shQuote(cmd)), stdout = TRUE))
     list(status = if (is.null(attr(out, "status"))) 0 else attr(out, "status"), out = paste(out, collapse = "\n"))
   }
@@ -301,6 +317,10 @@ if (nzchar(smk)) {
   s <- smk_list(c(test_cfg, file.path(wd, "space.yaml")))
   expect(s$status != 0 && grepl("alpha_models", s$out) && grepl("'main model'", s$out),
          paste("a model name with a space must stop Snakemake at parse time, naming alpha_models and the name:", s$out))
+  # the rule passes the feature table, in which the script finds the samples without reads (8b), and the mapping file
+  file.copy(map, file.path(wd, "data", "test.txt")); file.create(file.path(wd, "data", "test.biom"))
+  s <- smk_list(test_cfg, "-n -p alpha_lmm"); cmd <- grep("scripts/alpha_lmm\\.R ", strsplit(s$out, "\n")[[1]], value = TRUE)
+  expect(s$status == 0 && length(cmd) == 8 && all(grepl(" --counts=data/tsv/test.tsv ", cmd, fixed = TRUE)), paste("rule alpha_lmm_ must pass the feature table:", s$status, length(cmd), cmd[1]))
 } else skip("test_alpha_lmm.R part 12 (the model name)", "snakemake", "FALAPHYL_SNAKEMAKE")
 
 # 13. (Task 11c) prepare_model() in model_utils.R is shared with the beta models, which check their blocks column on their

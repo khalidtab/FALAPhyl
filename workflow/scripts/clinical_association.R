@@ -47,6 +47,8 @@ read_features = function(f) {  # `biom convert --to-tsv` layout: optional "# ...
   read.delim(text = l[!grepl("^# ", l)], quote = "", comment.char = "", check.names = FALSE, row.names = 1)
 }
 counts = read_features(opt$input)
+empty = colnames(counts)[colSums(counts) == 0]        # samples without reads: MaAsLin 3 would take every feature as absent from them
+counts = counts[, !colnames(counts) %in% empty, drop = FALSE]
 map = read_mapping(opt$mapping, id = NULL)   # the ID column keeps the file's name, which messages use
 
 checks = list(list("variables", variable))
@@ -102,8 +104,7 @@ for (l in stray_text(md, own_columns(Pv))) message(sub("^# ", "", l))   # before
 # complete cases only; say how many samples were dropped and why
 ok = complete.cases(md)
 miss = used[vapply(used, function(v) anyNA(md[[v]]), logical(1))]
-n_line = if (any(!ok)) sprintf("n = %d (%d dropped: missing %s)", sum(ok), sum(!ok), paste(miss, collapse=", ")) else sprintf("n = %d", sum(ok))
-message(n_line)
+message(n_line(sum(ok), sum(!ok), miss, empty))
 md_all = md                                           # every sample, for the stop of a reference level whose samples were left out
 md = md[ok, , drop=FALSE]
 counts = counts[, ok, drop=FALSE]
@@ -369,7 +370,7 @@ short_names = function(x) {  # last two named ranks of a taxonomy string, unique
 }
 model_txt = sprintf("%s ~ %s%s  |  %s%s", "feature", Pv$rhs,
                     if (small_groups) sprintf("; prevalence: %s as %s", groups_txt, if (length(rgroup) > 1) "fixed effects" else "a fixed effect") else "",
-                    n_line, if (any(out$term != main_label)) "  |  interaction rows: see the table" else "")
+                    n_line(sum(ok), sum(!ok), miss, empty, ids = FALSE), if (any(out$term != main_label)) "  |  interaction rows: see the table" else "")
 sig = out[!is.na(out$qval) & out$qval < 0.25 & !flagged & out$term == main_label, , drop=FALSE]
 if (nrow(sig) == 0 || vkind == "group") {   # group(): a joint test of the levels, with no coefficient to plot
   p = ggplot() + annotate("text", x = 0, y = 0, size = 5, colour = "#191919",

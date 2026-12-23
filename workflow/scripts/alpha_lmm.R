@@ -15,6 +15,7 @@ source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model
 option_list = list(
   make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the columns of the formula, as the rule passes it: URL-encoded <column>=<level> pairs, each followed by '&' [default none]"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="Alpha diversity file from rule alpha_div_calc (Samples, then the metric)"),
+  make_option("--counts", type="character", default="", help="Feature table (data/tsv/{sample}.tsv); its samples without reads are left out [default none]"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
   make_option(c("-f", "--formula"), type="character", default=NULL, help="Right-hand side of the model, e.g. 'condition * visit + (1 | subject_ID)': any formula of base R and lme4 (write --formula=... when it starts with '-')"),
   make_option(c("-r", "--random"), type="character", default="", help="Mapping column for a random intercept, added to the formula as (1 | column), e.g. subject_ID; empty = none"),
@@ -64,7 +65,9 @@ alpha = read.delim(opt$input, check.names = FALSE, stringsAsFactors = FALSE, col
 metric = colnames(alpha)[2]
 ids = restore_ids(as.character(alpha[[1]]), map$SampleID)
 y = setNames(alpha[[2]], ids)
-bad = !is.finite(y)   # e.g. InvSimpson of an empty sample is Inf; lm/lmer would otherwise drop NaN silently or fail on Inf
+empty = intersect(ids, empty_samples(opt$counts))   # samples without reads: Observed and Shannon 0, InvSimpson Inf
+y = y[!ids %in% empty]; ids = names(y)
+bad = !is.finite(y)   # lm/lmer would drop NaN silently or fail on Inf
 
 # prepare_model() keeps the samples with a value in every model column and stops when fewer than 3 are left, without
 # saying why: name the columns whose missing values cause it (unknown sample IDs are left to prepare_model to report)
@@ -75,9 +78,9 @@ if (length(cols) && all(ids %in% map$SampleID)) {
   if (n_ok < 3) {
     nmiss = colSums(is.na(rows))
     gaps = cols[nmiss > 0]
-    if (!length(gaps)) stop(sprintf("Only %d sample(s) have a finite %s value; at least 3 are needed.", nrow(rows), metric), call.=FALSE)
-    fail(sprintf("Only %d of the %d samples have a value in every column of the model (at least 3 are needed). Missing values: %s",
-                 n_ok, nrow(rows), paste(sprintf("'%s' in %s", gaps, ifelse(nmiss[gaps] == nrow(rows), sprintf("all %d samples", nrow(rows)),
+    if (!length(gaps)) stop(sprintf("Only %d sample(s)%s have a finite %s value; at least 3 are needed.", nrow(rows), if (length(empty)) " with reads" else "", metric), call.=FALSE)
+    fail(sprintf("Only %d of the %d samples%s have a value in every column of the model (at least 3 are needed). Missing values: %s",
+                 n_ok, nrow(rows), if (length(empty)) " with reads" else "", paste(sprintf("'%s' in %s", gaps, ifelse(nmiss[gaps] == nrow(rows), sprintf("all %d samples", nrow(rows)),
                                                                      nmiss[gaps])), collapse = ", ")),
          paste(unique(ifelse(gaps == random, "random", "formula")), collapse = "/"))
   }
@@ -95,7 +98,7 @@ if (length(cols) && all(ids %in% map$SampleID)) {
 # The complete cases of the model's columns; text columns become factors, levels in formula_levels() order. TRUE/FALSE
 # columns stay logical (functions of them see TRUE and FALSE); lm, lmer and emmeans code a bare one as a factor, so it
 # gets sum-to-zero contrasts in the lm Type III tests and pairwise contrasts of its own
-v = validate_formula(rhs, formula_samples(map, ids[!bad]), "alpha", where, refs = reference_levels_arg(opt$reference_levels))   # Task 11e: config key reference_levels
+v = validate_formula(rhs, formula_samples(map, ids[!bad]), "alpha", where, refs = reference_levels_arg(opt$reference_levels), empty = empty)   # Task 11e: config key reference_levels
 logged = metric %in% c("Observed", "Chao1")
 label = if (logged) sprintf("log1p(%s)", metric) else metric
 d = v$frame

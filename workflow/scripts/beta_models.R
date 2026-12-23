@@ -10,6 +10,7 @@ source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model
 option_list = list(
   make_option("--reference_levels", type="character", default="", help="Config key reference_levels for the columns of the formula, as the rule passes it: URL-encoded <column>=<level> pairs, each followed by '&' [default none]"),
   make_option(c("-i", "--input"), type="character", default=NULL, help="Distance matrix (tsv, from rule beta_div)"),
+  make_option("--counts", type="character", default="", help="Feature table (data/tsv/{sample}.tsv); its samples without reads are left out [default none]"),
   make_option(c("-m", "--mapping"), type="character", default=NULL, help="Mapping file"),
   make_option(c("-f", "--formula"), type="character", default=NULL, help="Right-hand side of the model, e.g. 'condition + age'; give it as --formula=<text> when it starts with '-'"),
   make_option(c("-b", "--by"), type="character", default="margin", help="terms | margin | onedf | none [default %default]"),
@@ -28,10 +29,11 @@ if (!opt$blocks_key %in% c("beta_models", "beta_blocks", "unset")) stop("-K must
 blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else trimws(opt$blocks)
 
 D = read_matrix(opt$input)
+empty = intersect(rownames(D), empty_samples(opt$counts))
 map0 = read_mapping(opt$mapping)
 blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
 where = paste0("config key beta_models", if (nzchar(opt$name)) paste0(" (model '", opt$name, "')"), ": formula")
-v = validate_formula(opt$formula, formula_samples(map0, rownames(D)), "adonis2", where, refs = reference_levels_arg(opt$reference_levels))   # the shared validator (model_utils.R)
+v = validate_formula(opt$formula, formula_samples(map0, rownames(D)[!rownames(D) %in% empty]), "adonis2", where, refs = reference_levels_arg(opt$reference_levels), empty = empty)   # the shared validator (model_utils.R)
 if (!nzchar(v$fixed)) fml_stop(where, sprintf("The formula '%s' has no terms to test, e.g. condition + age", v$rhs))
 bf = formula_blocks(v, blocks, opt$blocks_key, opt$name, where)    # strata(g), Error(g) or cluster(g): the blocks g
 blocks = bf$blocks; blocks_key = bf$key

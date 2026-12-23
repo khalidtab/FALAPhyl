@@ -115,6 +115,7 @@ rule adonis2_model: # PERMANOVA with several variables in one model (adonis2); o
       model="[^/–]+"
    input:
       dist="data/distance/beta_div/{sample}–{dist}.tsv",
+      counts="data/tsv/{sample}.tsv",   # shows the samples without reads, which are left out
       map="data/{sample}.txt"
    output:
       report("data/distance/ADONIS_models/{sample}/adonis2–{dist}–{model}.txt",
@@ -140,7 +141,7 @@ rule adonis2_model: # PERMANOVA with several variables in one model (adonis2); o
       "data/logs/ADONIS2–{sample}–{dist}–{model}.txt"
    message: "Beta diversity - {wildcards.dist}: Calculating the adonis2 model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/beta_models.R -i {input.dist:q} -o {output:q} -m {input.map:q} --formula={params.formula:q} -b {params.by} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/beta_models.R -i {input.dist:q} --counts={input.counts:q} -o {output:q} -m {input.map:q} --formula={params.formula:q} -b {params.by} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 def _ordination_input(wildcards):
     if wildcards.method == "dbrda":
@@ -158,6 +159,7 @@ rule constrained_ordination_: # dbRDA on a distance matrix, RDA on CLR counts or
       model="[^/–]+"
    input:
       table=_ordination_input,
+      counts="data/tsv/{sample}.tsv",   # shows the samples without reads, which are left out
       map="data/{sample}.txt"
    output:
       txt=report("data/distance/ORDINATION/{sample}/{method}–{dist}–{model}.txt",
@@ -193,7 +195,7 @@ rule constrained_ordination_: # dbRDA on a distance matrix, RDA on CLR counts or
       "data/logs/ORDINATION–{sample}–{method}–{dist}–{model}.txt"
    message: "Beta diversity - {wildcards.dist}: Constrained ordination ({wildcards.method}) for model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/constrained_ordination.R -t {wildcards.method} -i {input.table:q} -o {output.txt:q} -s {output.svg:q} -m {input.map:q} --formula={params.formula:q} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} -x {params.width} -y {params.height} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/constrained_ordination.R -t {wildcards.method} -i {input.table:q} --counts={input.counts:q} -o {output.txt:q} -s {output.svg:q} -m {input.map:q} --formula={params.formula:q} -k {params.blocks} -K {params.blocks_key} -u {params.subject} -p {params.perms} -n {wildcards.model:q} -x {params.width} -y {params.height} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 rule beta_models:
    input:

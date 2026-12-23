@@ -32,6 +32,7 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
       model="[^/–]+"
    input:
       alpha="data/alpha_div/calc_{sample}–{alpha}.txt",
+      counts="data/tsv/{sample}.tsv",   # shows the samples without reads, which are left out
       map="data/{sample}.txt"
    output:
       report("data/alpha_div/models/{sample}/{alpha}–{model}.txt",
@@ -51,7 +52,7 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
       "data/logs/alpha_lmm–{sample}–{alpha}–{model}.txt"
    message: "Alpha diversity - {wildcards.alpha}: Fitting the model {wildcards.model} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
+      "Rscript --vanilla ./workflow/scripts/alpha_lmm.R -i {input.alpha:q} --counts={input.counts:q} -m {input.map:q} --formula={params.formula:q} --random={params.random:q} -n {wildcards.model:q} -o {output:q} --reference_levels={params.reference_levels:q} > {log:q} 2>&1"
 
 rule alpha_lmm:
    input:

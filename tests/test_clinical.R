@@ -115,6 +115,16 @@ expect(sum(!is.na(r$tab$qval[r$tab$model == "abundance"])) > 50, "smoking abunda
 expect(any(grepl("smoking (yes vs no) does not vary within subject_ID groups", r$log, fixed = TRUE)), "the log must say that smoking has no prevalence estimate")
 expect(any(grepl("smoking, prevalence model: 0 features tested", r$log, fixed = TRUE)), "the log must not count untested prevalence rows")
 
+# 2e. samples without reads are left out, and the log names them (S06 has no age either): the table is that of the input
+#     without them. MaAsLin 3 keeps such a sample, and its prevalence model then takes every feature as absent from it
+zt <- read.delim(tsv, skip = 1, check.names = FALSE); zt[c("S06", "S10")] <- 0
+write_tsv <- function(x, name) { f <- file.path(tmp, name); write.table(x, f, sep = "\t", quote = FALSE, row.names = FALSE); f }
+r <- run_ca("condition", covariates = "age", name = "zero", table = write_tsv(zt, "zero_table.tsv"))
+r2 <- run_ca("condition", covariates = "age", name = "part", table = write_tsv(zt[!names(zt) %in% c("S06", "S10")], "part_table.tsv"))
+expect(r$status == 0 && r2$status == 0, failed("samples without reads", if (r$status) r else r2))
+expect(any(r$log == "n = 56 (2 with zero counts: S06, S10; 2 dropped: missing age)") && identical(r$tab, r2$tab),
+       paste("samples without reads must be left out and named; got:", grep("^n = ", r$log, value = TRUE), "- N in the table:", paste(unique(r$tab$N), collapse = ", ")))
+
 # 3. Review Focus 1: a name that is not a mapping-file column stops with the column and the config key
 bad <- list(variables = c("not_a_col", "", ""), covariates = c("probing_depth", "age,not_a_col", ""),
             random_effect = c("probing_depth", "", "not_a_col"))
