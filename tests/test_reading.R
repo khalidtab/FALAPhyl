@@ -144,9 +144,9 @@ both("alpha_div_subjectlevel_nonparam.R", function(k) c("-i", path(k, "_Observed
 expect(any(grepl(">n = 8 ", lines_of(path("num_pairs/A_B.svg")), fixed = TRUE)), "6: the 8 subjects of A and B are compared")
 
 # ---- 7. the older scripts that read distances and feature tables --------------------------------------------------------
-ids <- list(num = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24))
+ids <- list(num = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24), signs = paste0("S", c("'", "#"), 1:24))
 write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)            # text.txt has a #q2:types row too
-for (k in c("zeros", "count")) {
+for (k in c("zeros", "count", "signs")) {
   rename(k, ids[[k]])
   for (f in c(".tsv", "_bray.tsv")) writeLines(swap(lines_of(path("plain", f)), ids[[k]]), path(k, f))
 }
@@ -167,7 +167,7 @@ older("NMDS.R", function(k) c("-i", path(k, "_bray.tsv"), by_group(k), "-o", pat
       lines = function(f) sub("cx='.*' cy='.*' r=", "", drawn("<circle")(f)))      # NMDS starts at random: the points and their colors, not their places
 older("PCoA.R", function(k) c("-i", path(k, "_bray.tsv"), by_group(k), "-o", path(k, "_pcoa.svg"), size), "pcoa.svg", ks = c("num", "zeros"), lines = drawn("<circle|<text"))
 for (f in c("num_nmds.svg", "num_pcoa.svg")) for (i in ids_num) expect(any(grepl(paste0(">", i, "</text>"), lines_of(path(f, "withnames.svg")), fixed = TRUE)), paste("7: the plot with names shows sample", i, "in", f))
-older("adonis_anosim_betadisper.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-g", "condition", "-c", "_color", "-t", "adonis", "-o", path(k, "_adonis.txt"), size), "adonis.txt",
+older("adonis_anosim_betadisper.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-g", "condition", "-c", "_color", "-t", "adonis", "-o", path(k, "_adonis.txt"), size), "adonis.txt", ks = c("num", "signs"),
       lines = function(f) sub("\t[^\t]*$", "", lines_of(f)))                          # without the p-value of the random permutations
 older("Dunn.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-c", "condition", "-o", path(k, "_dunn.txt")), "dunn.txt", ks = c("num", "text"))
 older("friedman.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-c", "condition", "-s", "subject_ID", "-o", path(k, "_friedman.txt")), "friedman.txt", ks = c("num", "text"))

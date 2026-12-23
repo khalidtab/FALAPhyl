@@ -34,7 +34,7 @@ output_for_pcoa = opt$pcoa
 mywidth = as.numeric(opt$width)
 myheight = as.numeric(opt$height)
 
-dis = read.table(dissimilarity,sep="\t",head=TRUE,row.names = 1,colClasses=c(X="character")) %>% as.dist(.)
+dis = read.delim(dissimilarity,sep="\t",head=TRUE,row.names = 1,colClasses=c(X="character")) %>% as.dist(.)
 
 # Prepare the mapping file
 map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t"))
