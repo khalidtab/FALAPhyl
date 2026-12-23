@@ -118,9 +118,9 @@ expect(r$status != 0 && any(grepl("WARNING: column 'age' is mostly numbers but a
 
 # ---- 5. the model scripts on the plain files and on the files of IDs like 1.10, with a #q2:types row and a nameless column
 m <- map0; m[[1]] <- ids_num; write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)
-both <- function(name, args, made) {
+both <- function(name, args, made, part = 5) {
   for (k in c("plain", "num")) run(name, args(k))
-  for (f in made) expect(identical(lines_of(path("num_", f)), swap(lines_of(path("plain_", f)), ids_num)), paste0("5: ", name, " must give the numbers of the plain files (", f, ")"))
+  for (f in made) expect(identical(lines_of(path("num_", f)), swap(lines_of(path("plain_", f)), ids_num)), paste0(part, ": ", name, " must give the numbers of the plain files (", f, ")"))
 }
 both("beta_models.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-f", "condition + age", "-p", "19", "-o", path(k, "_adonis2.txt")), "adonis2.txt")
 expect(any(grepl("^age\t1\t", lines_of(path("num_adonis2.txt")))), "5: age has 1 Df with a #q2:types row")
@@ -135,5 +135,12 @@ both("batch_effects.R", function(k) c("-t", "diagnose", "-i", path(k, "_bray.tsv
 both("batch_effects.R", function(k) c("-t", "correct", "-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-b", "batch", "-g", "condition", "-o", path(k, "_corrected.tsv"), "-a", path(k, "_corrected.txt")), "corrected.tsv")
 expect(identical(sub("\t.*", "", lines_of(path("num_corrected.txt"))), c("#SampleID", "#q2:types", ids_num)), "5: the corrected mapping file keeps every sample")
 both("clinical_association.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-v", "probing_depth", "-c", "age", "-o", path(k, "_clinical.tsv"), "-s", path(k, "_clinical.svg")), "clinical.tsv")
+
+# ---- 6. the older scripts that read the alpha diversity files: 1.1 and 1.10 are two samples there too --------------------
+write_map(m, path("num.txt")); for (k in c("plain", "num")) dir.create(path(k, "_pairs"))
+both("alpha_div_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_stats.txt")), "stats.txt", part = 6)
+both("alpha_plot.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-c", "condition_color", "-o", path(k, "_plot.svg"), "-x", "8", "-y", "8"), "plot.svg", part = 6)
+both("alpha_div_subjectlevel_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-p", "subject_ID", "-o", path(k, "_pairs")), "pairs/A_B.svg", part = 6)
+expect(any(grepl(">n = 8 ", lines_of(path("num_pairs/A_B.svg")), fixed = TRUE)), "6: the 8 subjects of A and B are compared")
 
 unlink(tmp, recursive = TRUE)

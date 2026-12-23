@@ -24,8 +24,8 @@ alpha = opt$input
 group = opt$group
 output = opt$output
 
-map = suppressMessages(read_tsv(map))
-alpha = suppressMessages(read_tsv(alpha))
+map = suppressMessages(read_tsv(map, col_types = cols(`#SampleID` = "c"))) # Sample IDs as text: read as numbers, 1.1 and 1.10 would be the same
+alpha = suppressMessages(read_tsv(alpha, col_types = cols(Samples = "c")))
 
 # Merge then keep only the pertinent columns
 myNames = c("#SampleID","alpha")

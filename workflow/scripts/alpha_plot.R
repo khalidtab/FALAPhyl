@@ -33,9 +33,9 @@ color = opt$color
 mywidth = as.numeric(opt$width)
 myheight = as.numeric(opt$height)
 
-alpha_table = suppressMessages(read_tsv(alpha))
+alpha_table = suppressMessages(read_tsv(alpha, col_types = cols(Samples = "c"))) # Sample IDs as text: read as numbers, 1.1 and 1.10 would be the same
 typeOfAlpha = colnames(alpha_table)[2]
-map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t"))
+map = suppressMessages(read.csv(mapping_file, skip=0, header=T, sep="\t", colClasses = c(X.SampleID = "character")))
 
 
 test = merge(alpha_table,map,by.x="Samples",by.y="X.SampleID",sort = TRUE)

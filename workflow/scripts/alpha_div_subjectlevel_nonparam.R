@@ -27,9 +27,9 @@ group = opt$group
 output = opt$output 
 patientID = opt$patientID 
 
-map = suppressMessages(read_tsv(map))
+map = suppressMessages(read_tsv(map, col_types = cols(`#SampleID` = "c"))) # Sample IDs as text: read as numbers, 1.1 and 1.10 would be the same
 colnames(map)[1] = "SampleID"
-alpha = suppressMessages(read_tsv(alpha))
+alpha = suppressMessages(read_tsv(alpha, col_types = cols(Samples = "c")))
 alphaDivType = colnames(alpha)[2]
 # Merge then keep only the pertinent columns
 myNames = c("SampleID","alpha")
