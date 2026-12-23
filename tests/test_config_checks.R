@@ -98,5 +98,9 @@ expect(identical(plain$plan, listed$plan), paste("2: single values must plan the
 # A key without a value is not taken for an empty list: alpha then stops, as before, and does not end with nothing done
 r <- run_smk(d, "-s workflow/snakefile alpha --config mysample=")
 expect(r$status != 0, "2: a mysample without a value must stop the run")
+# Without repeated measures subjectID has no value. Then the jobs of paired_alpha and paired_beta fail, and with --keep-going
+# all others finish: so Snakemake must be able to plan them all.
+r <- run_smk(d, "-s workflow/snakefile alpha beta breakdown network diff paired_alpha paired_beta paired_diff --configfile values.yaml --config subjectID=")
+expect(r$status == 0, paste("2: a subjectID without a value must not stop the other targets:", paste(tail(r$out, 5), collapse = " | ")))
 
 unlink(tmp, recursive = TRUE)

@@ -17,7 +17,7 @@ rule patient_level_alpha_comparison:
               "Method": "{alpha}",
               "Grouping category": "{group}"})
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group] + config["subjectID"]),   # mapping_file.py
+      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
       subjectID=expand("{subjectID}",subjectID=config["subjectID"]),
       reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    log:
@@ -49,7 +49,7 @@ rule patient_level_betapart:
               "Method": "{distance}",
               "Grouping category": "{group}"})
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group] + config["subjectID"]),   # mapping_file.py
+      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
       subjectID=expand("{subjectID}",subjectID=config["subjectID"])
    log:
       "data/logs/ptlevel_beta–{sample}–{distance}–{group}.txt"
@@ -75,7 +75,7 @@ rule friedman: # Plots the beta diversity distances using the Non-Metric Dimensi
       "data/logs/Friendman_Dunn_{sample}–{dist}–{group}.log"
    message: "Beta diversity - {wildcards.dist}: Calculating distances between groups based on Friedman's nonparametric test, then performing Dunn's multiple comaparison for variable {wildcards.group} in {wildcards.sample}"
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group] + config["subjectID"]),   # mapping_file.py
+      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
       subjectID=expand("{subjectID}",subjectID=config["subjectID"])
    shell:
       "Rscript --vanilla ./workflow/scripts/friedman.R -i {input} -o {output} -m data/{wildcards.sample}.txt -c {wildcards.group} -s {params.subjectID} > {log} 2>&1 "
