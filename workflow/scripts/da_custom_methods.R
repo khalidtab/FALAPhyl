@@ -157,8 +157,9 @@ abc2_options <- function(json = "") {
 #    h, N holds the directions c of W for which h * c is in the span of the intercept, the compared column and the
 #    columns of the terms that stay, and C those of N with one value in the first group plus those with one value in the
 #    second. A direction of N beyond C lets c's effect differ between the groups, so that the comparison would be tested
-#    where c is 0 (age_B, age in one group and 0 in the other, with age; (age + bmi) in one group, with age and bmi): with
-#    what the intercept, the compared column and W hold taken out of h * c and of each term's basis, the terms in the
+#    at one value of c, where the column that holds h * c is 0 (age_B, age in one group and 0 in the other, with age: at
+#    age 0; age - 50 in one group and 0 in the other, with age: at age 50; (age + bmi) in one group, with age and bmi):
+#    with what the intercept, the compared column and W hold taken out of h * c and of each term's basis, the terms in the
 #    shortest combination that gives h * c leave, again until none does. A direction of C is the exception below. This
 #    does not see a nonlinear function of a covariate in one group and constant in the other (age^2 in one group and 0 in
 #    the other, with age), nor a product carried by a column that itself varies within both groups (age times a number
@@ -501,7 +502,7 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
           add(w, sprintf("covariate%s %s %s the compared column %s times %s in %s, so the comparison would be tested %s; left out of this comparison's fits.",
                          s_(length(w), "", "s"), paste(labs[w], collapse = ", "), s_(length(w), "holds", "together hold"), group_col,
                          if (length(h$names) == 1) h$names else paste("a combination of", and_(h$names)), IN,
-                         if (length(h$names) > 1) "where that combination is 0" else if (h$num) paste0("where ", h$names, " is 0") else paste("at one level of", h$names)))
+                         if (length(h$names) > 1) "at a fixed value of that combination" else paste(if (h$num) "at a fixed value of" else "at one level of", h$names)))
           done <- c(done, w)
         }
         if (!length(done)) break
@@ -602,7 +603,8 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
 # combination of the terms' bases (.abc2_basis()) that gives h * c, both net of the intercept, g and W. names: the
 # smallest set of anchors that makes up those directions plus some of C's, which change nothing there (h * c is in the
 # span of the intercept, g and W for c in C) (mapping-file columns, else R's variables, else terms; of sets as small,
-# the first in byte order of the names), num FALSE for one text column or factor.
+# the first in byte order of the names). num: whether there is one name and it has values and not levels: a number, or a
+# term with a number in it (smoking:age).
 .abc2_products <- function(live, E, X, cov_term, fs, tv, g, Gd, cols, colm, labs, um, numv, tol = 1e-7) {
   if (!length(live) || nlevels(g) < 2) return(list())
   an <- list(); kind <- character(); nm <- character(); num <- logical()
@@ -612,7 +614,7 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
       an[[length(an) + 1]] <<- M; kind <<- c(kind, k); nm <<- c(nm, name); num <<- c(num, isnum)
     }
   }
-  for (t in live) add(X[, cov_term == t, drop = FALSE], "term", labs[t], all(vapply(fs[[t]], numv, NA)))
+  for (t in live) add(X[, cov_term == t, drop = FALSE], "term", labs[t], any(vapply(fs[[t]], numv, NA)))
   for (e in unique(unlist(fs[live]))) add(cols(e), "var", e, numv(e))
   for (m in unique(unlist(tv[E]))) add(colm(m), "col", m, is.numeric(um[[m]]))
   if (!length(an)) return(list())
@@ -715,8 +717,9 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   o <- abc2_options(json)
   usual <- factor(as.character(vec))
   if (nlevels(vec) == 2 && levels(usual)[1] != levels(vec)[1]) {
-    message("abc2: ", comparison, " is fitted with ", levels(usual)[1], " as ANCOM-BC2's reference, as without config key reference_levels (its p-values ",
-            "change with the reference); the signs of logFC and W are turned, so that they compare ", levels(vec)[2], " with ", levels(vec)[1], ", the key's reference.")
+    message(code, ": NOTE: ", comparison, " is fitted with ", levels(usual)[1], " as ANCOM-BC2's reference, as without config key reference_levels, so the key ",
+            "does not change the p-values (ANCOM-BC2 gives other p-values with ", levels(vec)[1], " as its reference). Only the signs of logFC and W are turned: ",
+            "they compare ", levels(vec)[2], " with ", levels(vec)[1], ", the key's reference.")
     o$turn <- TRUE
     vec <- usual
     out$vec <- vec

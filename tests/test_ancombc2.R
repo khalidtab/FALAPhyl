@@ -121,6 +121,13 @@ expect(all(r2$pval.adj[fail_ss] == 1) && any(r2$q[fail_ss] < 1) && isTRUE(all.eq
 expect(all(r2r$pval[fail_ss] == 1) && isTRUE(all.equal(r2r$pval[!fail_ss], r2$pval[!fail_ss])) &&
        isTRUE(all.equal(r2r$pval.adj, r2$pval.adj)), "1b: abc2r pval is abc2's with p = 1 where passed_ss is FALSE")
 expect(identical(unique(r2r$Method), "ANCOM-BC2 robust (abc2r)") && identical(unique(r2$Method), "ANCOM-BC2 (abc2)"), "1b: Method labels")
+# diff and diff_robust are ancombc2()'s own: diff_robust is FALSE for a taxon with diff TRUE that fails the sensitivity analysis
+x <- .da_prep(ct, pred)
+fit <- quiet(ANCOMBC::ancombc2(data = x$counts, taxa_are_rows = TRUE, meta_data = x$meta, fix_formula = "predictor",
+  p_adj_method = "BH", prv_cut = 0, lib_cut = 0, n_cl = 1, verbose = FALSE))$res
+i <- match(x$safe, fit$taxon)
+expect(any(r2$diff & !r2$diff_robust) && identical(r2$diff, fit$diff_predictorB[i]) && identical(r2$diff_robust, fit$diff_robust_predictorB[i]),
+       paste("1b: diff and diff_robust are not ancombc2()'s own:", sum(r2$diff), "and", sum(r2$diff_robust), "TRUE, not", sum(fit$diff_predictorB), "and", sum(fit$diff_robust_predictorB)))
 # the predictor's levels set ANCOM-BC2's reference: B first gives A - B. With two groups of 20 and no covariate (or only
 # factor covariates split alike between the groups, as smoking is) only the sign changes. With groups of different sizes (20 A, the first 12 B), a numeric covariate (age) or a factor split
 # unevenly between the groups (fimb: y in 25% of A and 75% of B), p, q and the size of logFC change too: ANCOMBC 2.16.0's
@@ -156,14 +163,15 @@ bad <- names(des)[!vapply(names(des), function(k) identical(colnames(rba[[k]]), 
 expect(!length(bad), paste("1b: abc2 with B first through abc2_job() is not the fit with A first with logFC and W turned:", paste(bad, collapse = ", ")))
 # abc2_job() says so in the log, once; it says nothing when the key's reference is the first group without the key (or
 # when there is no key: abc2_job() gets the same levels then)
-turned <- paste0("abc2: A!B is fitted with A as ANCOM-BC2's reference, as without config key reference_levels (its p-values change with the reference); ",
-                 "the signs of logFC and W are turned, so that they compare A with B, the key's reference.")
-logs_of <- function(lv) { m <- character()
-  withCallingHandlers(suppressWarnings(abc2_job("abc2", "", mfi, ct, factor(ab$condition, levels = lv), as.list(colnames(ct)), "condition", "A!B")),
+turned <- paste0("abc2: NOTE: A!B is fitted with A as ANCOM-BC2's reference, as without config key reference_levels, so the key does not change the p-values ",
+                 "(ANCOM-BC2 gives other p-values with B as its reference). Only the signs of logFC and W are turned: they compare A with B, the key's reference.")
+logs_of <- function(lv, code = "abc2") { m <- character()
+  withCallingHandlers(suppressWarnings(abc2_job(code, "", mfi, ct, factor(ab$condition, levels = lv), as.list(colnames(ct)), "condition", "A!B")),
                       message = function(e) { m <<- c(m, conditionMessage(e)); invokeRestart("muffleMessage") })
   m }
-mba <- logs_of(c("B", "A")); mab <- logs_of(c("A", "B"))
-expect(identical(mba, paste0(turned, "\n")) && !length(mab), paste("1b: abc2_job()'s log line on the order of the fit:", paste(c(mba, "|", mab), collapse = " ")))
+mba <- logs_of(c("B", "A")); mab <- logs_of(c("A", "B")); mbr <- logs_of(c("B", "A"), "abc2r")
+expect(identical(mba, paste0(turned, "\n")) && !length(mab) && identical(mbr, sub("^abc2:", "abc2r:", mba)),
+       paste("1b: abc2_job()'s log line on the order of the fit:", paste(c(mba, "|", mab, "|", mbr), collapse = " ")))
 # DA_test.R (rule testDA_abc2) and DApair_test.R (testDApair_abc2) with config key reference_levels (Task 11e): with B, the
 # table without the key with logFC and W turned, and the column reference (B) at the end, and abc2_job()'s line once in
 # the log; with A, the table without the key and reference A, and no such line (age as covariate, with which ANCOM-BC2
@@ -259,6 +267,7 @@ m0$wmiss <- ifelse(n0 %in% 21:24, NA, m0$w); m0$agefull <- ifelse(is.na(m0$age),
 isA <- m0$condition == "A"; isB <- m0$condition == "B"
 m0$clinicY <- ifelse(n0 == 1, NA, m0$clinicX); m0$clinicM <- ifelse(n0 == 30, NA, m0$clinic); m0$clinM <- ifelse(n0 == 30, NA, m0$clin)
 m0$bmi <- round(22 + 3 * cos(n0 * 0.7) + 0.05 * n0, 2); m0$s_B <- (m0$age + m0$bmi) * isB; m0$c_B <- (m0$age + 10 * (m0$smoking == "yes")) * isB
+m0$sa_B <- m0$age * (m0$smoking == "yes") * isB; m0$lage_B <- log(m0$age) * isB; m0$age50_B <- (m0$age - 50) * isB; m0$age_0 <- m0$age - mean(m0$age, na.rm = TRUE)
 m0$agesq_B <- m0$age^2 * isB; m0$vage <- m0$age * m0$vis; m0$dur <- ifelse(isB, round(abs(sin(n0 * 1.3)) * 10, 1), 0)
 m0$doseA <- ifelse(isA, round(2 + abs(cos(n0)), 2), 0); m0$clinic3 <- ifelse(isA, ifelse(n0 %% 3 == 0, "c2", "c1"), ifelse(n0 %% 3 == 0, "c3", "c1"))
 m0$fa <- ifelse(n0 %% 2 == 0, "p", "q"); m0$fb <- ifelse(isB & !(n0 %in% 21:24), ifelse(m0$fa == "p", "q", "p"), m0$fa)   # (fa, fb): one group each, but in S21-S24
@@ -313,7 +322,7 @@ expect(!length(bad), paste("1d: covariates that give the compared column leave w
 # every term that contains a factor whose values give the compared column leaves with it. leak(cv, x): whether the kept
 # design holds the compared column times the column x (g * x in the span of the intercept, g, x and the kept columns but
 # not in that of the intercept, g and x; x = age, a text x by each level's indicator), so that x's effect could differ
-# between the groups and the comparison would be tested where x is 0. It sees x only: the rules do not see a nonlinear
+# between the groups and the comparison would be tested at one value of x. It sees x only: the rules do not see a nonlinear
 # function of a covariate in one group and constant in the other (age^2 in B with age), nor a product carried by a column
 # that itself varies within both groups (vage, age in A and 2 * age in B, with age); see leakW() below
 gab <- as.numeric(ab$condition == "B")
@@ -378,7 +387,10 @@ expect(!length(bad) && identical(unname(ct1$labels), "treat") && all(ct1$keep) &
 # * age) on A!C; I(clinic == 'c2'):age and I(clinic == 'c3'):age, clinic giving it by itself; I(a * age) and I(b * age),
 # a + b being the compared column), as do the terms that contain one of R's variables that give it together (a:age and
 # b:age) and a term that holds the compared column times another covariate (age_B with age, also when age leaves with w;
-# smk_B, 1 for the smokers of B, with smoking): no term that stays lets age's or smoking's effect differ between the groups
+# smk_B, 1 for the smokers of B, with smoking; sa_B, the age of the smokers of B, with smoking * age; lage_B, log(age) in B,
+# with log(age):bmi): no term that stays lets age's or smoking's effect differ between the groups. The WARNING says that the
+# comparison would be tested at one value of age, not which: it is 0 with age_B, 50 with age50_B (age - 50 in B), and not 0
+# for age_0 (age minus its mean) with age_B. A term with a number in it (smoking:age) has values, not levels
 colpg <- function(m, cmp = "A!B") sprintf("column %s has one value per group in the samples of %s, so it cannot be separated from the comparison; every covariate built from it is left out of this comparison's fits.", m, cmp)
 holds <- function(t, x, at) sprintf("covariate %s holds the compared column condition times %s in the samples of A!B, so the comparison would be tested %s; left out of this comparison's fits.", t, x, at)
 colab <- "columns a, b together give the compared column condition in the samples of A!B (a combination of them and the intercept equals it), so they cannot be separated from the comparison; every covariate built from them is left out of this comparison's fits."
@@ -389,9 +401,12 @@ pv <- list(list("age + I(visit * age)", "age", c(colpg("visit"), contains("visit
            list("a:age + b:age + age", "age", c(gives(c("a", "b")), contains("a", "a:age"), contains("b", "age:b"))),
            list("I(clinic == 'c2'):age + I(clinic == 'c3'):age + age", "age", c(colgv("clinic"), contains("clinic", paste0(ic[1], ":age")), contains("clinic", paste0("age:", ic[2])))),
            list("I(a * age) + I(b * age) + age", "age", c(colab, contains("a", "I(a * age)"), contains("b", "I(b * age)"))),
-           list("age + age_B", "age", holds("age_B", "age", "where age is 0")), list("age_B + age", "age", holds("age_B", "age", "where age is 0")),
+           list("age + age_B", "age", holds("age_B", "age", "at a fixed value of age")), list("age_B + age", "age", holds("age_B", "age", "at a fixed value of age")),
+           list("age + age50_B", "age", holds("age50_B", "age", "at a fixed value of age")), list("age_0 + age_B", "age_0", holds("age_B", "age_0", "at a fixed value of age_0")),
            list("smoking + smk_B", "smokingyes", holds("smk_B", "smoking", "at one level of smoking")),
-           list("w + age + age_B", character(), c(on_s(gives(c("w", "age")), 38, "w, age"), on_s(holds("age_B", "age", "where age is 0"), 38, "age_B"))))
+           list("smoking * age + sa_B", c("smokingyes", "age", "smokingyes:age"), holds("sa_B", "smoking:age", "at a fixed value of smoking:age")),
+           list("log(age):bmi + lage_B", "log(age):bmi", holds("lage_B", "log(age)", "at a fixed value of log(age)")),
+           list("w + age + age_B", character(), c(on_s(gives(c("w", "age")), 38, "w, age"), on_s(holds("age_B", "age", "at a fixed value of age"), 38, "age_B"))))
 bad <- unlist(lapply(pv, function(k) { cv <- cov_ab(k[[1]])
   if (!identical(cv$warnings, k[[3]]) || !identical(unname(cv$labels), k[[2]]) || leak(cv) || leak(cv, "smoking") || leakW(cv) > 0) paste(k[[1]], "->", shown(cv)) }))
 cda <- abc2_covariates("age + I(dose * age)", mc, as.list(ac$SampleID), "condition", "A!C")
@@ -429,7 +444,7 @@ expect(all(vapply(r3[c("cy1", "cy2")], function(cv) identical(unname(cv$labels),
                                                   identical(cv$warnings, on_s(gives("clinicM"), 39, "clinicM")), NA)) && all(r3$cr$keep) &&
        identical(unname(r3$cmt$labels), "treat") && span_eq(r3$cmt, r3$ct) && identical(r3$cmt$warnings, on_s(gives("clinM"), 39, "clinM")) &&
        identical(unname(r3$cab$labels), "age") && identical(r3$cab$keep, !is.na(ab$age)) &&
-       identical(r3$cab$warnings, c(gives("clinic"), contains("clinic", "clinic:age"), holds("age_B", "age", "where age is 0"))) &&
+       identical(r3$cab$warnings, c(gives("clinic"), contains("clinic", "clinic:age"), holds("age_B", "age", "at a fixed value of age"))) &&
        identical(unname(r3$vg$labels), c("age", "vage")) && !length(r3$vg$warnings),
        paste("1d: decided on each term's own samples first, then on those of the terms that stay:", paste(names(r3), vapply(r3, function(cv) paste(sum(cv$keep), shown(cv)), ""), collapse = " || ")))
 # a term that gives the compared column only on the samples of the terms that stay (fa:fb, whose combinations of levels
@@ -460,13 +475,13 @@ expect(all(vapply(cfb, function(cv) identical(unname(cv$labels), "agec") && sum(
 # next to one of B (dur + doseA) and a clinic with c1 in both groups, c2 in A only and c3 in B only (also clinic3 * age)
 # stay; what the rule does not see stays too, without a WARNING: age^2 in B and 0 in A with age, and vage with age. Next
 # to such a clinic, the WARNING names the same covariates (what has one value in a group changes nothing there)
-prd <- function(t, xs) sprintf("covariate %s holds the compared column condition times a combination of %s in the samples of A!B, so the comparison would be tested where that combination is 0; left out of this comparison's fits.", t, xs)
+prd <- function(t, xs) sprintf("covariate %s holds the compared column condition times a combination of %s in the samples of A!B, so the comparison would be tested at a fixed value of that combination; left out of this comparison's fits.", t, xs)
 r2l <- list(list(c("age + bmi + s_B", "s_B + I(bmi / 10) + scale(age)", "bmi + s_B + age"), prd("s_B", "age and bmi")),
             list(c("age + smoking + c_B", "C(factor(smoking), sum) + I(age * 2) + c_B", "c_B + relevel(factor(smoking), ref = 'yes') + age"), prd("c_B", "age and smoking")))
 bad <- unlist(lapply(r2l, function(k) { cv <- lapply(k[[1]], cov_ab)
   ok <- vapply(cv, function(z) span_eq(z, cv[[1]]) && length(z$labels) == 2 && identical(z$warnings, k[[2]]) && leakW(z) == 0, NA)
   if (!all(ok)) paste(k[[1]][!ok], "->", vapply(cv[!ok], shown, ""), collapse = " || ") }))
-r2c <- list(list(c("clinic3 + age + age_B", "age + age_B + clinic3", "clinic3 * age + age_B"), holds("age_B", "age", "where age is 0")),
+r2c <- list(list(c("clinic3 + age + age_B", "age + age_B + clinic3", "clinic3 * age + age_B"), holds("age_B", "age", "at a fixed value of age")),
             list("clinic3 + age + bmi + s_B", prd("s_B", "age and bmi")))
 bad <- c(bad, unlist(lapply(r2c, function(k) { cv <- lapply(k[[1]], cov_ab)
   ok <- vapply(cv, function(z) is.list(z) && identical(z$warnings, k[[2]]) && !any(grepl("_B", z$labels)) && any(startsWith(z$labels, "clinic3")) && leakW(z) == 0, NA)
@@ -583,7 +598,7 @@ gbv <- vapply(seq_along(gv), function(i) if (!nzchar(gv[i])) "" else if (strspli
 writeLines(c(paste0(l[1], "\t", gr, "\tgB"), paste0(l[-1], "\t", gv, "\t", gbv)), mgb, useBytes = TRUE)
 cgb <- tryCatch(abc2_covariates(paste0("`", gr, "` + smoking + gB"), mgb, as.list(ab$SampleID), "condition", "A!B"), error = function(e) conditionMessage(e))
 expect(is.list(cgb) && length(cgb$labels) == 2 && sum(cgb$keep) == 38 &&
-       identical(cgb$warnings, sprintf("covariate gB holds the compared column condition times %s in the samples of A!B, so the comparison would be tested where %s is 0; left out of this comparison's fits.", gr, gr)),
+       identical(cgb$warnings, sprintf("covariate gB holds the compared column condition times %s in the samples of A!B, so the comparison would be tested at a fixed value of %s; left out of this comparison's fits.", gr, gr)),
        paste("1d: a product named by a column with a non-ASCII name:", if (is.list(cgb)) shown(cgb) else cgb))
 # ... and a group whose name has non-ASCII characters, first among the samples (A\u00e4 for A), is ordered in byte order
 mgv <- file.path(tmp, "groups_utf8.txt"); mv <- read.delim(mapf, check.names = FALSE, colClasses = "character"); aae <- paste0("A", rawToChar(as.raw(c(0xc3, 0xa4))))
