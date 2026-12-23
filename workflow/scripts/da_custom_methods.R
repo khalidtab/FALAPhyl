@@ -756,6 +756,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   up <- unique(pat)
   msg <- vapply(up, function(u) {
     use <- as.logical(as.integer(strsplit(u, "")[[1]]))
+    if (!any(use)) return("no reads in the samples of this fit")
     d <- meta[use, , drop = FALSE]
     d$y <- 0
     tryCatch({ lme4::lFormula(stats::as.formula(paste("y ~", fix, "+ (1 | paired)")), data = d, control = ctrl); "" },
@@ -824,7 +825,9 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     dropped <- character()
     why <- character()
     if (x$paired && o$pseudo == 0) {
-      ord <- .abc2_row_order(counts, meta, fix, ctrl)
+      # by the samples that ancombc2() keeps: those with at least lib_cut reads of the taxa that prv_cut keeps
+      kept <- colSums(counts[rowSums(counts != 0) / ncol(counts) >= o$prv_cut, , drop = FALSE]) >= o$lib_cut
+      ord <- .abc2_row_order(counts[, kept, drop = FALSE], meta[kept, , drop = FALSE], fix, ctrl)
       dropped <- rownames(counts)[ord$drop]
       why <- ord$why
       counts <- counts[ord$order, , drop = FALSE]
@@ -987,8 +990,26 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
 # ---- zic: ZicoSeq (GUniFrac) -----------------------------------------------------------------
 .da_zic <- function(count_table, predictor, paired = NULL, covars = NULL) {
   x <- .da_prep(count_table, predictor, paired)
+  # ZicoSeq stops when a taxon has the same count in every sample, also when this is so only after it has cut the highest
+  # 3% of the taxon's proportions (outlier.pct), as for a taxon found in one of 40 samples. Such taxa are left out, and
+  # so is a sample that has reads of these taxa only.
+  test <- rep(TRUE, nrow(x$counts)); use <- rep(TRUE, ncol(x$counts))
+  repeat {
+    y <- x$counts[test, use, drop = FALSE]
+    depth <- colSums(y)
+    if (any(depth == 0)) { use[use] <- depth > 0; next }
+    flat <- apply(y, 1, function(v) { q <- v / depth; w <- round(pmin(q, stats::quantile(q, 0.97)) * depth); all(v == v[1]) || all(w == w[1]) })
+    if (!any(flat)) break
+    test[test] <- !flat
+  }
+  if (!all(test)) {
+    left_out <- x$features[!test]
+    message("WARNING: zic: ", length(left_out), " of ", length(test), " taxa not tested (p = 1), because too few samples have them for ZicoSeq: ",
+            paste(utils::head(left_out, 10), collapse = ", "), if (length(left_out) > 10) paste(" and", length(left_out) - 10, "more"))
+  }
+  if (!any(test)) return(.da_result(x, character(), NULL, NULL, NULL, "ZicoSeq (zic)"))
   fit <- suppressWarnings(suppressMessages(GUniFrac::ZicoSeq(
-    meta.dat = x$meta, feature.dat = x$counts, grp.name = "predictor", feature.dat.type = "count",
+    meta.dat = x$meta[use, , drop = FALSE], feature.dat = x$counts[test, use, drop = FALSE], grp.name = "predictor", feature.dat.type = "count",
     prev.filter = 0, perm.no = 99, strata = if (x$paired) "paired" else NULL,
     verbose = FALSE, return.feature.dat = FALSE)))
   ids <- names(fit$p.raw)

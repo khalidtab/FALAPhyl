@@ -508,7 +508,7 @@ if (nzchar(smk)) {
   }
   for (r in list(c("DAtest.smk", "testDA"), c("DAtest_pair.smk", "testDApair")))
     expect(grepl("reference_levels=lambda w: reference_arg([w.group])", rule_of(r[1], r[2]), fixed = TRUE) &&
-           grepl("--reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log}", rule_of(r[1], r[2]), fixed = TRUE),
+           grepl("--reference_levels={params.reference_levels:q} --reference_map=data/{wildcards.sample}.txt > {log:q}", rule_of(r[1], r[2]), fixed = TRUE),
            paste("4: rule", r[2], "passes the key of the group column and the full mapping file"))
   for (r in list(c("DAtest.smk", "EffSizePowerTest"), c("DAtest_pair.smk", "EffSizePowerTestPaired")))
     expect(!grepl("reference", rule_of(r[1], r[2])), paste("4: rule", r[2], "does not carry the key"))

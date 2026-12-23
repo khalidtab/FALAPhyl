@@ -498,4 +498,64 @@ expect(is.null(r$error) && nrow(r$value) == 2 && identical(as.integer(r$value$Ru
        all(vapply(seen$paired, function(p) identical(as.character(p), as.character(subj)), logical(1))),
        paste("run_custom_testDA(R = 2) should give 2 spike-in runs, each with the subject factor:", r$error))
 
+# 12. Taxa that few samples have, as an ASV table has them: the fixture's first 30 taxa and four more, which are found in one
+#     sample, in some samples of B, in the two samples of one subject, and in the four samples with the fewest reads.
+shallow <- map$subject_ID %in% c("subj05", "subj06")
+st <- ct[1:30, ]
+st[, shallow] <- ceiling(st[, shallow] * 400 / rep(colSums(st[, shallow]), each = nrow(st)))
+found_in <- function(samples, reads) replace(numeric(ncol(st)), samples, reads)
+sparse <- c("OneSample", "OneGroup", "OneSubject", "Shallow")
+st <- rbind(st, OneSample = found_in(which(pred == "A")[8], 900),
+            OneGroup = found_in(which(pred == "B")[7:17], c(40, 85, 120, 60, 200, 45, 77, 150, 33, 90, 310)),
+            OneSubject = found_in(which(subj == "subj03"), c(500, 340)), Shallow = found_in(which(shallow), c(90, 60, 75, 110)))
+expect(all(colSums(st)[shallow] < 1000) && all(colSums(st)[!shallow] > 1000), "12: the four shallow samples must be the ones under 1000 reads")
+
+# 12a. zic: ZicoSeq cuts the highest 3% of a taxon's proportions and stops when nothing is left of a taxon (of 40 samples,
+#      one that has it). Such a taxon gets p = 1 and is named; the others get ZicoSeq's p without it.
+for (paired_fit in c(FALSE, TRUE)) {
+  s12 <- if (paired_fit) subj
+  capture.output({ set.seed(1); r <- capture_run(falaphyl_custom_methods$zic(st, pred, paired = s12))
+                   set.seed(1); ref <- falaphyl_custom_methods$zic(st[rownames(st) != "OneSample", ], pred, paired = s12) })
+  expect(is.null(r$error), paste("12a: zic must not stop on a taxon found in one sample:", r$error))
+  expect(identical(r$value$Feature, rownames(st)) && r$value["OneSample", "pval"] == 1 && r$value["OneSample", "pval.adj"] == 1 &&
+         identical(r$value[ref$Feature, "pval"], ref$pval) && identical(r$value[ref$Feature, "pval.adj"], ref$pval.adj) && any(ref$pval < 0.05),
+         "12a: zic must give p = 1 to the taxon found in one sample, and ZicoSeq's p to the others")
+  expect("WARNING: zic: 1 of 34 taxa not tested (p = 1), because too few samples have them for ZicoSeq: OneSample\n" %in% r$messages,
+         paste("12a: zic must name the taxon it cannot test:", paste(r$messages, collapse = " ")))
+  capture.output(r <- capture_run(run_custom_testDA(as.data.frame(st), pred, "zic", effectSize = 4, paired = s12, R = 2)))
+  expect(is.null(r$error) && nrow(r$value) == 2, paste("12a: zic must finish its spike-in runs:", r$error))
+}
+# a table whose taxa are each found in one sample, and one with a sample that has reads of such a taxon only
+one_each <- diag(40) * 50; dimnames(one_each) <- list(paste0("T", 1:40), colnames(st))
+r <- capture_run(falaphyl_custom_methods$zic(one_each, pred))
+expect(is.null(r$error) && nrow(r$value) == 40 && all(r$value$pval == 1), paste("12a: no taxon can be tested:", r$error))
+only <- st; only[, 8] <- 0; only["OneSample", 8] <- 900
+capture.output(r <- capture_run(falaphyl_custom_methods$zic(only, pred)))
+expect(is.null(r$error) && any(r$value$pval < 0.05), paste("12a: a sample with reads of a taxon that is left out only:", r$error))
+
+# 12b. paired abc2: taxa without reads in the samples of the fit. ANCOM-BC2 leaves out samples below lib_cut, and FALAPhyl
+#      the samples without a value of a covariate; the taxon found only there gets p = 1 and a note, and the job goes on.
+#      ANCOMBC 2.16.0, as the pipeline has it, when this computer has it.
+abc2_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
+tsv12 <- file.path(tmp, "sparse", "A!B.tsv"); dir.create(dirname(tsv12))
+write.table(t(st), tsv12, quote = FALSE, sep = "\t", col.names = NA)
+map12 <- map; map12$age <- ifelse(map12$subject_ID == "subj03", NA, match(map12$subject_ID, sort(unique(map12$subject_ID))) + 40)
+write.table(map12, sub("tsv$", "txt", tsv12), quote = FALSE, sep = "\t", row.names = FALSE)
+abc2_paired <- function(script, settings, extra = character()) {
+  out <- file.path(tmp, "sparse", "out.tsv"); unlink(out)
+  r <- run_script(file.path(scripts, script), c("-i", shQuote(tsv12), "-m", shQuote(sub("tsv$", "txt", tsv12)), "-c", "condition", "-s", "0", "-r", "0", "-a", "0",
+    "-u", "subject_ID", "-t", "abc2", "-o", shQuote(out), paste0("--abc2=", shQuote(settings)), paste0("--abc2_mapping=", shQuote(sub("tsv$", "txt", tsv12))), extra), first_libs = abc2_lib)
+  c(r, list(table = if (file.exists(out)) read.delim(out, check.names = FALSE)))
+}
+for (case in list(list("Shallow", '{"lib_cut": 1000}'), list("OneSubject", '{"covariates": "age"}'))) {
+  r <- abc2_paired("DApair_test.R", case[[2]])
+  expect(r$status == 0, paste("12b: paired abc2 with", case[[2]], "stopped:", paste(tail(r$stderr, 3), collapse = " ")))
+  row <- r$table[r$table$Feature == case[[1]], ]
+  expect(setequal(r$table$Feature, rownames(st)) && !anyNA(r$table$pval) && row$pval == 1 && any(r$table$pval < 0.05) &&
+         grepl("no reads in the samples of this fit", row$note, fixed = TRUE),
+         paste("12b: paired abc2 with", case[[2]], ": every taxon, and p = 1 with a note for", case[[1]], ":", row$pval, row$note))
+  r <- abc2_paired("DApair_effectsize.R", case[[2]], c("-e", "4", "--runs", "2"))
+  expect(r$status == 0 && nrow(r$table) == 2, paste("12b: the spike-in runs of paired abc2 with", case[[2]], ":", paste(tail(r$stderr, 3), collapse = " ")))
+}
+
 unlink(tmp, recursive = TRUE)
