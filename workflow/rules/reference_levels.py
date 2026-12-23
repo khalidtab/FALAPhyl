@@ -1,10 +1,9 @@
 # Config key reference_levels (Task 11e): the reference (baseline) level of mapping-file columns, for every analysis
 # that fits or compares their groups. Read and checked once, at parse time: included by workflow/snakefile after
-# formula_scan.py (whose _formula_tokens() reference_arg() uses) and before the rule files. The R scripts check the level
-# again on the samples each job uses (reference_order() in workflow/scripts/model_utils.R).
+# mapping_file.py (mapping_table()) and formula_scan.py (_formula_tokens()), and before the rule files. The R scripts
+# check the level again on the samples each job uses (reference_order() in workflow/scripts/model_utils.R).
 #   REFERENCE_LEVELS                       {column: level}, both text; {} without the key
 #   reference_arg(columns=(), formulas=()) the --reference_levels value of one job ("" when it uses no listed column)
-import csv
 import datetime
 import os
 import re
@@ -126,10 +125,9 @@ def _reference_mapping_check(refs, samples):
     if not refs or not files:
         return
     tables = {}
-    for f in files:
-        with open(f, newline="", encoding="utf-8", errors="replace") as fh:
-            rows = list(csv.reader(fh, delimiter="\t"))
-        tables[f] = ([c.strip() for c in rows[0]] if rows else [], rows[1:])
+    for f in files:                                 # as the scripts read it: without # rows and columns without a name
+        header, rows = mapping_table(f[len("data/"):-len(".txt")])
+        tables[f] = ([c.strip() for c in header], rows)
     for col, lev in refs.items():
         have = [f for f in files if col in tables[f][0]]
         if not have:

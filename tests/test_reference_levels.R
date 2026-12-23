@@ -480,6 +480,17 @@ if (nzchar(smk)) {
     s <- smk_run("--list", b[1])
     expect(s$status != 0 && grepl(b[2], s$out, fixed = TRUE), paste("4:", b[1], "must stop Snakemake:", s$out))
   }
+  # QIIME 2's row of column types is no sample, and a tab at the end of every line gives no column: left out, as in the scripts
+  mf <- file.path(wd, "data", "test.txt"); plain <- readLines(mf); types <- c("#q2:types", rep("categorical", lengths(strsplit(plain[1], "\t")) - 1))
+  writeLines(paste0(append(plain, paste(types, collapse = "\t"), 1), "\t"), mf)
+  s <- smk_run("--list", "reference_levels: {visit: \"02\"}")
+  expect(s$status == 0, paste("4: 02 is 2 in a numeric column, also below a row of column types:", s$out))
+  for (b in list(c("reference_levels: {condition: categorical}", "(its values: A, B, C)"),
+                 c("reference_levels: {Condition: B}", "its columns are: Env, SourceSink, age, "))) {
+    s <- smk_run("--list", b[1])
+    expect(s$status != 0 && grepl(b[2], s$out, fixed = TRUE), paste("4: with a row of column types,", b[1], "must stop Snakemake:", s$out))
+  }
+  writeLines(plain, mf)
   s <- smk_run("--list", "reference_levels: {condition: \"B\", smoking: \"no\", visit: \"02\", batch: \"\"}")
   expect(s$status == 0 && grepl("Config key reference_levels: column 'batch' has no level (null or \"\"), so it keeps the usual order of its levels.", s$out, fixed = TRUE),
          paste("4: a valid key must parse (02 is 2 in a numeric column), and an unset column is reported:", s$out))
