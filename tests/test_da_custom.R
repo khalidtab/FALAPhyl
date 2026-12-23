@@ -611,6 +611,29 @@ for (case in list(list("Shallow", '{"lib_cut": 1000}'), list("OneSubject", '{"co
   expect(r$status == 0 && nrow(r$table) == 2, paste("12b: the spike-in runs of paired abc2 with", case[[2]], ":", paste(tail(r$stderr, 3), collapse = " ")))
 }
 
+# 12c. Every method that FALAPhyl adds, unpaired and paired, on the table with the four sparse taxa: a p-value for every taxon
+#      on the real data (never a small one for the taxon that one sample has), and both of two spike-in runs. In a process of
+#      its own, for ANCOMBC 2.16.0 (about 2 minutes).
+all_script <- file.path(tmp, "all_methods.R"); all_in <- file.path(tmp, "all_in.rds"); all_out <- file.path(tmp, "all_out.rds")
+saveRDS(list(st = as.data.frame(st), pred = pred, subj = subj), all_in)
+writeLines(c('a <- commandArgs(TRUE); suppressMessages(library(DAtest)); for (f in c("da_custom_methods.R", "model_utils.R", "ancombc2_formula.R")) source(file.path(a[1], f))',
+  'x <- readRDS(a[2]); out <- list(); run <- function(e) tryCatch(suppressWarnings(suppressMessages(e)), error = conditionMessage)',
+  'for (code in names(falaphyl_custom_methods)) for (design in c("unpaired", "paired")) {',
+  '  s <- if (design == "paired") x$subj; set.seed(1234)',
+  '  capture.output({ real <- run(run_custom_DA(x$st, x$pred, code, paired = s)); spike <- run(run_custom_testDA(x$st, x$pred, code, effectSize = 4, paired = s, R = 2)) })',
+  '  out[[paste(design, code)]] <- list(real = real, spike = spike)', '}', 'saveRDS(out, a[3])'), all_script)
+r <- run_script(all_script, shQuote(c(scripts, all_in, all_out)), first_libs = abc2_lib)
+expect(r$status == 0, paste("12c: the added methods on sparse taxa:", paste(tail(r$stderr, 3), collapse = " ")))
+sparse_runs <- readRDS(all_out)
+expect(length(sparse_runs) == 2 * length(falaphyl_custom_methods), "12c: every added method, unpaired and paired")
+for (k in names(sparse_runs)) {
+  v <- sparse_runs[[k]]$real; s <- sparse_runs[[k]]$spike
+  expect(is.data.frame(v) && setequal(v$Feature, rownames(st)) && !anyNA(v$pval) && !any(grepl("fallback", v$Method)),
+         paste("12c:", k, "on the real data:", if (is.data.frame(v)) paste(nrow(v), "rows,", sum(is.na(v$pval)), "without p,", v$Method[1]) else v))
+  expect(v$pval[v$Feature == "OneSample"] > 0.3, paste("12c:", k, "- p of the taxon that one sample has:", signif(v$pval[v$Feature == "OneSample"], 3)))
+  expect(is.data.frame(s) && nrow(s) == 2 && all(s$AUC >= 0 & s$AUC <= 1), paste("12c:", k, "in the spike-in runs:", if (is.data.frame(s)) paste(nrow(s), "of 2 runs") else s))
+}
+
 # 13. Paired ma3p, with one sample per subject in each group. A taxon that is found in the second sample of a subject and not
 #     in the first, or the other way round, in every subject whose samples differ: the subject as random effect gives
 #     p-values near 1 (or, with few such subjects, far too small ones), the subject as fixed effect gives usable ones.
