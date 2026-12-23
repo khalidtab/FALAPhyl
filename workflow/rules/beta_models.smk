@@ -9,7 +9,7 @@ def _permutations(m):
     p = m.get("permutations")
     if p is None:
         return 999
-    return int(p) if isinstance(p, str) and p.strip().isdigit() else p
+    return int(p) if isinstance(p, str) and re.fullmatch("[0-9]+", p.strip()) else p
 
 def _blocks_setting(value, key):
     """The permutation blocks that config key `key` asks for: None when it is not set (absent, null, "" or []), so the
@@ -36,9 +36,16 @@ def _blocks_setting(value, key):
         raise WorkflowError("Config key %s: true is not a mapping column; give the column of subjects (e.g. subject_ID), or none for free permutations." % key)
     return text
 
-BETA_MODELS = {m["name"]: m for m in (config.get("beta_models") or [])}
-if len(BETA_MODELS) != len(config.get("beta_models") or []):
-    raise WorkflowError("Config key beta_models: every model needs a unique name.")
+BETA_MODELS = {}
+for _i, _m in enumerate(config_list(config.get("beta_models") or []), 1):
+    _name = _m.get("name") if isinstance(_m, dict) else None
+    _name = "" if _name is None or isinstance(_name, (dict, list)) else str(_name)   # YAML may read a name as a number
+    _m = config_block(_m, "Config key beta_models: model %s" % ("'%s'" % _name if _name else _i), ("name", "formula", "by", "blocks", "permutations"))
+    if not _name.strip():
+        raise WorkflowError("Config key beta_models: every model needs a name.")
+    if _name in BETA_MODELS:
+        raise WorkflowError("Config key beta_models: every model needs a unique name.")
+    BETA_MODELS[_name] = _m
 for _name, _m in BETA_MODELS.items():
     for _key in ("formula",):
         if _m.get(_key) is None or _m.get(_key) == "":
@@ -82,13 +89,14 @@ def _subject_hint(wildcards):
     return shlex.quote("" if s is None else str(s).strip())
 
 # Ordination (method, dist) pairs; "dist" is the input kind for rda (CLR / PhILR_coords) and cca (counts)
-_ord = config.get("constrained_ordination") or {}
+_ord = config_block(config.get("constrained_ordination") or None, "Config key constrained_ordination", ("dbrda", "rda", "cca"))
+_ord = {k: config_flag(v, "Config key constrained_ordination: %s" % k) for k, v in _ord.items()}
 ORDINATIONS = []
-if _ord.get("dbrda", False):
+if _ord.get("dbrda"):
     ORDINATIONS += [("dbrda", d) for d in config["distances"]]
-if _ord.get("rda", False):
+if _ord.get("rda"):
     ORDINATIONS += [("rda", "CLR")] + ([("rda", "PhILR_coords")] if "PhILR" in config["distances"] else [])
-if _ord.get("cca", False):
+if _ord.get("cca"):
     ORDINATIONS += [("cca", "counts")]
 
 # beta_div would otherwise also match PhILR_coords as a distance name

@@ -317,10 +317,22 @@ if (nzchar(smk)) {
   s <- smk_list(c(test_cfg, file.path(wd, "space.yaml")))
   expect(s$status != 0 && grepl("alpha_models", s$out) && grepl("'main model'", s$out),
          paste("a model name with a space must stop Snakemake at parse time, naming alpha_models and the name:", s$out))
+  # so do an unknown setting (random_effect is the name that clinical_association uses) and an entry that is not a block
+  known <- "The settings are: name, formula, random."
+  over <- function(line) { f <- file.path(wd, "over.yaml"); writeLines(line, f); c(test_cfg, f) }
+  for (cs in list(c("alpha_models: [{name: m, formula: age, random_effect: subject_ID}]", paste("alpha_models: model 'm': unknown setting 'random_effect' (did you mean 'random'?).", known)),
+                  c("alpha_models: [{name: m, formula: age}, {nmae: n, formula: age}]", paste("alpha_models: model 2: unknown setting 'nmae' (did you mean 'name'?).", known)),
+                  c("alpha_models: [{formula: age}]", "alpha_models: every model needs a name."),
+                  c("alpha_models: [age]", "alpha_models: model 1 must be a block of settings (name, formula, random), got 'age'."))) {
+    s <- smk_list(over(cs[1]))
+    expect(s$status != 0 && grepl(paste0("\nConfig key ", cs[2]), s$out, fixed = TRUE), paste(cs[1], "must stop with:", cs[2], "got:", s$out))
+  }
   # the rule passes the feature table, in which the script finds the samples without reads (8b), and the mapping file
   file.copy(map, file.path(wd, "data", "test.txt")); file.create(file.path(wd, "data", "test.biom"))
   s <- smk_list(test_cfg, "-n -p alpha_lmm"); cmd <- grep("scripts/alpha_lmm\\.R ", strsplit(s$out, "\n")[[1]], value = TRUE)
   expect(s$status == 0 && length(cmd) == 8 && all(grepl(" --counts=data/tsv/test.tsv ", cmd, fixed = TRUE)), paste("rule alpha_lmm_ must pass the feature table:", s$status, length(cmd), cmd[1]))
+  s <- smk_list(over("alpha_models: {name: m, formula: age, random: subject_ID}"), "-n -p alpha_lmm")   # one model without the list
+  expect(s$status == 0 && lengths(regmatches(s$out, gregexpr("--formula=age --random=subject_ID -n m ", s$out, fixed = TRUE))) == 4, paste("one model without a list must run:", s$out))
 } else skip("test_alpha_lmm.R part 12 (the model name)", "snakemake", "FALAPHYL_SNAKEMAKE")
 
 # 13. (Task 11c) prepare_model() in model_utils.R is shared with the beta models, which check their blocks column on their

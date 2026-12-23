@@ -5,10 +5,10 @@
 import re
 
 ALPHA_MODELS = {}
-for _alpha_m in (config.get("alpha_models") or []):
-    if not isinstance(_alpha_m, dict):
-        raise WorkflowError("Config key alpha_models: each entry must be a model with name, formula and random, not '%s'." % _alpha_m)
-    _alpha_name = str(_alpha_m.get("name") or "")
+for _alpha_i, _alpha_m in enumerate(config_list(config.get("alpha_models") or []), 1):
+    _alpha_name = str(_alpha_m.get("name") or "") if isinstance(_alpha_m, dict) else ""
+    _alpha_m = config_block(_alpha_m, "Config key alpha_models: model %s" % ("'%s'" % _alpha_name if _alpha_name else _alpha_i),
+                            ("name", "formula", "random"), {"random_effect": "random"})   # clinical_association calls it random_effect
     if not _alpha_name:
         raise WorkflowError("Config key alpha_models: every model needs a name.")
     # The name becomes part of the output and log file names and of the shell command line

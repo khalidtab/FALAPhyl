@@ -249,6 +249,15 @@ if (!nzchar(smk)) {
   d <- dry('clinical_association={variables: [visit], covariates: [], random_effect: "", formula: "log(age) + s(age)"}')
   expect(d$status != 0 && any(grepl("Config key clinical_association: s(age) is a smooth term of mgcv, which MaAsLin 3 cannot fit", d$out, fixed = TRUE)),
          paste("s() must stop at parse time:", paste(tail(d$out, 5), collapse = " | ")))
+  # an unknown setting stops too: random is the name that alpha_models uses
+  known <- "The settings are: variables, covariates, formula, random_effect, min_prevalence."
+  for (cs in list(c("{random: subject_ID}", "unknown setting 'random' (did you mean 'random_effect'?)."), c("{variable: [visit]}", "unknown setting 'variable' (did you mean 'variables'?)."))) {
+    d <- dry(paste0("clinical_association=", cs[1]))
+    expect(d$status != 0 && any(d$out == paste("Config key clinical_association:", cs[2], known)), paste(cs[1], "must stop at parse time:", paste(tail(d$out, 5), collapse = " | ")))
+  }
+  d <- dry("clinical_association=visit")
+  expect(d$status != 0 && any(d$out == "Config key clinical_association must be a block of settings (variables, covariates, formula, random_effect, min_prevalence), got 'visit'."),
+         paste("text instead of the block must stop at parse time:", paste(tail(d$out, 5), collapse = " | ")))
 }
 
 # 10. (Task 11d) the formula: the legacy keys are read as the formula `age` + `smoking` + (1 | `subject_ID`), so the

@@ -737,6 +737,26 @@ if (!nzchar(smk)) {
   }
   r <- smk_run(dry, sub("       permutations: 199", '       permutations: "199"', model_cfg(), fixed = TRUE), c("-n", "-p", "beta_models"))
   expect(r$status == 0 && any(grepl("-u subject_ID -p 199 -n main", r$out, fixed = TRUE)), 'a quoted "199" still runs as 199 permutations')
+  # An unknown setting or a value of the wrong shape stops Snakemake with the key. Each line goes to the end of the config,
+  # where it replaces the key above. One model may stand without the list, and its name may be a number
+  known <- "The settings are: name, formula, by, blocks, permutations."
+  for (cs in list(c("beta_models: [{name: m, formula: age, block: subject_ID}]", paste("beta_models: model 'm': unknown setting 'block' (did you mean 'blocks'?).", known)),
+                  c("beta_models: [{name: m, formula: age}, {nmae: n, formula: age}]", paste("beta_models: model 2: unknown setting 'nmae' (did you mean 'name'?).", known)),
+                  c("beta_models: [{formula: age}]", "beta_models: every model needs a name."),
+                  c("beta_models: [{name: [m], formula: age}]", "beta_models: every model needs a name."),
+                  c("beta_models: [{name: 1, formula: age}, {name: '1', formula: smoking}]", "beta_models: every model needs a unique name."),
+                  c("beta_models: [main]", "beta_models: model 1 must be a block of settings (name, formula, by, blocks, permutations), got 'main'."),
+                  c('beta_models: [{name: m, formula: age, permutations: "²"}]', "beta_models: model 'm' has permutations: ²; use a whole number of at least 2 (999 by default)."),
+                  c("constrained_ordination: {dbRDA: true}", "constrained_ordination: unknown setting 'dbRDA' (did you mean 'dbrda'?). The settings are: dbrda, rda, cca."),
+                  c("constrained_ordination: {rda: maybe}", "constrained_ordination: rda must be true or false, got 'maybe'."),
+                  c("constrained_ordination: [rda]", "constrained_ordination must be a block of settings (dbrda, rda, cca), got a list."))) {
+    r <- smk_run(dry, c(model_cfg(), cs[1]), c("-n", "beta_models"))
+    expect(r$status != 0 && any(paste("Config key", cs[2]) == r$out), paste(cs[1], "must stop with:", cs[2], "got:", paste(tail(r$out, 3), collapse = " ")))
+  }
+  r <- smk_run(dry, c(model_cfg(), "beta_models: {name: 1, formula: age}", 'constrained_ordination: {dbrda: "false", rda: "Yes", cca: "no"}'), c("-n", "-p", "beta_models", "constrained_ordination"))
+  cmd <- grep("scripts/(beta_models|constrained_ordination)\\.R ", r$out, value = TRUE)
+  expect(r$status == 0 && length(cmd) == 3 && all(grepl(" -n 1 ", cmd)) && sum(grepl("constrained_ordination.R -t rda ", cmd, fixed = TRUE)) == 2,
+         paste('dbrda: "false" as text must be off, and one model named 1 must run without a list:', paste(tail(r$out, 5), collapse = " ")))
 
   # 11. real runs through Snakemake (local R, no conda): blocks "" (E7: the jobs stopped with 'short flag "k" requires an
   #     argument') runs free, with the subjectID warning; the beta_blocks fallback restricts the permutations; a misspelled
