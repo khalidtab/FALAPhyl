@@ -1261,7 +1261,8 @@ falaphyl_custom_methods <- list(
 }
 
 # Run one custom method on the real data (the "diff" output table). abc2 and abc2r add their columns after the five
-# DAtest columns (se, W, q, diff, passed_ss, diff_robust, structural_zero, note).
+# DAtest columns (se, W, q, diff, passed_ss, diff_robust, structural_zero, note). The last column, ordering, says which of
+# the two groups has more of the taxon, as DAtest's own tables do ("B>A"): the sign of logFC, NA without one.
 run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options = NULL) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
@@ -1274,6 +1275,13 @@ run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options =
   attr(res, "notes") <- NULL
   details <- attr(res, "details")
   if (!is.null(details)) { attr(res, "details") <- NULL; res <- cbind(res, details) }
+  lv <- levels(droplevels(as.factor(vec)))
+  if (length(lv) == 2) {
+    if (isTRUE(options$turn)) lv <- rev(lv)   # abc2_job(): the signs are turned to the level that reference_levels names
+    res$ordering <- NA_character_
+    res$ordering[which(res$logFC > 0)] <- paste0(lv[2], ">", lv[1])
+    res$ordering[which(res$logFC < 0)] <- paste0(lv[1], ">", lv[2])
+  }
   res
 }
 

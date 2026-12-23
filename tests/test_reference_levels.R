@@ -419,7 +419,7 @@ if (nzchar(system.file(package = "DAtest", lib.loc = c(if (nzchar(test_lib)) tes
     t0 <- read.delim(o0); t2 <- read.delim(o2); col <- col_of[[code]]
     expect(all(t2$reference == "healthy") && t2[[col]][t2$Feature == "f5"] > 0 && t0[[col]][t0$Feature == "f5"] < 0, paste("3:", code, "f5 (up in gingivitis) is positive relative to healthy"))
     expect(isTRUE(all.equal(t2$pval, t0$pval)), paste("3:", code, "the p-values do not change"))
-    if ("ordering" %in% names(t2)) expect(t2$ordering[t2$Feature == "f5"] == "gingivitis>healthy", paste("3:", code, "ordering agrees with the sign"))
+    expect(identical(as.character(t2$ordering[t2$Feature == "f5"]), "gingivitis>healthy"), paste("3:", code, "ordering agrees with the sign"))
     if (code == "ttt") expect(any(grepl("Reference level of condition (config key reference_levels): healthy", r2$stderr, fixed = TRUE)), "3: the log names the reference")
   }
   r <- da("ttt", file.path(tmp, "typo.tsv"), "--reference_levels='condition=Healthy&'", paste0("--reference_map=", shQuote(full)))
@@ -438,6 +438,7 @@ if (nzchar(system.file(package = "DAtest", lib.loc = c(if (nzchar(test_lib)) tes
     expect(r0$status == 0 && r2$status == 0, paste("3: paired", code, "failed:", paste(r2$stderr, collapse = " ")))
     t0 <- read.delim(o0); t2 <- read.delim(o2); col <- col_of[[code]]
     expect(t2[[col]][t2$Feature == "f5"] > 0 && isTRUE(all.equal(t2[[col]], -t0[[col]])) && all(t2$reference == "healthy"), paste("3: paired", code, "signs turned to the reference"))
+    expect(identical(t2$ordering, ifelse(t2[[col]] > 0, "gingivitis>healthy", "healthy>gingivitis")), paste("3: paired", code, "ordering agrees with the signs"))
     expect(if (code == "adxs") identical(t2$pval, t0$pval) else isTRUE(all.equal(t2$pval, t0$pval)), paste("3: paired", code, "the same p-values"))
   }
 } else skip("test_reference_levels.R part 3 (differential abundance)", "an R library with DAtest", "FALAPHYL_TEST_LIB")

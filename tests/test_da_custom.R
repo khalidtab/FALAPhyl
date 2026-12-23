@@ -80,6 +80,21 @@ expect(nrow(td$table) == 2, "testDA(zzz = lin) should report 2 runs")
 # 5. Dispatchers
 d <- run_custom_DA(as.data.frame(ct), pred, "lin")
 expect(nrow(d) == nrow(ct) && all(cols %in% colnames(d)), "run_custom_DA(lin) output contract")
+# The table on the real data also says which group has more of the taxon (column ordering), as DAtest's tables do: the sign of
+# logFC in words, at the end of the table. The taxon with the smallest p shows that the words are right.
+share <- sweep(ct, 2, colSums(ct), "/")
+for (code in c("lin", "ma3a", "ma3p", "zic", "adxs", "CPLM")) {
+  capture.output(d <- run_custom_DA(as.data.frame(ct), pred, code))
+  want <- rep(NA_character_, nrow(d)); want[which(d$logFC > 0)] <- "B>A"; want[which(d$logFC < 0)] <- "A>B"
+  expect(identical(colnames(d), c(cols, "ordering")) && identical(d$ordering, want),
+         paste("5: the column ordering of", code, "- columns", paste(colnames(d), collapse = ",")))
+  if (code == "zic") { expect(all(is.na(d$ordering)), "5: zic has no fold change, so no ordering"); next }
+  top <- d$Feature[which.min(d$pval)]
+  more <- if (code == "ma3p") tapply(ct[top, ] > 0, pred, mean) else tapply(share[top, ], pred, mean)
+  expect(d$ordering[d$Feature == top] == if (more[["B"]] > more[["A"]]) "B>A" else "A>B", paste("5: ordering of", code, "for", top, "against its means", paste(signif(more, 3), collapse = " and ")))
+}
+turned <- run_custom_DA(as.data.frame(ct), factor(pred, levels = c("B", "A")), "lin"); d <- run_custom_DA(as.data.frame(ct), pred, "lin")
+expect(isTRUE(all.equal(turned$logFC, -d$logFC)) && identical(turned$ordering, d$ordering) && !is.null(d$ordering), "5: with B as the first level logFC has the other sign, and ordering says the same")
 s <- run_custom_testDA(as.data.frame(ct), pred, "lin", effectSize = 4)
 expect(identical(colnames(s), c("Method", "AUC", "FPR", "FDR", "Power", "Run")),
        paste("run_custom_testDA columns:", paste(colnames(s), collapse = ",")))

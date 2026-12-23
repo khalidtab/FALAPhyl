@@ -29,6 +29,7 @@ ct <- as.matrix(counts[, ab$SampleID])
 pred <- factor(ab$condition)
 cols <- c("Feature", "pval", "pval.adj", "Method", "logFC")
 details <- c("se", "W", "q", "diff", "passed_ss", "diff_robust", "structural_zero", "note")
+all_cols <- c(cols, details, "ordering")   # a table on the real data with two groups
 
 # ---- 0. What Task 12 needs from the shared validator (validate_formula() in model_utils.R), through abc2_formula() ----
 # abc2_formula() (ancombc2_formula.R) is Task 12's only caller of the validator: a difference of names is adapted there.
@@ -104,10 +105,11 @@ expect(identical(abc2_options(""), .abc2_defaults), "1a: abc2_options('') is not
 o <- abc2_options('{"p_adj_method": "holm", "em_control": {"tol": 1e-05, "max_iter": 50}}')
 expect(o$p_adj_method == "holm" && o$em_control$max_iter == 50 && o$prv_cut == 0 && isTRUE(o$pseudo_sens), "1a: abc2_options merge")
 
-# 1b. the diff table: the five DAtest columns, then ANCOM-BC2's; abc2r = abc2 with p = 1 where passed_ss is FALSE
+# 1b. the diff table: the five DAtest columns, then ANCOM-BC2's, then ordering (the group with more of the taxon); abc2r = abc2
+# with p = 1 where passed_ss is FALSE
 r2 <- quiet(run_custom_DA(ct, pred, "abc2"))
 r2r <- quiet(run_custom_DA(ct, pred, "abc2r"))
-expect(identical(colnames(r2), c(cols, details)) && identical(colnames(r2r), c(cols, details)),
+expect(identical(colnames(r2), all_cols) && identical(colnames(r2r), all_cols),
        paste("1b: diff table columns are", paste(colnames(r2), collapse = ",")))
 fail_ss <- !is.na(r2$passed_ss) & !r2$passed_ss
 expect(any(fail_ss), "1b: the fixture should have taxa that fail the sensitivity analysis")
@@ -147,9 +149,9 @@ expect(rfd["p", "d20"] < 1e-6 && all(rfd["p", -1] > 1e-3) && all(rfd["lfc", -1] 
        paste("1b: ANCOM-BC2 with A or with B as its reference (max |dp|, max |dq|, max |logFC + logFC|, share of opposite signs):",
              paste(colnames(rfd), apply(signif(rfd, 3), 2, paste, collapse = " "), collapse = "; ")))
 # abc2 through abc2_job() with B first (the key's reference): the fit with A first, with logFC and W turned
-own <- c("Feature", "pval", "pval.adj", "Method", "se", "q", "diff", "passed_ss", "diff_robust", "structural_zero", "note")
+own <- c("Feature", "pval", "pval.adj", "Method", "se", "q", "diff", "passed_ss", "diff_robust", "structural_zero", "note", "ordering")
 rba <- lapply(lapply(des, function(d) do.call(refj, c(list(c("B", "A")), d))), fitj)
-bad <- names(des)[!vapply(names(des), function(k) identical(colnames(rba[[k]]), c(cols, details)) && identical(rba[[k]][own], rab[[k]][own]) &&
+bad <- names(des)[!vapply(names(des), function(k) identical(colnames(rba[[k]]), all_cols) && identical(rba[[k]][own], rab[[k]][own]) &&
                                                   identical(rba[[k]]$logFC, -rab[[k]]$logFC) && identical(rba[[k]]$W, -rab[[k]]$W), NA)]
 expect(!length(bad), paste("1b: abc2 with B first through abc2_job() is not the fit with A first with logFC and W turned:", paste(bad, collapse = ", ")))
 # abc2_job() says so in the log, once; it says nothing when the key's reference is the first group without the key (or
@@ -165,7 +167,7 @@ expect(identical(mba, paste0(turned, "\n")) && !length(mab), paste("1b: abc2_job
 # DA_test.R (rule testDA_abc2) and DApair_test.R (testDApair_abc2) with config key reference_levels (Task 11e): with B, the
 # table without the key with logFC and W turned, and the column reference (B) at the end, and abc2_job()'s line once in
 # the log; with A, the table without the key and reference A, and no such line (age as covariate, with which ANCOM-BC2
-# itself would change p with its reference)
+# itself would change p with its reference). The column ordering names the group with more of the taxon: the same with B.
 bab <- file.path(tmp, "A!B")
 write.table(t(ct), paste0(bab, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
 write.table(data.frame(condition = ab$condition, subject_ID = ab$subject_ID, row.names = ab$SampleID), paste0(bab, ".txt"), sep = "\t", quote = FALSE, col.names = NA)
@@ -176,12 +178,13 @@ runref <- function(script, key, extra = character()) {
                                                 if (nzchar(key)) c(sprintf("--reference_levels='condition=%s&'", key), paste0("--reference_map=", shQuote(mapf)))),
                   first_libs = if (isTRUE(v216)) ancombc_lib)
   list(t = if (r$status == 0) utils::read.delim(o, check.names = FALSE) else NULL, err = r$stderr) }
-nt <- setdiff(c(cols, details), c("logFC", "W"))
+nt <- setdiff(all_cols, c("logFC", "W"))
 bad <- unlist(lapply(list(c("DA_test.R"), c("DApair_test.R", "-u", "subject_ID")), function(s) {
   t0 <- runref(s[1], "", s[-1]); tA <- runref(s[1], "A", s[-1]); tB <- runref(s[1], "B", s[-1])
   if (is.null(t0$t) || is.null(tA$t) || is.null(tB$t)) return(paste(s[1], "failed:", paste(utils::tail(c(t0$err, tA$err, tB$err), 3), collapse = " ")))
-  ok <- identical(colnames(t0$t), c(cols, details)) && identical(colnames(tA$t), c(cols, details, "reference")) && identical(colnames(tB$t), colnames(tA$t)) &&
-        all(tA$t$reference == "A") && all(tB$t$reference == "B") && identical(tA$t[c(cols, details)], t0$t) && identical(tB$t[nt], t0$t[nt]) &&
+  ok <- identical(colnames(t0$t), all_cols) && identical(colnames(tA$t), c(all_cols, "reference")) && identical(colnames(tB$t), colnames(tA$t)) &&
+        all(tA$t$reference == "A") && all(tB$t$reference == "B") && identical(tA$t[all_cols], t0$t) && identical(tB$t[nt], t0$t[nt]) &&
+        identical(t0$t$ordering, ifelse(t0$t$logFC > 0, "B>A", "A>B")) &&
         identical(tB$t$logFC, -t0$t$logFC) && identical(tB$t$W, -t0$t$W) && sum(t0$t$pval < 0.05) > 0 &&
         sum(tB$err == turned) == 1 && !any(grepl("is fitted with", c(t0$err, tA$err), fixed = TRUE))
   if (!ok) paste(s[1], ": max |dp|", signif(max(abs(tB$t$pval - t0$t$pval)), 3), "; abc2_job()'s line", sum(tB$err == turned), "time(s) with B,",
