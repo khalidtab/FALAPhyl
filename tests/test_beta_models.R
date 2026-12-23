@@ -585,6 +585,17 @@ for (k in list(list("adonis2", zd, zd[used, used]), list("dbrda", zd, zd[used, u
   expect(identical(o[[1]][-1], o[[2]][-1]), paste("7:", id, "must give the output of the input without these samples; it differs in:", paste(utils::head(setdiff(o[[1]][-1], o[[2]]), 3), collapse = " | ")))
 }
 
+# 7b. a sample with two rows in the mapping file stops both scripts with its name, because nothing says which row counts; two
+#     rows of a sample that the input does not have change nothing
+l <- readLines(map); twice <- file.path(tmp, "twice.txt"); other <- file.path(tmp, "twice_other.txt")
+writeLines(c(l, sub("^S02", "S01", l[3])), twice); writeLines(c(l, sub("^S02", "S99", l[c(3, 3)])), other)
+row_txt <- "Samples with more than one row in the mapping file: S01. Keep one row for each sample."
+r <- run_bm("condition", mapping = twice)
+expect(r$status != 0 && any(grepl(row_txt, r$stderr, fixed = TRUE)) && !length(r$out), paste("7b: adonis2 with two rows for S01 must stop, got:", paste(tail(r$stderr, 3), collapse = " ")))
+r <- run_script(co, c("-t", "dbrda", "-i", shQuote(dist_file), "-m", shQuote(twice), "-f", "condition", "-p", "19", "-o", shQuote(file.path(tmp, "twice_co.txt"))))
+expect(r$status != 0 && any(grepl(row_txt, r$stderr, fixed = TRUE)), paste("7b: dbrda with two rows for S01 must stop, got:", paste(tail(r$stderr, 3), collapse = " ")))
+r <- run_bm("condition", mapping = other, perms = "19"); r2 <- run_bm("condition", perms = "19")
+expect(r$status == 0 && identical(r$out, r2$out), "7b: two rows of a sample that is not in the distance matrix change nothing")
 
 # 8. rda on PhILR coordinates: the balances come from a random tree, so no balance arrows are drawn and the header says why
 set.seed(7)

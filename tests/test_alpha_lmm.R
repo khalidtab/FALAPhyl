@@ -178,6 +178,12 @@ for (metric in c("Shannon", "InvSimpson")) for (random in c("subject_ID", "")) {
 r <- run_lmm(calc("Shannon"), formula = "condition", random = "", counts = write_tab(within(zt, S06 <- S05), file.path(tmp, "zero1.tsv")))
 expect("# n = 59 (1 with zero counts: S10)" %in% r$out, paste("8b: a sample without reads and no missing value:", r$out[2]))
 
+# 8c. a sample with two rows in the mapping file stops with its name, because nothing says which row counts
+l <- readLines(map); twice <- file.path(tmp, "twice.txt"); writeLines(c(l, sub("^S02", "S01", l[3])), twice)
+r <- run_lmm(calc("Shannon"), mapping = twice)
+expect(r$status != 0 && any(grepl("Samples with more than one row in the mapping file: S01. Keep one row for each sample.", r$stderr, fixed = TRUE)) && !length(r$out),
+       paste("8c: two rows for S01 must stop the job, got:", paste(tail(r$stderr, 3), collapse = " ")))
+
 # 9. factor x covariate interaction: the Type III main effect of condition is at the mean age, where the Tukey contrasts
 # are, not at age 0 (the data span 34-70). The planted slopes cross near the mean age, so condition differs only away from it.
 m9 <- read.delim(map, check.names = FALSE, stringsAsFactors = FALSE)

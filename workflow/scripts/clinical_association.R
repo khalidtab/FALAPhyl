@@ -62,6 +62,7 @@ if (nzchar(random) && random %in% c(variable, covariates))
 
 unknown = setdiff(colnames(counts), map[[1]])
 if (length(unknown)) stop("Samples not found in the mapping file: ", paste(head(unknown, 5), collapse=", "), call.=FALSE)
+one_row_each(colnames(counts), map[[1]])
 
 # ---- the model formula ------------------------------------------------------------
 # The legacy keys are the formula `a` + `b` + (1 | `g`). The model of the variable is <variable> + <formula>; the

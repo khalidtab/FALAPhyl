@@ -125,6 +125,12 @@ expect(r$status == 0 && r2$status == 0, failed("samples without reads", if (r$st
 expect(any(r$log == "n = 56 (2 with zero counts: S06, S10; 2 dropped: missing age)") && identical(r$tab, r2$tab),
        paste("samples without reads must be left out and named; got:", grep("^n = ", r$log, value = TRUE), "- N in the table:", paste(unique(r$tab$N), collapse = ", ")))
 
+# 2f. a sample with two rows in the mapping file stops with its name, because nothing says which row counts
+l <- readLines(map); twice <- file.path(tmp, "twice.txt"); writeLines(c(l, sub("^S02", "S01", l[3])), twice)
+r <- run_ca("condition", mapping = twice, name = "twice")
+expect(r$status != 0 && any(grepl("Samples with more than one row in the mapping file: S01. Keep one row for each sample.", r$stderr, fixed = TRUE)) && is.null(r$tab),
+       paste("two rows for S01 must stop the job, got:", paste(tail(r$stderr, 3), collapse = " ")))
+
 # 3. Review Focus 1: a name that is not a mapping-file column stops with the column and the config key
 bad <- list(variables = c("not_a_col", "", ""), covariates = c("probing_depth", "age,not_a_col", ""),
             random_effect = c("probing_depth", "", "not_a_col"))

@@ -940,10 +940,16 @@ formula_levels <- function(x) {
   k <- vapply(u, key, character(2), USE.NAMES = FALSE)
   u[order(k[1, ], k[2, ], method = "radix")]
 }
+# Stops when a sample that is used has several rows in the mapping file (`map_ids`: its ID column): which one counts?
+one_row_each <- function(ids, map_ids) {
+  several <- intersect(ids, map_ids[duplicated(map_ids)])
+  if (length(several)) stop("Samples with more than one row in the mapping file: ", paste(head(several, 5), collapse = ", "), ". Keep one row for each sample.", call. = FALSE)
+}
 # The mapping rows of `ids`, in that order (prepare_model's check of unknown samples, same message)
 formula_samples <- function(map, ids) {
   unknown <- setdiff(ids, map$SampleID)
   if (length(unknown)) stop("Samples not found in the mapping file: ", paste(head(unknown, 5), collapse = ", "), call. = FALSE)
+  one_row_each(ids, map$SampleID)
   out <- map[match(ids, map$SampleID), , drop = FALSE]; rownames(out) <- out$SampleID; out
 }
 # The samples without any reads in a feature table (data/tsv/{sample}.tsv: features x samples), by their IDs; none without
