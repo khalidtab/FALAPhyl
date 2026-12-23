@@ -1,12 +1,15 @@
-.git
-.github
-.worktrees
-.superpowers
-docs
-tests
-examples
-data/biom
-data/map
-data/FALAPhyl
+# Only the files that .build.dockerfile uses go into the build. The rest stays out, also on a computer where the pipeline
+# has run: its data/ folder holds samples and results, and .snakemake holds gigabytes of environments.
+# When the image needs another file, add it here.
+*
+!workflow
+!data/falaphyl.yaml
+!FALAPhyl_metadata.txt
+!LICENSE
+!README.md
+!FALAPhyl.png
+!start.sh
 **/.DS_Store
 **/.Rhistory
+**/.snakemake
+**/__pycache__
