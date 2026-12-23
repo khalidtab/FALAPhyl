@@ -69,7 +69,7 @@ def _formula_tokens(s):
             j = s.find("%", i + 1)
             j = len(s) if j < 0 else j + 1
             yield ("op", s[i:j], i); i = j; continue
-        m = re.match(r"[A-Za-z.][\w.]*(:::?[A-Za-z.][\w.]*)?", s[i:])
+        m = re.match(r"(?:[^\W\d]|\.)[\w.]*(:::?(?:[^\W\d]|\.)[\w.]*)?", s[i:])   # [^\W\d]: a letter of any alphabet
         if m:
             yield ("word", m.group(), i); i += m.end(); continue
         m = re.match(r"\|\||&&|[0-9.]+(e[-+]?[0-9]+)?L?|.", s[i:])

@@ -726,6 +726,9 @@ if (!nzchar(smk)) {
   stops('"condition + (1 | subject_ID + batch)"', paste0(km, ": '(1 | subject_ID + batch)' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
                                                          "For repeated measures set blocks instead, which takes one mapping column: e.g. a column that combines subject_ID and batch, made in the mapping file; ",
                                                          "for the logical 'or' of two conditions write I(a | b)."))
+  # a column name that starts with a letter outside ASCII is one name (the advice said "a column made from lder")
+  stops('"condition + (1 | ålder)"', paste0(km, ": '(1 | ålder)' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
+                                            "For repeated measures set blocks: ålder instead; for the logical 'or' of two conditions write I(a | b)."))
   # (fix round 4) a '|' in { } but in no ( ), which lme4 also reads as a random effect: the refusal names the whole
   # formula (7c80147 raised a Python IndexError while Snakemake parsed the Snakefile)
   stops('"condition + {1 | subject_ID}"', paste0(km, ": 'condition + {1 | subject_ID}' is a random effect (lme4 syntax), which adonis2 and the constrained ordinations cannot fit. ",
