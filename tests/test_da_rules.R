@@ -51,7 +51,7 @@ project <- function(name, config, samples = "test") {
 }
 write_map <- function(d, m, sample = "test") write.table(m, file.path(d, "data", paste0(sample, ".txt")), sep = "\t", quote = FALSE, row.names = FALSE)
 
-# ---- 1. A first run, with group names that have a space ---------------------------------------------------------------
+# ---- 1. A first run, with group names that have a space and an en dash --------------------------------------------------
 d <- project("one", c("mysample: [test]", "DA_tests: [wil, lin]", "paired_DA_tests: [wil, lin]"))
 S <- "test–condition–minAbd0minR0minS0"; AB <- "Group A!Stage I–II"
 diff_table <- function(code) file.path(d, "data/diff", S, paste0("diff–", AB, "–", code, ".tsv"))
@@ -109,7 +109,7 @@ warned <- grep("WARNING", readLines(file.path(d, "data/logs", paste0("EffectSize
 expect(length(warned) == 1 && grepl(before, warned, fixed = TRUE) && !grepl(AB, warned, fixed = TRUE), paste("3: the log of the plots must name the comparison it leaves out:", warned))
 expect(idle(run_both("3: the last run")), "3: and then nothing is left to do")
 
-# abc2's covariates, computed from the mapping file, count when abc2 is listed, and only then
+# abc2 reads its covariates in the split: a corrected value makes the split again, another column does not
 abc2_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
 if (nzchar(abc2_lib) || requireNamespace("ANCOMBC", lib.loc = c(test_lib, .libPaths()), quietly = TRUE)) {
   d <- project("covariate", c("mysample: [test]", "DA_tests: [abc2]", "paired_DA_tests: [wil]", "abc2: {covariates: \"age\"}"))
@@ -144,5 +144,41 @@ for (g in groups) for (x in c("diff", "diffPaired")) for (code in c("wil", "lin"
 }
 expect(all(file.exists(temp(c("difftmp", "diffPairedtmp"), "other job", "A!B.tsv"))) && identical(list.files(temp("difftmp")), "other job") &&
        identical(list.files(temp("diffPairedtmp")), "other job"), "4: a job must remove its own temporary folder, and no other")
+
+# ---- 5. Methods that cannot run -----------------------------------------------------------------------------------------
+# diff and paired_diff stop while Snakemake plans them, and say what to change; other targets run with the same list.
+d <- project("codes", "mysample: [test]")
+plan <- function(target, key, codes) run_smk(d, sprintf("-n --cores 1 %s --config %s", target, shQuote(sprintf("%s=[%s]", key, paste(codes, collapse = ",")))))
+said <- function(r, text) any(grepl(text, r$out, fixed = TRUE))
+for (x in list(c("diff", "DA_tests"), c("paired_diff", "paired_DA_tests"))) {
+  bad <- c("wil", "abc", "wilc", "cplm", "xyz", "kru", "lrm", "llm", "llm2")
+  r <- plan(x[1], x[2], bad)
+  expect(r$status != 0 && said(r, paste0("config key ", x[2])) && said(r, "- abc was replaced by abc2 (ANCOM-BC2)") &&
+         said(r, "- 'wilc' is not a method code (did you mean 'wil'?)") && said(r, "- 'cplm' is not a method code (did you mean 'CPLM'?)") &&
+         said(r, "- 'xyz' is not a method code") && !said(r, "'xyz' is not a method code (did") && !said(r, "- wil "), paste("5:", x[1], "must refuse abc and unknown codes:", show(r)))
+  for (code in c("kru", "lrm", "llm", "llm2"))
+    expect(said(r, sprintf("- %s cannot be ranked: DAtest's spike-in leaves it out when two groups are compared", code)), paste("5:", x[1], "must refuse", code, show(r)))
+  r <- plan("alpha", x[2], bad)
+  expect(r$status == 0, paste("5: alpha must run with codes that", x[1], "refuses:", show(r)))
+  r <- plan(x[1], x[2], character())
+  expect(r$status != 0 && said(r, paste("Config key", x[2], "lists no method")), paste("5:", x[1], "without a method must stop:", show(r)))
+}
+# the method list of falaphyl.yaml: diff accepts every code in it, and paired_diff leaves the ones without a paired version to its design check
+yaml <- readLines(file.path(root, "data", "falaphyl.yaml"), encoding = "UTF-8")
+yaml <- yaml[grep("^# Available DA methods", yaml):grep("^DA_tests:", yaml)]
+listed <- sub("^#   ([A-Za-z0-9]+) += .*", "\\1", grep("^#   [A-Za-z0-9]+ += ", yaml, value = TRUE))
+for (x in list(c("diff", "DA_tests"), c("paired_diff", "paired_DA_tests"))) {
+  r <- plan(x[1], x[2], listed); expect(r$status == 0, paste("5:", x[1], "must accept every code that falaphyl.yaml lists:", show(r)))
+}
+# every code of DAtest and of FALAPhyl is known: none of them is called "not a method code"
+source(file.path(root, "workflow/scripts/da_custom_methods.R"))
+if (requireNamespace("DAtest", lib.loc = c(test_lib, .libPaths()), quietly = TRUE)) {
+  every <- c(setdiff(eval(formals(getExportedValue("DAtest", "testDA"))$tests), "abc"), names(falaphyl_custom_methods))
+  r <- plan("diff", "DA_tests", every)
+  expect(r$status != 0 && !said(r, "is not a method code"), paste("5: a code that DAtest or FALAPhyl has is unknown to diff:", show(r)))
+  accepted <- every[!vapply(every, function(code) said(r, paste0("- ", code, " cannot be ranked")), NA)]
+  expect(setequal(accepted, listed), paste("5: falaphyl.yaml must list the codes that diff accepts; not listed:", paste(setdiff(accepted, listed), collapse = " "),
+                                           "; not accepted:", paste(setdiff(listed, accepted), collapse = " ")))
+} else skip("test_da_rules.R part 5 (the codes of DAtest)", "an R library with DAtest", "FALAPHYL_TEST_LIB")
 
 unlink(tmp, recursive = TRUE)

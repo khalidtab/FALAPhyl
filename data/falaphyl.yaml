@@ -140,10 +140,10 @@ betapart_permutations: # How many permutations to create?
 # --- RNA-seq methods adapted for microbiome ---
 #   ds2  = DESeq2 with manual geometric means                  [DESeq2]
 #   ds2x = DESeq2 with default size factors                    [DESeq2]
-#   ere  = edgeR exact test                                    [edgeR]
-#   ere2 = edgeR exact test (TMM + prior.count)                [edgeR]
-#   erq  = edgeR quasi-likelihood F-test                       [edgeR]
-#   erq2 = edgeR quasi-likelihood (robust)                     [edgeR]
+#   ere  = edgeR exact test (TMM normalization)                [edgeR]
+#   ere2 = edgeR exact test (RLE normalization)                [edgeR]
+#   erq  = edgeR quasi-likelihood F-test (TMM normalization)   [edgeR]
+#   erq2 = edgeR quasi-likelihood F-test (RLE normalization)   [edgeR]
 #   bay  = baySeq                                              [baySeq]
 #
 # --- GLM-based methods ---
@@ -152,9 +152,6 @@ betapart_permutations: # How many permutations to create?
 #   qpo  = Quasi-Poisson GLM                                   [stats]
 #   znb  = Zero-inflated Negative Binomial                     [pscl]
 #   zpo  = Zero-inflated Poisson                               [pscl]
-#   lrm  = Logistic regression                                 [stats]
-#   llm  = Log-linear model                                    [stats]
-#   llm2 = Log-linear model (pseudocount 0.001)                [stats]
 #
 # --- Other methods ---
 #   abc2 = ANCOM-BC2 (settings: abc2 block below)              [ANCOMBC]
@@ -162,10 +159,10 @@ betapart_permutations: # How many permutations to create?
 #          sensitivity analysis, so the spike-in scores show the
 #          filter on (abc2r) and off (abc2)                     [ANCOMBC]
 #   adx  = ALDEx2 (ANOVA-Like Differential Expression)         [ALDEx2]
-#   msf  = MetagenomeSeq feature model (fitZIG)                [metagenomeSeq]
+#   msf  = Zero-inflated log-normal model (fitFeatureModel)    [metagenomeSeq]
+#   zig  = Zero-inflated Gaussian model (fitZig)               [metagenomeSeq]
 #   per  = Permutation test                                    [stats]
 #   sam  = SAMseq (Significance Analysis of Microarrays)       [samr]
-#   kru  = Kruskal-Wallis test (used as baseline)              [stats]
 #
 # --- Tweedieverse models (added by FALAPhyl) ---
 #   CPLM = Compound Poisson Linear Model                       [Tweedieverse]
@@ -195,6 +192,11 @@ betapart_permutations: # How many permutations to create?
 # per-comparison diff tables, not in this spike-in evaluation.
 # If an added method fails in a spike-in run, that run is dropped (WARNING in the
 # log); if it fails in every run, the job stops with the method's own error.
+#
+# DAtest's codes kru, lrm, llm and llm2 are not in this list: its spike-in cannot
+# rank them when two groups are compared, and every comparison here has two.
+# diff and paired_diff stop at the start when their list has one of them, or a
+# code that does not exist.
 #
 # Uncomment methods below to include them in the evaluation.
 # More methods = more comprehensive evaluation, but longer runtime.
@@ -228,10 +230,14 @@ DA_tests:
      - ttt
      - vli
      - wil
+#     - zig
 #     - znb
 #     - zpo
 #     - adx
      - CPLM
+#     - ZICP
+#     - ZSCP
+#     - ZACP
 #     - lin
 #     - ma3a
 #     - ma3p

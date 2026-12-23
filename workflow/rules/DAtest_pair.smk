@@ -148,10 +148,16 @@ rule EffectSizePaired_StatTest:
 
 
 
+def ids_paired_diff(wildcards):
+    # The other codes that paired_diff cannot rank (adx, msf and the like) are for the design check: see paired_design.txt
+    check_da_codes("paired_diff", "paired_DA_tests", ("abc", "kru", "lrm", "llm", "llm2"))
+    #first for effect size and second is testDA
+    return (expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/nonparam_test_for_scores.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"],effectSize=config["DA_effectSize"]) +
+            expand("data/tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"]))
+
 rule paired_diff:
-   input: #first for effect size and second is testDA
-      expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/nonparam_test_for_scores.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"],effectSize=config["DA_effectSize"]),
-      expand("data/tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"])
+   input:
+      ids_paired_diff
 
 
 
