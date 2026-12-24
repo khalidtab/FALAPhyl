@@ -104,6 +104,25 @@ for (k in split(seq_along(P), rows[, 2])) {
   expect(all(abs(adjusted[k] - pmin(1, P[k] * length(k) / seq_along(k))) < 1e-5), paste("Dunn's P.adjusted must be the adjustment of the two-sided P, but it is", paste(adjusted[k], collapse = ", ")))
 }
 
+# A2. The points of the runs are spread sideways only, so each stands at its value: two methods with the same values in
+#     every run give two heights in each plot, for the points and for the circles of the means
+inputA2 <- file.path(tmp, "same_values", "AUC_FDR_Power")
+same <- list(lin = data.frame(AUC = 0.9, FPR = 0.05, FDR = 0.1, Power = 0.8), lli = data.frame(AUC = 0.7, FPR = 0.05, FDR = 0.2, Power = 0.4))
+for (es in effect_sizes) for (code in names(same)) {
+  dirA2 <- file.path(inputA2, paste0("effectSize–", es, "–", code)); dir.create(dirA2, recursive = TRUE)
+  write.table(cbind(Method = label(code), same[[code]], Run = 1:4), file.path(dirA2, "baseline!healthy.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+}
+r <- run_plot(inputA2, file.path(tmp, "outA2"))
+heights <- function(svg) {   # of the circles in the panel; those of the legend are the furthest to the right, one below the other
+  d <- sub('.* d="', "", grep('<path fill.* C ', readLines(svg), value = TRUE))
+  at <- vapply(regmatches(d, gregexpr("-?[0-9.]+", d)), function(n) apply(matrix(as.numeric(n), nrow = 2), 1, function(v) mean(range(v))), numeric(2))
+  round(at[2, at[1, ] < max(at[1, ]) - 1], 1)
+}
+for (k in c("a", "p", "f", "s")) {
+  h <- if (file.exists(r$paths[[k]])) heights(r$paths[[k]])
+  expect(length(h) == 2 * 2 * (4 + 1) && length(unique(h)) == 2, paste0(basename(r$paths[[k]]), ": ", length(h), " circles of 2 values stand at ", length(unique(h)), " heights"))
+}
+
 # B. "effectSize" elsewhere is never read: the input sits under a folder whose own name has the
 #    layout's form, next to a look-alike folder, a nested folder, a stray file and a non-tsv file.
 inputB <- file.path(tmp, "effectSize–9–lin", "AUC_FDR_Power")

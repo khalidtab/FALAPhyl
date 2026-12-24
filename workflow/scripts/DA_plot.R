@@ -190,7 +190,7 @@ effect_meansAUC <- theTestFiles %>%
 AUC <- ggplot(theTestFiles, aes(x = Method_numeric, y = AUC)) +
   
   # Raw AUC points
-  geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, size = 1) +
+  geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, height = 0, size = 1) +
   
   # Effect size means: white circles, nudged + jittered horizontally
   geom_point(data = effect_meansAUC,
@@ -271,7 +271,7 @@ plotPower = function(){
   Power <- ggplot(theTestFiles, aes(x = Method_numeric, y = Power)) +
     
     # Raw Power points
-    geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, size = 1) +
+    geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, height = 0, size = 1) +
     
     # Effect size means: green circles, jittered horizontally
     geom_point(data = effect_meansPower,
@@ -349,7 +349,7 @@ plotFDR = function(){
   FDR <- ggplot(theTestFiles, aes(x = Method_numeric, y = FDR)) +
     
     # Jittered individual FDR points
-    geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, size = 1) +
+    geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, height = 0, size = 1) +
     
     # Effect size means: white circles, jittered horizontally
     geom_point(data = effect_meansFDR,
@@ -427,7 +427,7 @@ plotScore = function(){
   Score <- ggplot(theTestFiles, aes(x = Method_numeric, y = score)) +
     
     # Raw score points
-    geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, size = 1) +
+    geom_jitter(aes(alpha = effect_size_factor), color = "black", width = 0.2, height = 0, size = 1) +
     
     # Effect size means (blue circles, jittered horizontally)
     geom_point(data = effect_meansScore,
