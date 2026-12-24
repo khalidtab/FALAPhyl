@@ -1118,12 +1118,20 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
       suppressWarnings(glmmTMB::glmmTMB(fml, data = dat, family = fam, ziformula = zi, control = ctrl))
     }, error = function(e) NULL)
   }
+  # The fit with zero inflation, for ZICP and ZSCP. A feature can have none (a share of extra zeros below 1e-4): its zeros
+  # are no more than the model expects, or it has no zeros. The parameter then runs to minus infinity, and the fit can have
+  # no standard error, so no p-value. Such a feature is fitted without zero inflation, which is the same model.
+  fit_zi <- function(dat) {
+    if (all(dat$expr > 0)) return(fit_one(dat, ~0))
+    fit <- fit_one(dat, ~1)
+    if (!is.null(fit) && isTRUE(stats::plogis(glmmTMB::fixef(fit)$zi[[1]]) < 1e-4)) fit_one(dat, ~0) else fit
+  }
   rows <- lapply(colnames(feats), function(j) {
     dat <- cbind(expr = feats[, j], md)
     fit <- switch(base_model,
       CPLM = fit_one(dat, ~0),
-      ZICP = fit_one(dat, ~1),
-      ZSCP = fit_one(dat, if (mean(dat$expr == 0) <= 0.3) ~0 else ~1),
+      ZICP = fit_zi(dat),
+      ZSCP = if (mean(dat$expr == 0) <= 0.3) fit_one(dat, ~0) else fit_zi(dat),
       ZACP = {
         a <- fit_one(dat, ~0); b <- fit_one(dat, ~1)
         # as Tweedieverse: a failed fit loses, else which.min(BIC), so an NA BIC loses too
@@ -1142,6 +1150,11 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   tab$qval <- stats::p.adjust(tab$pval, method = "BH")
   tab <- tab[!is.na(tab$qval), , drop = FALSE]
   if (nrow(tab) == 0) return(fail("no feature gave a p-value"))
+  left_out <- x$features[x$safe %in% setdiff(colnames(feats), tab$feature)]   # .da_result() gives them p = 1
+  if (length(left_out)) {
+    message("WARNING: ", base_model, ": ", length(left_out), " of ", ncol(feats), " taxa not tested (p = 1), because glmmTMB could not fit their model: ",
+            paste(utils::head(left_out, 10), collapse = ", "), if (length(left_out) > 10) paste(" and", length(left_out) - 10, "more"))
+  }
   tab <- tab[order(tab$qval), , drop = FALSE]
   mc <- tryCatch(Tweedieverse::median_comparison_tweedie(
     data.frame(taxon = tab$feature, metadata = tab$metadata, effect_size = tab$coef, stderr = tab$stderr,

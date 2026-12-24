@@ -278,9 +278,9 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
            paste("paired CPLM: every feature must be fitted with (1 | paired), the offset, no zero inflation and the power bounded;",
                  length(r$fits), "fits recorded"))
     # 8f. ZICP, ZSCP and ZACP, on features with no zeros, with zeros in 2.5%, 35% and 45% of the samples, and feature 1
-    #     with every third sample set to zero (zero-inflated, so ZACP keeps the zero-inflated fit for it). ZICP fits every
-    #     feature with zero inflation, ZSCP those with over 30% zeros, and ZACP fits both and keeps the one with the
-    #     lower BIC (an NA BIC loses); each returns the Wald p-value of the fit it kept.
+    #     with every third sample set to zero (zero-inflated, so ZACP keeps the zero-inflated fit for it). ZICP fits the
+    #     features that have zeros with zero inflation, ZSCP those with over 30% zeros, and ZACP fits both and keeps the one
+    #     with the lower BIC (an NA BIC loses); each returns the Wald p-value of the fit it kept.
     zi1 <- rel[1, ]; zi1[seq(1, ncol(rel), 3)] <- 0
     zset <- rbind(rel[c(1:3, 16, 109), ], zi1 = zi1)
     zeros <- unname(rowMeans(zset == 0))
@@ -289,7 +289,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
       expect(is.null(r$error) && nrow(r$value) == nrow(zset) && all(r$value$Method == code) && !any(grepl("WARNING", r$messages, fixed = TRUE)),
              paste("paired", code, ":", r$error, paste(r$messages, collapse = " ")))
       zi <- vapply(r$fits, `[[`, "", "zi")
-      want <- switch(code, ZICP = rep("~1", nrow(zset)), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
+      want <- switch(code, ZICP = ifelse(zeros > 0, "~1", "~0"), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
       expect(identical(zi, want) && all(mapply(paired_model, r$fits, zi)), paste("paired", code, "fits:", paste(zi, collapse = " ")))
       kept <- seq_along(r$fits)
       if (code == "ZACP") {
@@ -322,6 +322,19 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     expect(identical(reason_of("median_comparison_tweedie", function(...) data.frame(), tw_ns),
                      "Tweedieverse's median comparison did not return coef_median and pval_median for each feature in order"),
            "median comparison output")
+    # a feature that glmmTMB cannot fit keeps p = 1 without a fold change, and the log names it; a feature that no sample has
+    # keeps p = 1 too, but glmmTMB never got it, so the log must not name it there
+    odd <- rbind(rel[c(1:9, 60, 72, 88), ], absent = 0); cannot <- rownames(odd)[c(10, 12)]
+    no_fit <- function(...) {
+      a <- list(...)
+      if (!is.null(a$control) && any(colSums(t(odd[cannot, ]) != a$data$expr) == 0)) stop("simulated fit failure")
+      orig(...)
+    }
+    r <- capture_run(with_binding("glmmTMB", no_fit, gl_ns, CPLM(odd, pred, paired = subj)))
+    expect(is.null(r$error) && identical(r$value$Feature[is.na(r$value$logFC)], c(cannot, "absent")) && all(r$value$pval[is.na(r$value$logFC)] == 1),
+           paste("features that cannot be fitted:", r$error, paste(r$value$Feature[is.na(r$value$logFC)], collapse = ", ")))
+    expect(paste0("WARNING: CPLM: 2 of 12 taxa not tested (p = 1), because glmmTMB could not fit their model: ", paste(cannot, collapse = ", "), "\n") %in% r$messages,
+           paste("the log must name the features that cannot be fitted:", paste(r$messages, collapse = " ")))
     # 8h. known answer: paired CPLM's p-values for features 72 and 88 (with the identity median comparison) are those of
     #     a direct glmmTMB fit with the subject as random effect, which differ from those of a fit without it. Both
     #     fitted Tweedie powers (1.80 and 1.84) are inside the bounds, so the bounded fit finds the same optimum.
@@ -345,9 +358,23 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
       expect(is.null(r$error) && nrow(r$value) == nrow(zset) && identical(colnames(r$value), cols) && all(r$value$Method == paste(code, "(glmmTMB)")) &&
              !length(grep("WARNING", r$messages)), paste("unpaired", code, ":", r$error, paste(r$messages, collapse = " ")))
       zi <- vapply(r$fits, `[[`, "", "zi")
-      want <- switch(code, ZICP = rep("~1", nrow(zset)), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
+      want <- switch(code, ZICP = ifelse(zeros > 0, "~1", "~0"), ZSCP = ifelse(zeros > 0.3, "~1", "~0"), ZACP = rep(c("~0", "~1"), nrow(zset)))
       expect(identical(zi, want) && all(mapply(plain_model, r$fits, zi)), paste("unpaired", code, "fits:", paste(zi, collapse = " ")))
     }
+    # ZICP gives a feature without zero inflation the result of the fit without it, which is ZSCP's: the features that every sample
+    # has, and features whose zeros are no more than the model expects (2, 45 and 106; with the subject 2, 42 and 49). Fitted with
+    # zero inflation, such a feature can have no standard error, and it got p = 1 without a fold change.
+    as_zscp <- function(tab, what, ...) {
+      r <- lapply(c("ZICP", "ZSCP"), function(code) recorded(falaphyl_custom_methods[[code]](tab, pred, ...))$value[c("Feature", "pval", "logFC")])
+      lost <- is.na(r[[1]]$logFC) & !is.na(r[[2]]$logFC)
+      expect(nrow(r[[1]]) == nrow(tab) && !any(lost), paste("ZICP gave no result for", what, "-", paste0(sub("^.*; ", "", r[[1]]$Feature[lost]), ": p = ",
+             signif(r[[1]]$pval[lost], 3), ", without zero inflation ", signif(r[[2]]$pval[lost], 3), collapse = "; ")))
+      expect(identical(r[[1]], r[[2]]), paste("ZICP must give the result of the fit without zero inflation for", what))
+    }
+    with_rest <- function(j) rbind(rel[j, ], rest = colSums(rel[-j, ]))            # the offsets of the whole table
+    as_zscp(rel[rowSums(rel == 0) == 0, ], "features that every sample has")
+    as_zscp(with_rest(c(1, 2, 45, 106)), "features with no more zeros than the model expects")
+    as_zscp(with_rest(c(1, 2, 42, 49)), "features with no more zeros than the model expects, with the subject", paired = subj)
     # known answer: features 60 and 111 have a zero in one sample only, so ZSCP gives the p-values of a direct glmmTMB fit without
     # zero inflation. Their fitted Tweedie powers are inside the bounds (features 72 and 88 reach them without the subject).
     two <- rel[c(60, 111), ]; md$offset <- colSums(two)
