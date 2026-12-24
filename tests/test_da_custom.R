@@ -617,6 +617,8 @@ expect(is.null(r$error) && nrow(r$value) == 40 && all(r$value$pval == 1), paste(
 only <- st; only[, 8] <- 0; only["OneSample", 8] <- 900
 capture.output(r <- capture_run(falaphyl_custom_methods$zic(only, pred)))
 expect(is.null(r$error) && any(r$value$pval < 0.05), paste("12a: a sample with reads of a taxon that is left out only:", r$error))
+expect(paste0("WARNING: zic: 1 of 40 samples left out, because they have no reads of the tested taxa: ", colnames(st)[8], "\n") %in% r$messages,
+       paste("12a: zic must name the sample it leaves out:", paste(r$messages, collapse = " ")))
 
 # 12b. paired abc2: taxa without reads in the samples of the fit. ANCOM-BC2 leaves out samples below lib_cut, and FALAPhyl
 #      the samples without a value of a covariate; the taxon found only there gets p = 1 and a note, and the job goes on.

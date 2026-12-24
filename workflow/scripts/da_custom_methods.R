@@ -1031,6 +1031,11 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
             paste(utils::head(left_out, 10), collapse = ", "), if (length(left_out) > 10) paste(" and", length(left_out) - 10, "more"))
   }
   if (!any(test)) return(.da_result(x, character(), NULL, NULL, NULL, "ZicoSeq (zic)"))
+  if (!all(use)) {
+    empty <- colnames(count_table)[!use]
+    message("WARNING: zic: ", length(empty), " of ", length(use), " samples left out, because they have no reads of the tested taxa: ",
+            paste(utils::head(empty, 10), collapse = ", "), if (length(empty) > 10) paste(" and", length(empty) - 10, "more"))
+  }
   fit <- suppressWarnings(suppressMessages(GUniFrac::ZicoSeq(
     meta.dat = x$meta[use, , drop = FALSE], feature.dat = x$counts[test, use, drop = FALSE], grp.name = "predictor", feature.dat.type = "count",
     prev.filter = 0, perm.no = 99, strata = if (x$paired) "paired" else NULL,
