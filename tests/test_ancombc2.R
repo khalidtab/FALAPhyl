@@ -760,6 +760,15 @@ expect(is.data.frame(rp) && !"cov1_" %in% names(df_o) && abs(df_o[["predictorL2_
        isTRUE(all.equal(rp$pval[3], 2 * stats::pt(abs(rp$W[3]), df_o[["predictorL2_"]], lower.tail = FALSE))),
        paste("1n: paired, a covariate column lmer leaves out:", if (is.data.frame(rp)) paste(rp$pval[3], rp$note[3]) else rp))
 
+# 1o. paired with a covariate: a feature that lme4 can set up but not fit (three samples and three coefficients). ANCOM-BC2 has
+# no estimate for it and reports p = q = 1. The note says so, and q, diff and passed_ss are NA. 30 features, to be quick
+jo <- quiet(abc2_job("abc2", '{"covariates": "smoking"}', mapf, ct[31:60, ], pred, as.list(colnames(ct)), "condition", "A!B", subject = subj))
+cto <- jo$df; cto[21, ] <- 0; cto[21, c("S04", "S10", "S30")] <- 20      # S10 and S30 are one subject
+r <- quiet(run_custom_DA(cto, jo$vec, "abc2", paired = jo$subject, covars = jo$covars, options = jo$options))
+expect(r$pval[21] == 1 && r$pval.adj[21] == 1 && all(is.na(r[21, c("logFC", "se", "W", "ordering")])) && r$note[21] == "ANCOM-BC2 has no estimate for the taxon; p set to 1" &&
+       all(is.na(r[21, c("q", "diff", "passed_ss", "diff_robust")])), paste("1o: paired, a feature lme4 can set up but not fit:", paste(names(r), r[21, ], sep = " = ", collapse = ", ")))
+expect(all(r$note[-21] == "") && !anyNA(r[-21, c("logFC", "se", "W", "q", "diff", "passed_ss", "diff_robust")]), "1o: and the other features keep their results")
+
 # ---- 2. The module's scripts ----
 if (!isTRUE(v216)) {
   skip("test_ancombc2.R part 2 (the ancombc2 module)", "an R library with ANCOMBC 2.16.0 or later", "FALAPHYL_ANCOMBC_LIB")

@@ -922,6 +922,10 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
       note[u] <- paste0("lme4 cannot fit the subject random intercept on its non-zero samples (", why[unfit], "); p set to 1")
     }
     if (length(dropped)) note[match(dropped, x$safe)] <- paste0("cannot be fitted with the subject random intercept (lme4: ", why[dropped], "); left out so that ANCOMBC 2.16.0 runs")
+    # rows that lme4 can set up but not fit (few samples and covariates): ANCOM-BC2 has no estimate and reports p = 1 for them
+    lost <- tested & is.na(lfc) & !nzchar(note)
+    q[lost] <- NA; dif[lost] <- NA; ss[lost] <- NA
+    note[lost] <- "ANCOM-BC2 has no estimate for the taxon; p set to 1"
     sz <- rep(NA_character_, length(i))
     if (isTRUE(o$struc_zero) && !is.null(fit$zero_ind)) {
       z <- fit$zero_ind[match(x$safe, fit$zero_ind$taxon), -1, drop = FALSE]
