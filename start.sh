@@ -11,6 +11,16 @@ echo "Copying the template files in your directory if they don't exist (FALAPhyl
 cp -pn FALAPhyl_environments.txt data/
 cp -pn falaphyl.yaml data/
 cp -pn FALAPhyl_metadata.txt data/
+# Step 2: Snakemake's records of how each result was made (mapping file, settings, command) and its marks of files that are not
+# finished go into the data folder. docker run --rm deletes everything else, and without the records Snakemake does not see most edits
+# of the mapping file and of falaphyl.yaml.
+if [ -n "$(ls data/tsv 2>/dev/null)" ] && [ -z "$(find data/.snakemake -type f 2>/dev/null | head -1)" ]; then
+  echo -e "\033[0;33mThe results in this folder have no records of how they were made (earlier versions of FALAPhyl did not keep them). So most of them stay as they are, even after an upgrade or an edit of your files. To make them again, copy your biom file, your mapping file and falaphyl.yaml into a new folder and start there.\033[0m"
+else
+  for records in metadata incomplete; do
+    mkdir -p .snakemake/$records data/.snakemake/$records && rmdir .snakemake/$records 2>/dev/null && ln -s ../data/.snakemake/$records .snakemake/$records
+  done
+fi
 
 echo ""
 echo ""

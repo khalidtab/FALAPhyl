@@ -2,7 +2,7 @@
 # Part 1: mapping_table() and mapping_key(), run by Snakemake as the rule files run them; mapping_table() reads a file as
 # read_mapping() (model_utils.R) does. Part 1b: the older rules (alpha, beta, breakdown, paired_alpha, paired_beta) follow the
 # columns that their scripts read. Part 2: real runs. The filtered table and what is made from it follow the samples of
-# the mapping file, and an edit of a column that they do not use runs nothing.
+# the mapping file, and an edit of a column that they do not use runs nothing. Part 3: so it is in a new container too.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 source(file.path(root, "workflow", "scripts", "model_utils.R"))
@@ -207,5 +207,31 @@ Sys.sleep(1.1); make_biom(fixture, "test"); invisible(both()); expect(length(pai
 r <- run(made("test_decontam"))
 expect(any(grepl("decontam_biom", r$out)) && samples("test_decontam")[1] == 60, paste("2: decontam must run first:", show(r)))
 r <- run(made("test_decontam")); expect(idle(r), paste("2: a second run on test_decontam must do nothing:", show(r)))
+
+# ---- 3. A new container: `docker run --rm` leaves only data/. start.sh keeps Snakemake's records of the results there --------
+image <- file.path(d, c("workflow", "run.yaml")); old <- file.path(d, "data")
+container <- function(name, data) {      # the folder / of a new container, with `data` as /data. Returns what start.sh says; it runs twice, as in a container that is started again
+  force(data); d <<- file.path(tmp, name); for (f in c("metadata", "incomplete")) dir.create(file.path(d, ".snakemake", f), recursive = TRUE)
+  expect(all(file.symlink(image, file.path(d, basename(image)))) && file.rename(data, file.path(d, "data")), "3: the folder of the container")
+  stats <<- file.path(d, "data", "alpha_div", "stats_test–condition–Shannon.txt")
+  unlist(lapply(1:2, function(i) system(sprintf("cd %s && bash %s < /dev/null 2>/dev/null", shQuote(d), shQuote(file.path(root, "start.sh"))), intern = TRUE)))
+}
+says_old <- function(out) sum(grepl("The results in this folder have no records", out, fixed = TRUE))
+new <- file.path(tmp, "new"); dir.create(new); invisible(file.copy(file.path(old, c("test.biom", "big.biom", "falaphyl.yaml", "test.txt", "big.txt")), new))
+expect(says_old(container("day1", new)) == 0, "3: a folder without results needs no note")
+invisible(run(stats)); expect(identical(readLines(stats), groups_before), "3: the results of the first day")
+expect(says_old(container("day2", file.path(d, "data"))) == 0, "3: results with records need no note")
+r <- run(stats); expect(idle(r), paste("3: without an edit, nothing runs in a new container:", show(r)))
+writeLines(edit(edited, "condition", "B"), file.path(d, "data", "test.txt")); invisible(container("day3", file.path(d, "data"))); r <- run(stats)
+expect(any(grepl("^alpha_div_stats +1$", r$out)) && any(grepl("^total +1$", r$out)) && !identical(readLines(stats), groups_before), paste("3: a new container must see an edit of the mapping file:", show(r)))
+# a container that was closed during a job: the file that the job was writing is not a result. Snakemake marks it before the job starts
+whole <- readLines(stats); writeLines(whole[1], stats)
+made_by <- list.files(file.path(d, "data", ".snakemake", "metadata"), full.names = TRUE)
+made_by <- basename(made_by[vapply(made_by, function(f) any(grepl("\"rule\": \"alpha_div_stats\"", readLines(f, warn = FALSE), fixed = TRUE)), NA)]); expect(length(made_by) == 1, "3: the record of the comparison")
+writeLines("{\"external_jobid\": null}", file.path(d, ".snakemake", "incomplete", made_by))
+invisible(container("day4", file.path(d, "data"))); r <- run(stats, must_work = FALSE)
+expect(r$status != 0 && any(grepl("seem to be incomplete", r$out, fixed = TRUE)), paste("3: a new container must see that a file was not finished:", show(r)))
+invisible(run(c(stats, "--rerun-incomplete"))); expect(identical(readLines(stats), whole), "3: and README's command, with --rerun-incomplete, must make it again")
+expect(says_old(container("upgrade", old)) == 2, "3: start.sh must say, each time, that results of earlier versions have no records")
 
 unlink(tmp, recursive = TRUE)
