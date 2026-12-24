@@ -81,6 +81,9 @@ catNum = which(colnames(mymap) == opt$category)
 catSubject = which(colnames(mymap) == opt$subjectID)
 mymap = cbind(mymap[,1],mymap[,catSubject],mymap[,catNum]) %>% as.data.frame(.)
 colnames(mymap) = c("SampleID","subjectID","condition")
+mymap$subjectID[!nzchar(trimws(mymap$subjectID))] = NA # An empty cell is not the name of a subject
+noSubject = mymap$SampleID[is.na(mymap$subjectID) & !startsWith(mymap$SampleID,"#")]
+if (length(noSubject) > 0) print(paste("Samples without a subject are left out:",paste(noSubject,collapse=", ")))
 
 myDis = load_and_fix_Dis(opt$input) # Load dissimilarity matrix, "melt" it, and make sure that category 1 and category 2 do not switch places, and deletes distances from the same person, and any subjects that we don't have complete set of their sites
 

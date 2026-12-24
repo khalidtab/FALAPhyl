@@ -38,6 +38,8 @@ colnames(alpha) = myNames
 map_first_column = colnames(map)[1]
 merged = merge(alpha,map, by.x = "SampleID", by.y = colnames(map)[1]) %>% .[, c(myNames, group, patientID)]
 colnames(merged)[3] = "group"
+noSubject = merged$SampleID[is.na(merged[[patientID]])] # table() below does not count them
+if (length(noSubject) > 0) print(paste("Samples without a subject are left out:",paste(noSubject,collapse=", ")))
 
 # Config key reference_levels (Task 11e) for the group column: in each pair with the reference level, the other level is
 # the first group, so a rank-biserial correlation above 0 means that it is higher than the reference. The level is

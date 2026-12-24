@@ -91,8 +91,10 @@ distance = merge(distance,sampleIDtable, by.x=c("v1"), by.y=c("v1"))
 colnames(sampleIDtable) = c("v2","v2subjectID")
 distance = merge(distance,sampleIDtable, by.x=c("v2"), by.y=c("v2"))
 
-# Subset to only those from the same patient
-distance = distance[distance$v1subjectID==distance$v2subjectID, ]
+# Subset to only those from the same patient. which(): a sample without a subject has NA here, and no such distance
+noSubject = map[[1]][is.na(map[[patientID]]) & !startsWith(map[[1]],"#")]
+if (length(noSubject) > 0) print(paste("Samples without a subject are left out:",paste(noSubject,collapse=", ")))
+distance = distance[which(distance$v1subjectID==distance$v2subjectID), ]
 
 colnames(distance) = c("v2","v1",dist_type,"repl","noRepl","cond1","cond2","v1subjectID","v2subjectID")
 

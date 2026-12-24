@@ -125,6 +125,40 @@ r <- run("alpha_div_subjectlevel_nonparam.R", c("-i", path("alpha.txt"), "-m", p
 expect(identical(sort(list.files(path("pairs"))), c("A_C.svg", "B_D.svg")), paste("2: plots of A and C and of B and D; got", paste(list.files(path("pairs")), collapse = ", ")))
 for (p in c("A and one in B", "A and one in D", "B and one in C", "C and one in D")) expect(has(r$stdout, paste("No subject has exactly one sample in", p, "so there is no plot")), paste("2: the log must name the pairs without a plot:", p))
 
+# ---- 2b. paired_beta and paired_alpha: a sample without a subject is left out, as if the mapping file had no row for it -----
+# S01 and S02 (group A) and S10 (group B) have no subject: an empty cell, a space or NA. The log names them, but not QIIME 2's #q2:types row
+away <- c(1, 2, 10); cells <- c(empty = "", space = " ", missing = "NA")
+write_map(map[-away, ], "rows_gone")
+for (k in names(cells)) write_map(rbind(c("#q2:types", "categorical", cells[[k]], ""), replace(map, "subject", replace(map$subject, away, cells[[k]]))), k)
+named <- "Samples without a subject are left out: S01, S02, S10\""
+want <- friedman("differ", "rows_gone")
+expect(has(want, "chi-squared") && !has(attr(want, "log"), "without a subject"), paste("2b: friedman.R with the rows deleted:", paste(want, collapse = " | ")))
+for (k in names(cells)) {
+  got <- friedman("differ", k)
+  expect(identical(as.vector(got), as.vector(want)), paste0("2b: friedman.R, ", k, " - the file must be the one without the rows: ", paste(got, collapse = " | ")))
+  expect(has(attr(got, "log"), named), paste0("2b: friedman.R, ", k, " - the log must name the samples: ", paste(attr(got, "log"), collapse = " | ")))
+}
+times <- function(name, x) write.table(as.matrix(read.delim(path("differ.tsv"), row.names = 1)) * x, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+times("replaced", 0.6); times("rest", 0.4)
+write.table(data.frame(Samples = ids, Shannon = 2 + sin(1:24)), path("alpha24.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+subject_level <- list(betapart_subjectlevel.R = c("-i", path("differ.tsv"), "-r", path("replaced.tsv"), "-n", path("rest.tsv"), "-d", "bray", "-c", "condition"),
+                      alpha_div_subjectlevel_nonparam.R = c("-i", path("alpha24.txt"), "-g", "condition"))
+for (s in names(subject_level)) {
+  drawn <- function(m) {                       # the number of subjects and the p-value in the plot of each pair of groups (which group is first follows the rows)
+    d <- path(s, "_", m); dir.create(d); r <- run(s, c(subject_level[[s]], "-m", path(m, ".txt"), "-p", "subject", "-o", d))
+    f <- list.files(d); words <- vapply(f, function(x) paste(gsub("<[^>]*>", "", grep("n =|P-value", lines_of(file.path(d, x)), value = TRUE)), collapse = " "), "")
+    names(words) <- vapply(strsplit(sub(".svg", "", f, fixed = TRUE), "_"), function(g) paste(sort(g), collapse = "_"), "")
+    list(plots = words[order(names(words))], log = r$stdout)
+  }
+  want <- drawn("rows_gone")
+  expect(identical(names(want$plots), c("A_B", "A_C", "B_C")) && all(grepl("^n = ?[67][ .].*P-value", want$plots)), paste0("2b: ", s, " with the rows deleted: 3 plots of 6 or 7 subjects; got ", paste(want$plots, collapse = " | ")))
+  for (k in c("empty", "missing")) {
+    got <- drawn(k)
+    expect(identical(got$plots, want$plots), paste0("2b: ", s, ", ", k, " - the plots must have the numbers of those without the rows: ", paste(got$plots, collapse = " | ")))
+    expect(has(got$log, named), paste0("2b: ", s, ", ", k, " - the log must name the samples: ", paste(got$log, collapse = " | ")))
+  }
+}
+
 # ---- 3. breakdown: the names of the groups may have spaces and symbols --------------------------------------------------
 # The groups are in the names of some files, so the commands must have these names in quotes. A dry run prints the commands.
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")

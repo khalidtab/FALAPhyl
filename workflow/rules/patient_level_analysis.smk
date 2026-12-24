@@ -58,7 +58,7 @@ rule patient_level_betapart:
       " mkdir {output} && "
       " Rscript --vanilla ./workflow/scripts/betapart_subjectlevel.R -i {input.jac} -r {input.repl} -n {input.norepl} -m data/{wildcards.sample}.txt -c {wildcards.group} -p {params.subjectID} -o {output} -d {wildcards.distance} > {log} 2>&1 "
 
-rule friedman: # Plots the beta diversity distances using the Non-Metric Dimensional Scaling (NMDS) algorithm
+rule friedman: # Friedman's and Dunn's tests of the distances between the samples of a subject
    conda: "../../workflow/envs/dunn.yaml"
    input:
       rules.beta_div.output.tsv
