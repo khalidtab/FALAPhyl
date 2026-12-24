@@ -360,7 +360,7 @@ Target `siamcat`: trains a cross-validated classifier with [SIAMCAT](https://bio
 Configuration (`siamcat` in `falaphyl.yaml`):
 
 - `label_column`: the mapping-file column with the classes (e.g. `condition`); `""` turns the module off.
-- `case`: the level treated as case. `control`: one or more levels, comma-separated (or a YAML list); `""` means every other level. Samples of any other level are left out. Put levels such as `"yes"` and `"no"` in quotes; unquoted, YAML reads them as true and false.
+- `case`: the level treated as case. `control`: one or more levels, comma-separated (or a YAML list); `""` means every other level. Samples of any other level are left out. Write a level as the mapping file has it, in quotes when it is a number: `"01"`, `"1.0"`. Put levels such as `"yes"` and `"no"` in quotes; unquoted, YAML reads them as true and false.
 - `method`: `lasso`, `enet` (elastic net), `ridge` or `randomForest`. `randomForest` is the slowest: on the test data (40 samples, 120 features) it took 70 seconds, against 47 for `enet` and 13 for `lasso` and `ridge`. Allow more time on a busy computer; one run of it took 17 minutes.
 - `folds` and `resample`: the number of cross-validation folds and how many times the split is repeated.
 - `block_column`: a column such as `subject_ID`. All samples that share a value stay in the same fold, so a model is never tested on a subject it was trained on. Use it whenever there are several samples per subject. Samples with no value in it are dropped.
