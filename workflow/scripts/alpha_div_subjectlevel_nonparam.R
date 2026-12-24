@@ -63,7 +63,7 @@ numOfComparisons = dim(myCombos)[2]
 for (x in 1:numOfComparisons){
   category1 = myCombos[,x][1]
   category2 = myCombos[,x][2]
-  if (!is.na(ref) && as.character(category1) == ref) { category1 = myCombos[,x][2]; category2 = myCombos[,x][1] }
+  if (!is.na(ref) && as.character(category1) %in% ref) { category1 = myCombos[,x][2]; category2 = myCombos[,x][1] }
   category1Table = subset(as.data.frame(merged),group == category1)
   category2Table = subset(as.data.frame(merged),group == category2)
   currenTable = rbind(category1Table,category2Table)

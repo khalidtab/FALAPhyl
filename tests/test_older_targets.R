@@ -159,6 +159,15 @@ for (s in names(subject_level)) {
   }
 }
 
+# a sample without a group (S02) and reference_levels: the pairs of groups are compared as without this sample's row
+write_map(map[-2, ], "s02_gone"); write_map(replace(map, "condition", replace(map$condition, 2, NA)), "no_group")
+of_b <- lapply(c("s02_gone", "no_group"), function(m) {
+  d <- path("ref_", m); dir.create(d)
+  run("alpha_div_subjectlevel_nonparam.R", c(subject_level[["alpha_div_subjectlevel_nonparam.R"]], "-m", path(m, ".txt"), "-p", "subject", "-o", d, "--reference_levels=condition=B&"))
+  vapply(sort(list.files(d)), function(x) paste(gsub("<[^>]*>", "", grep("n =|P-value|reference", lines_of(file.path(d, x)), value = TRUE)), collapse = " "), "")
+})
+expect(identical(names(of_b[[1]]), c("A_B.svg", "A_C.svg", "C_B.svg")) && identical(of_b[[2]], of_b[[1]]), paste("2b: a sample without a group must not stop paired_alpha with reference_levels:", paste(names(of_b[[2]]), of_b[[2]], collapse = " | ")))
+
 # ---- 3. breakdown: the names of the groups may have spaces and symbols --------------------------------------------------
 # The groups are in the names of some files, so the commands must have these names in quotes. A dry run prints the commands.
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
