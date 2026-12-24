@@ -729,12 +729,14 @@ abc2m_upper <- function(f, p, s) {
 #   - coefficients that the taxon's non-zero samples, among the samples ancombc2() kept, cannot estimate
 #     (abc2m_not_estimable); in res_global, res_pair, res_dunn and res_trend the whole row when a group coefficient is one
 #   - every cell of a taxon that lme4 cannot fit with rand_formula on its non-zero samples (abc2m_fittable) but that
-#     ancombc2() was given because a row order let it run: the package reports p = 1 for it; these p-values stay in the
-#     package's adjustment of the other taxa (as the not-estimable cells do)
+#     ancombc2() was given because a row order let it run, and of a taxon whose model lme4 can set up but not fit (all its
+#     lfc are NA): the package reports p = 1 for them; these p-values stay in the package's adjustment of the other taxa
+#     (as the not-estimable cells do)
 #   - in res_trend, every column of a taxon that the trend test had no estimate for (trend_na, abc2m_fit()): the package
 #     has no p-value for it, so the q_val of the other taxa are adjusted here without it, and diff_abn and
 #     diff_robust_abn follow from them
-# Each such taxon and coefficient is a row of not_tested, with the reason. Returns a named list of data frames.
+# Each such taxon and coefficient is a row of not_tested, with the reason (one row for a taxon that is NA in every table).
+# Returns a named list of data frames.
 abc2m_tables <- function(p, s, f) {
   fit <- f$fit
   tok <- p$tokens
@@ -746,14 +748,16 @@ abc2m_tables <- function(p, s, f) {
   samples <- colnames(fit$feature_table)          # the samples ancombc2() kept (lib_cut)
   ne <- abc2m_not_estimable(p, s, res$taxon, coefs, samples)
   unfit <- intersect(names(f$why), res$taxon)     # lme4 cannot fit them, but they were in the call
+  lost <- setdiff(res$taxon[rowSums(!is.na(res[paste0("lfc_", coefs)])) == 0 & rowSums(!ne) > 0], unfit)     # lme4 could set up their models, but not fit them
   nt <- data.frame(taxon = character(), coefficient = character(), reason = character(), stringsAsFactors = FALSE)
-  masked <- which(ne & !(rownames(ne) %in% unfit), arr.ind = TRUE)
+  masked <- which(ne & !(rownames(ne) %in% c(unfit, lost)), arr.ind = TRUE)
   if (nrow(masked)) nt <- rbind(nt, data.frame(taxon = lk(rownames(ne)[masked[, 1]]), coefficient = tr(colnames(ne)[masked[, 2]]),
     reason = "not estimable from the taxon's non-zero samples (set to NA)", stringsAsFactors = FALSE))
   if (length(unfit)) nt <- rbind(nt, data.frame(taxon = lk(unfit), coefficient = "all",
     reason = paste0("lme4 cannot fit rand_formula on the taxon's non-zero samples (lme4: ", tr(f$why[unfit]), "); ANCOM-BC2 reports p = 1 for it, set to NA"),
     stringsAsFactors = FALSE))
-  ne[unfit, ] <- TRUE
+  if (length(lost)) nt <- rbind(nt, data.frame(taxon = lk(lost), coefficient = "all", reason = "ANCOM-BC2 has no estimate for the taxon (set to NA)", stringsAsFactors = FALSE))
+  ne[c(unfit, lost), ] <- TRUE
   for (cf in coefs) {
     bad <- ne[res$taxon, cf]
     for (pre in c("lfc_", "se_", "W_", "p_", "q_", "diff_", "passed_ss_", "diff_robust_")) if (paste0(pre, cf) %in% names(res)) res[[paste0(pre, cf)]][bad] <- NA
@@ -792,8 +796,8 @@ abc2m_tables <- function(p, s, f) {
       rt$diff_abn[!no_p] <- q <= s$alpha
       if (!is.null(rt$passed_ss)) rt$diff_robust_abn <- rt$diff_abn & rt$passed_ss
       rt[no_p, -1] <- NA
-      lost <- setdiff(rt$taxon[no_p], names(grp_bad)[grp_bad])       # lme4 could set up the taxon's model, but not fit it
-      if (length(lost)) nt <- rbind(nt, data.frame(taxon = lk(lost), coefficient = "all", reason = "ANCOM-BC2 has no estimate for the taxon (its row in res_trend is set to NA)", stringsAsFactors = FALSE))
+      only_here <- setdiff(rt$taxon[no_p], names(grp_bad)[grp_bad])  # the others have a row in not_tested already
+      if (length(only_here)) nt <- rbind(nt, data.frame(taxon = lk(only_here), coefficient = "all", reason = "ANCOM-BC2 has no estimate for the taxon (its row in res_trend is set to NA)", stringsAsFactors = FALSE))
     }
     rt <- mask_rows(rt)
     # the patterns that the taxon's own estimates (res: the group's main effects, unconstrained) satisfy; res_trend's lfc
@@ -835,7 +839,7 @@ abc2m_tables <- function(p, s, f) {
   if (length(low)) nt <- rbind(nt, data.frame(taxon = lk(low), coefficient = "all", reason = sprintf("prevalence below prv_cut (%g)", s$prv_cut), stringsAsFactors = FALSE))
   out$not_tested <- nt
   attr(out, "upper") <- up[c("screened", "screened_pkg", "unmatched", "notes")]
-  attr(out, "unfit") <- lk(unfit)
+  attr(out, "unfit") <- lk(c(unfit, lost))
   out
 }
 

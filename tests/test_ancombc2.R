@@ -1348,19 +1348,35 @@ if (!isTRUE(v216)) {
          same_cells(mu$tb$res, as_user(du$res, mu)) && du$res$p_g1_L2_[du$res$taxon == "F50"] == 1 &&
          any(grepl("NOTE: 1 taxon that lme4 cannot fit with rand_formula on its non-zero samples is NA in every table", abc2m_summary(mu$p, mu$s, mu$f, mu$tb), fixed = TRUE)),
          "2h: a taxon lme4 cannot fit")
-  # the same taxon with trend: true (30 features, to be quick), and one that lme4 can set up but not fit: 3 samples of 2
-  # subjects, for 3 coefficients
-  st30 <- function(...) sl(name = "sr", fix_formula = "condition", rand_formula = "(1 | subject_ID)", group = "condition", prv_cut = 0, pseudo_sens = FALSE, ...)
-  cu[fe[51], ] <- 0; cu[fe[51], c("S10", "S30", "S52")] <- 20
-  e <- err_of(mu <- run_mod(st30(trend = TRUE, trend_control = list(B = 100, contrasts = vig)), cu[31:60, ]))
-  expect(e == "", paste("2h: trend with taxa lme4 cannot fit:", e))
-  expect(trend_ok(mu, fe[50:51], "holm"), paste("2h: trend with taxa lme4 cannot fit:", paste(mu$tb$not_tested$taxon, mu$tb$not_tested$reason, collapse = "; ")))
+  # the same taxon next to two that lme4 can set up but not fit (as many samples as coefficients that they can estimate; the
+  # second has no reads in C, so its conditionC could not be estimated anyway). ANCOM-BC2 gives all three p = 1. They are NA
+  # in every table, with and without the trend test, and have one row each in not_tested; the other taxa keep the package's
+  # numbers. 30 features, to be quick
+  st30 <- function(...) sl(name = "sr", rand_formula = "(1 | subject_ID)", group = "condition", prv_cut = 0, pseudo_sens = FALSE, ...)
+  rows_na <- function(d) { num <- vapply(d, function(z) is.numeric(z) || is.logical(z), NA); d$taxon[apply(is.na(d[, num, drop = FALSE]), 1, all)] }
+  cu[fe[51:52], ] <- 0; cu[fe[51], c("S10", "S30", "S50", "S04")] <- 20; cu[fe[52], c("S10", "S30", "S04")] <- 20
+  for (tr in c(TRUE, FALSE)) {
+    e <- err_of(mu <- run_mod(st30(fix_formula = "smoking + condition", global = TRUE, pairwise = TRUE, dunnet = TRUE, trend = tr,
+                                   trend_control = if (tr) list(B = 100, contrasts = vig) else defaults$trend_control), cu[31:60, ]))
+    expect(e == "", paste("2h: taxa lme4 cannot fit, trend", tr, ":", e))
+    raw <- as_user(mu$f$fit$res, mu); no <- raw$taxon %in% fe[50:52]; nt <- mu$tb$not_tested
+    tabs <- intersect(names(mu$tb), c("res", "res_global", "res_pair", "res_dunn", "res_trend"))
+    expect(all(is.na(raw$lfc_conditionB[no])) && all(raw$p_conditionB[no] == 1) && length(tabs) == 4 + tr &&
+           all(vapply(tabs, function(t) identical(sort(rows_na(mu$tb[[t]])), fe[50:52]), NA)) && same_cells(mu$tb$res, raw),
+           paste("2h: taxa lme4 cannot fit, NA in every table, trend", tr, ":", paste(tabs, vapply(tabs, function(t) paste(rows_na(mu$tb[[t]]), collapse = "+"), ""), collapse = ", ")))
+    expect(identical(sort(paste(nt$taxon, nt$coefficient)), paste(fe[50:52], "all")) && startsWith(nt$reason[nt$taxon == fe[50]], "lme4 cannot fit rand_formula") &&
+           all(nt$reason[nt$taxon %in% fe[51:52]] == "ANCOM-BC2 has no estimate for the taxon (set to NA)"),
+           paste("2h: taxa lme4 cannot fit, one row each in not_tested, trend", tr, ":", paste(nt$taxon, nt$coefficient, nt$reason, collapse = "; ")))
+    expect(any(grepl("NOTE: 3 taxa that lme4 cannot fit with rand_formula on their non-zero samples are NA in every table", abc2m_summary(mu$p, mu$s, mu$f, mu$tb), fixed = TRUE)),
+           "2h: taxa lme4 cannot fit, the summary names them")
+    if (tr) expect(trend_ok(mu, fe[50:52], "holm"), "2h: taxa lme4 cannot fit, the trend test's q_val")
+  }
   # a taxon with reads only in samples that lib_cut leaves out: no sample at all is left for its lme4 fit. With
   # struc_zero: true it is a structural zero (no reads in B), but it is still in the table that the bias is estimated from,
   # so its order there is looked up with lme4 too
   cl <- cnt0[31:60, ]; few <- c("S03", "S14", "S48"); cl[, few] <- 1; cl[fe[41], ] <- 0; cl[fe[41], few] <- 1
   for (sz in c(FALSE, TRUE)) {
-    e <- err_of(ml <- run_mod(st30(lib_cut = 100, struc_zero = sz, global = TRUE), cl))
+    e <- err_of(ml <- run_mod(st30(fix_formula = "condition", lib_cut = 100, struc_zero = sz, global = TRUE), cl))
     expect(e == "", paste("2h: rand_formula with a taxon only in samples below lib_cut, struc_zero", sz, ":", e))
     nt <- ml$tb$not_tested; nt <- nt[nt$taxon == fe[41], ]; r <- ml$tb$res
     expect(nrow(nt) == 1 && nt$coefficient == "all" && startsWith(nt$reason, if (sz) "structural zero: (condition = B)" else "lme4 cannot fit rand_formula on the taxon's non-zero samples (lme4: 0 (non-NA) cases)") &&
@@ -1416,7 +1432,6 @@ if (!isTRUE(v216)) {
   # res_global (the likelihood-ratio test) and res_trend use no degrees of freedom: they are the package's, NA only for
   # the taxa whose group coefficients cannot be estimated; res_pair's p uses res's degrees of freedom (the third
   # comparison gets the first's, as in ANCOMBC 2.16.0), screened with the likelihood-ratio test's BH
-  rows_na <- function(d) { num <- vapply(d, function(z) is.numeric(z) || is.logical(z), NA); d$taxon[apply(is.na(d[, num, drop = FALSE]), 1, all)] }
   for (cmp in c("res_global", "res_trend")) {
     mt2 <- mr$tb[[cmp]]; dt <- as_user(dr3[[cmp]], mr)
     expect(identical(sort(rows_na(mt2)), sort(fe[10:11])) && same_cells(mt2[, intersect(names(mt2), names(dt))], dt), paste("2h: rand_formula,", cmp))

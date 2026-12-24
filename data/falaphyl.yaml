@@ -538,7 +538,7 @@ netcomi:
 #   rand_formula: random effects in lme4's syntax, e.g. "(1 | subject_ID)", "(1 + visit | subject_ID)",
 #     "(1 | site/subject_ID)"; "" = none; (1 || subject_ID) is fitted as (1 | subject_ID). With pseudo = 0, a taxon that
 #     lme4 cannot fit on its non-zero samples (e.g. one in at most one sample per subject) is NA in every table and listed
-#     in not_tested.tsv with lme4's message; when no taxon can be fitted, the analysis stops with lme4's reason.
+#     in not_tested.tsv with the reason; when no taxon can be fitted, the analysis stops with lme4's reason.
 #   group: the categorical column whose levels are compared (a term of its own in fix_formula). Needed for the tests
 #     below and for struc_zero.
 #   levels: the group's values to analyse, reference first (samples with other values are left out); [] = all, in the
