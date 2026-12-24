@@ -510,7 +510,7 @@ This section is for people who change the code. The tests are in `tests/`. They 
 
 > Rscript tests/run_all.R
 
-This takes about 30 minutes and prints PASS or FAIL for every file. `Rscript tests/test_clinical.R` runs one file.
+This takes about 45 minutes and prints PASS or FAIL for every file. `Rscript tests/test_clinical.R` runs one file.
 
 The tests do not use conda. They need R (4.5 is what we use) with the packages that the scripts load (`workflow/envs/` lists them), and they look for the things in this table. Set the variable when yours is in another place, for example `FALAPHYL_SNAKEMAKE=/path/to/snakemake Rscript tests/run_all.R`.
 
