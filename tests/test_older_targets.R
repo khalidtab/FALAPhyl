@@ -170,6 +170,33 @@ of_b <- lapply(c("s02_gone", "no_group"), function(m) {
 })
 expect(identical(names(of_b[[1]]), c("A_B.svg", "A_C.svg", "C_B.svg")) && identical(of_b[[2]], of_b[[1]]), paste("2b: a sample without a group must not stop paired_alpha with reference_levels:", paste(names(of_b[[2]]), of_b[[2]], collapse = " | ")))
 
+# ---- 2c. paired_beta: a pair of groups without a common subject has no plot, and the job ends well --------------------------
+# In `apart` (part 2), A and C have the subjects p1 to p8, and B and D q1 to q8. `arm` is the same for all samples of a subject, and
+# in `once` each sample is of another subject
+m <- read.delim(path("apart.txt"), check.names = FALSE); m$arm <- ifelse(startsWith(m$subject, "p"), "drug", "placebo"); m$once <- m[[1]]; write_map(m, "apart")
+set.seed(2); dis <- matrix(0, 32, 32, dimnames = list(m[[1]], m[[1]])); dis[upper.tri(dis)] <- round(runif(32 * 31 / 2), 3); dis <- dis + t(dis)
+part <- list(total = dis, repl = dis * 0.6, norepl = dis * 0.4)
+for (k in names(part)) write.table(part[[k]], path("apart_", k, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+paired_beta <- function(column, subject, map = "apart", must_work = TRUE) {
+  d <- path("beta_", map, column, subject); dir.create(d)
+  r <- run("betapart_subjectlevel.R", c("-i", path("apart_total.tsv"), "-r", path("apart_repl.tsv"), "-n", path("apart_norepl.tsv"), "-d", "bray", "-m", path(map, ".txt"), "-c", column, "-p", subject, "-o", d), must_work)
+  c(r, list(files = list.files(d, full.names = TRUE)))
+}
+r <- paired_beta("condition", "subject"); pairs <- vapply(strsplit(sub(".svg", "", basename(r$files), fixed = TRUE), "_"), function(g) paste(sort(g), collapse = "_"), "")
+expect(setequal(pairs, c("A_C", "B_D")), paste("2c: plots of A and C and of B and D; got", paste(basename(r$files), collapse = ", ")))
+for (p in c("A and B|B and A", "A and D|D and A", "B and C|C and B", "C and D|D and C")) expect(sum(grepl(paste0("No subject has samples in both (", p, "), so there is no plot"), r$stdout)) == 1, paste("2c: the log must name the pairs without a plot:", p, paste(r$stdout, collapse = " | ")))
+for (p in c("A_C", "B_D")) {
+  g <- strsplit(p, "_")[[1]]; own <- dis[cbind(match(paste(g[1], m$subject[m$condition == g[1]]), paste(m$condition, m$subject)), match(paste(g[2], m$subject[m$condition == g[1]]), paste(m$condition, m$subject)))]
+  pv <- formatC(stats::wilcox.test(own * 0.6, own * 0.4, paired = TRUE, exact = FALSE)$p.value, format = "e", digits = 5)
+  expect(has(gsub("<[^>]*>", "", lines_of(r$files[pairs == p])), paste0("P-value &lt; ", pv)), paste("2c: the plot of", p, "must have the p-value of its 8 subjects,", pv))
+}
+r <- paired_beta("arm", "subject"); expect(!length(r$files) && any(grepl("No subject has samples in both (drug and placebo|placebo and drug), so there is no plot", r$stdout)), paste("2c: a column that is the same for all samples of a subject:", paste(r$stdout, collapse = " | ")))
+r <- paired_beta("condition", "once"); expect(!length(r$files) && has(r$stdout, "No subject has samples in two groups, so there is no plot"), paste("2c: one sample of each subject:", paste(r$stdout, collapse = " | ")))
+# a sample without a group stops the job, as README says, and the log names it
+write_map(replace(m, "condition", replace(m$condition, c(3, 20), c(NA, ""))), "apart_no_group")
+r <- paired_beta("condition", "subject", "apart_no_group", must_work = FALSE)
+expect(r$status != 0 && has(r$stderr, "Samples without a group (column condition): S03, S20. Delete their rows in the mapping file."), paste("2c: samples without a group:", paste(r$stderr, collapse = " | ")))
+
 # ---- 3. breakdown: the names of the groups may have spaces and symbols --------------------------------------------------
 # The groups are in the names of some files, so the commands must have these names in quotes. A dry run prints the commands.
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")

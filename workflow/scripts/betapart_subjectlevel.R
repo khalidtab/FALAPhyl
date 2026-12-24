@@ -98,8 +98,12 @@ distance = distance[which(distance$v1subjectID==distance$v2subjectID), ]
 
 colnames(distance) = c("v2","v1",dist_type,"repl","noRepl","cond1","cond2","v1subjectID","v2subjectID")
 
+noGroup = c(distance$v1[is.na(distance$cond1)],distance$v2[is.na(distance$cond2)]) %>% unique(.) %>% sort(.)
+if (length(noGroup) > 0) stop("Samples without a group (column ",cond,"): ",paste(noGroup,collapse=", "),". Delete their rows in the mapping file.", call.=FALSE)
+
 uniqueCond = c(distance$cond1, distance$cond2) %>% unique(.)
-comboUniq = combn(uniqueCond,2,simplify = FALSE)
+comboUniq = if (length(uniqueCond) > 1) combn(uniqueCond,2,simplify = FALSE)
+if (is.null(comboUniq)) print("No subject has samples in two groups, so there is no plot")
 
 for (myConds in comboUniq) {
   myCond1 = myConds[1]
@@ -117,6 +121,10 @@ for (myConds in comboUniq) {
   myTable = rbind(table1,table2)
   # By now myTable cond1 equals myCond1. Next, subset mytable so that cond2 equals myCond2
   myTable = subset(myTable,cond2 == myCond2)
+  if (nrow(myTable) == 0){ # Such as smokers and non-smokers: there is nothing to compare
+    print(paste0("No subject has samples in both ",myCond1," and ",myCond2,", so there is no plot"))
+    next
+  }
   
   i = c(3,4,5)
   myTable[,i] = apply(myTable[,i],2, function(x) as.numeric(as.character(x)))
