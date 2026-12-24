@@ -67,7 +67,7 @@ Files named after a group that you renamed or removed stay in `data/`. They are 
    - `lin` and `ma3a`: log2 of the fold change. `ma3a` compares only the samples that have the taxon.
    - `abc2`, `abc2r`, `CPLM`, `ZICP`, `ZSCP` and `ZACP`: natural logarithm of the fold change. Divide it by 0.693 to get log2.
    - `adxs`: median difference between the groups in the centred log-ratio values, in log2 units.
-   - `ma3p`: change in the log odds (natural logarithm) that a sample has the taxon.
+   - `ma3p`: change in the log odds (natural logarithm) that a sample has the taxon. Where it is 0 up to rounding (below 1e-8), `ordering` is `NA`.
    - `zic`: none. ZicoSeq gives no fold change, so `logFC` and `ordering` are `NA`.
 
    When you correct a group, a subject or a covariate of `abc2` in the mapping file, the next run of `diff` or `paired_diff` makes the results that depend on it again. The name of a comparison starts with the group that comes first in the mapping file, so a corrected group can turn `A!B` into `B!A`. The tables with the old name then stay in the folder: they are from the old mapping file. The ranking leaves this comparison out, and a WARNING in its log names it (`data/logs/EffectSize_plot–...txt`, for `paired_diff` `EffectSizePaired_plot–...txt`). Delete the tables, so that nobody uses them by mistake.

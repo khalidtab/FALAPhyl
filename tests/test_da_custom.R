@@ -85,10 +85,15 @@ expect(nrow(d) == nrow(ct) && all(cols %in% colnames(d)), "run_custom_DA(lin) ou
 share <- sweep(ct, 2, colSums(ct), "/")
 for (code in c("lin", "ma3a", "ma3p", "zic", "adxs", "CPLM")) {
   capture.output(d <- run_custom_DA(as.data.frame(ct), pred, code))
-  want <- rep(NA_character_, nrow(d)); want[which(d$logFC > 0)] <- "B>A"; want[which(d$logFC < 0)] <- "A>B"
+  want <- rep(NA_character_, nrow(d)); want[which(d$logFC > 1e-8)] <- "B>A"; want[which(d$logFC < -1e-8)] <- "A>B"
   expect(identical(colnames(d), c(cols, "ordering")) && identical(d$ordering, want),
          paste("5: the column ordering of", code, "- columns", paste(colnames(d), collapse = ",")))
   if (code == "zic") { expect(all(is.na(d$ordering)), "5: zic has no fold change, so no ordering"); next }
+  if (code == "ma3p") {   # for a taxon that as many samples of A as of B have, logFC is 0 up to rounding (about 1e-15): no group has more of it
+    n <- t(apply(ct[d$Feature, ] > 0, 1, tapply, pred, sum)); same <- n[, "A"] == n[, "B"]
+    expect(any(same & !is.na(d$logFC)) && all(is.na(d$ordering[same])) && all(d$ordering[!same] == ifelse(n[!same, "B"] > n[!same, "A"], "B>A", "A>B")),
+           paste("5: ordering of ma3p must follow the number of samples that have the taxon;", sum(!is.na(d$ordering[same])), "taxa with the same number in both groups have a direction"))
+  }
   top <- d$Feature[which.min(d$pval)]
   more <- if (code == "ma3p") tapply(ct[top, ] > 0, pred, mean) else tapply(share[top, ], pred, mean)
   expect(d$ordering[d$Feature == top] == if (more[["B"]] > more[["A"]]) "B>A" else "A>B", paste("5: ordering of", code, "for", top, "against its means", paste(signif(more, 3), collapse = " and ")))

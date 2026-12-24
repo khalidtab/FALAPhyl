@@ -1278,7 +1278,8 @@ falaphyl_custom_methods <- list(
 
 # Run one custom method on the real data (the "diff" output table). abc2 and abc2r add their columns after the five
 # DAtest columns (se, W, q, diff, passed_ss, diff_robust, structural_zero, note). The last column, ordering, says which of
-# the two groups has more of the taxon, as DAtest's own tables do ("B>A"): the sign of logFC, NA without one.
+# the two groups has more of the taxon, as DAtest's own tables do ("B>A"): the sign of logFC, NA without one. A logFC below
+# 1e-8 is rounding noise and has no direction: ma3p gives about 1e-15 when as many samples of both groups have the taxon.
 run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options = NULL) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
@@ -1295,8 +1296,8 @@ run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options =
   if (length(lv) == 2) {
     if (isTRUE(options$turn)) lv <- rev(lv)   # abc2_job(): the signs are turned to the level that reference_levels names
     res$ordering <- NA_character_
-    res$ordering[which(res$logFC > 0)] <- paste0(lv[2], ">", lv[1])
-    res$ordering[which(res$logFC < 0)] <- paste0(lv[1], ">", lv[2])
+    res$ordering[which(res$logFC > 1e-8)] <- paste0(lv[2], ">", lv[1])
+    res$ordering[which(res$logFC < -1e-8)] <- paste0(lv[1], ">", lv[2])
   }
   res
 }
