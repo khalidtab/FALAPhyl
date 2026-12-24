@@ -100,7 +100,7 @@ Pv = parse_formula(full, colnames(map), "maaslin3", where, map)
 
 used = unique(c(variable, Pv$vars))
 md = map[match(colnames(counts), map[[1]]), used, drop=FALSE]
-for (l in stray_text(md, own_columns(Pv))) message(sub("^# ", "", l))   # before the text columns become factors
+for (l in stray_text(md, own_columns(Pv))) message(sub("^# ", "", l, useBytes = TRUE))   # before the text columns become factors
 
 # complete cases only; say how many samples were dropped and why
 ok = complete.cases(md)

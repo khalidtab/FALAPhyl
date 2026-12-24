@@ -8,10 +8,12 @@ model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 # it gets the name `id` (NULL: the file's own). Rows below the header whose first cell begins with # (comments, QIIME 2's
 # #q2:types row) and other columns without a name (left behind by a spreadsheet) are not read. Every other column gets its
 # type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T).
+# useBytes = TRUE, here and where a value of the file is searched: a file that Excel saves on Windows is not UTF-8, and sub()
+# and trimws() stop on its letters (Windows-1252).
 read_mapping <- function(file, id = "SampleID", text = character()) {
   map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   if (!is.null(id)) colnames(map)[1] <- id
-  map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, nzchar(trimws(colnames(map)))[-1]), drop = FALSE]
+  map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, grepl("[^ \t\r\n]", colnames(map), useBytes = TRUE)[-1]), drop = FALSE]
   rownames(map) <- NULL
   for (v in seq_along(map)[-1]) if (!colnames(map)[v] %in% text)
     map[[v]] <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
@@ -1030,7 +1032,7 @@ own_columns <- function(pf) unique(c(if (nzchar(pf$fixed)) all.vars(str2lang(pf$
 stray_text <- function(map, vars) unlist(lapply(vars, function(v) {
   x <- map[[v]]; if (!is.character(x)) return(NULL)
   x <- x[!is.na(x)]; is_number <- function(x) !is.na(suppressWarnings(as.numeric(x)))
-  if (!isTRUE(mean(is_number(sub(",", ".", x, fixed = TRUE))) > 0.5)) return(NULL)
+  if (!isTRUE(mean(is_number(sub(",", ".", x, fixed = TRUE, useBytes = TRUE))) > 0.5)) return(NULL)
   odd <- unique(x[!is_number(x)])
   shown <- if (length(odd)) paste0(paste0("'", utils::head(odd, 3), "'", collapse = ", "), if (length(odd) > 3) ", ...") else "in the row of another sample"
   sprintf("# WARNING: column '%s' is mostly numbers but also holds text (%s), so the model compares its values as groups. If it is meant as a number, correct these values in the mapping file (decimals take a point) or leave the cells empty.", v, shown)
@@ -1136,7 +1138,7 @@ expand_double_bars <- function(bars) unlist(lapply(bars, function(b) {
 validate_formula <- function(rhs, map, consumer, where, extra = character(), refs = character(), empty = character()) {
   pf <- parse_formula(rhs, colnames(map), consumer, where, map)
   stray <- stray_text(map, own_columns(pf)); pf$notes <- c(pf$notes, stray); done <- FALSE
-  on.exit(if (!done) for (l in stray) message(sub("^# ", "", l)))   # often the reason why a check below stops
+  on.exit(if (!done) for (l in stray) message(sub("^# ", "", l, useBytes = TRUE)))   # often the reason why a check below stops
   extra <- extra[nzchar(extra)]
   absent <- setdiff(extra, colnames(map))
   if (length(absent)) fml_stop(where, sprintf("Column '%s' is not in the mapping file", paste(absent, collapse = "', '")))

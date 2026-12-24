@@ -116,6 +116,23 @@ m <- map0; m$age <- replace(as.character(20 + seq_along(age)), 5, "unknown"); wr
 r <- run("clinical_association.R", c("-i", path("plain.tsv"), "-m", path("stray.txt"), "-v", "age", "-o", path("ca.tsv"), "-s", path("ca.svg")), must_work = FALSE)
 expect(r$status != 0 && any(grepl("WARNING: column 'age' is mostly numbers but also holds text ('unknown')", r$stderr, fixed = TRUE)), paste("4: clinical_association.R gives the WARNING; got", paste(r$stderr, collapse = " ")))
 
+# A mapping file that Excel saved on Windows (Windows-1252, not UTF-8), with letters such as u-umlaut in a column of text, in the
+# text among numbers and in the name of a column that no model uses: the numbers and the WARNING are those of the UTF-8 file
+m <- map0; m$city <- rep(c("M\u00fcnchen", "K\u00f6ln", "Paris"), 8); m$depth <- replace(age, 5, "gepr\u00fcft"); m$one <- replace(as.character(20 + seq_along(age)), 5, "gepr\u00fcft")
+m[["DNA (ng/\u00b5l)"]] <- "7.5"
+for (enc in c("UTF-8", "latin1")) {
+  writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", enc), path(enc, ".txt"), useBytes = TRUE)
+  for (v in c("city", "depth")) run("beta_models.R", c("-i", path("plain_bray.tsv"), "-m", path(enc, ".txt"), "-f", paste("condition +", v), "-p", "19", "-o", path(enc, "_", v, ".txt")))
+}
+expect(identical(lines_of(path("latin1_city.txt")), lines_of(path("UTF-8_city.txt"))), "4: a Windows-1252 file gives adonis2's numbers of the UTF-8 file")
+odd <- function(l) grepl("column 'depth' is mostly numbers but also holds text", l, fixed = TRUE, useBytes = TRUE)
+l1 <- lines_of(path("latin1_depth.txt")); u8 <- lines_of(path("UTF-8_depth.txt"))
+expect(sum(odd(l1)) == 1 && identical(l1[!odd(l1)], u8[!odd(u8)]), "4: and the WARNING about text among numbers, also when this text is not UTF-8")
+r <- run("beta_models.R", c("-i", path("plain_bray.tsv"), "-m", path("latin1.txt"), "-f", "condition + one", "-p", "19", "-o", path("latin1_one.txt")), must_work = FALSE)
+r2 <- run("clinical_association.R", c("-i", path("plain.tsv"), "-m", path("latin1.txt"), "-v", "depth", "-o", path("ca.tsv"), "-s", path("ca.svg")), must_work = FALSE)
+for (s in list(r$stderr, r2$stderr)) expect(sum(grepl("^WARNING: column '(one|depth)' is mostly numbers", s, useBytes = TRUE)) == 1 && !any(grepl("sub(\"^# \"", s, fixed = TRUE, useBytes = TRUE)),
+                                            paste("4: a script that stops because of such a column gives the WARNING, not an error of its own; got", paste(iconv(s, "latin1", "ASCII", "?"), collapse = " ")))
+
 # ---- 5. the model scripts on the plain files and on the files of IDs like 1.10, with a #q2:types row and a nameless column
 m <- map0; m[[1]] <- ids_num; write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)
 both <- function(name, args, made, part = 5, ks = "num") {
