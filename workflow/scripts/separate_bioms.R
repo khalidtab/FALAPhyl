@@ -37,7 +37,7 @@ load_phylo = function(myPhyloseqObject){
   featureNames = row.names(myBiomTSV) %>% as.matrix()
   myBiomTSV = as.data.frame(myBiomTSV)
   row.names(myBiomTSV) = featureNames
-  myBiomTSV = myBiomTSV[-c(1)] %>% t(.) %>% as.data.frame(.)
+  myBiomTSV = myBiomTSV %>% t(.) %>% as.data.frame(.)
   return(myBiomTSV)
 }
 #########################

@@ -285,3 +285,30 @@ for (k in c("all", "table")) {
 expect(has(lines_of(path("all.svg")), ">near_differ</text>") && identical(lines_of(path("all.svg")), lines_of(path("table.svg"))), "6: the lines above the table must not change the heatmap")
 
 unlink(tmp, recursive = TRUE)
+
+# ---- 7. breakdown: the values within a group come from all samples of the group ------------------------------------------
+tmp <- tempfile("breakdown"); dir.create(tmp)
+set.seed(1); ids <- paste0("S", 1:9); group <- c("A", "B", "A", "A", "C", "B", "A", "A", "A")    # 6 samples in A, 2 in B, 1 in C
+counts <- matrix(stats::rnbinom(9 * 20, mu = 5, size = 0.4), 20, dimnames = list(paste0("F", 1:20), ids))   # a third of them are 0
+write.table(data.frame(`#OTU ID` = rownames(counts), counts, check.names = FALSE), path("counts.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write_map(data.frame(`#SampleID` = ids, condition = group, check.names = FALSE), "map")
+invisible(run("separate_bioms.R", c("-i", path("counts.tsv"), "-m", path("map.txt"), "-g", "condition", "-o", tmp)))
+for (g in c("A", "B", "C")) {
+  got <- as.matrix(utils::read.delim(path("condition+", g, ".tsv"), row.names = 1))
+  expect(identical(got + 0, t(counts[, group == g, drop = FALSE]) + 0), paste0("7: the table of group ", g, " must have the samples ", paste(ids[group == g], collapse = ", "), "; it has ", paste(rownames(got), collapse = ", ")))
+}
+# betapart's values for several samples x (Baselga 2017 for bray, 2012 for jaccard): the whole, its balanced (turnover) part and its gradient (nestedness) part
+parts <- function(x, dist) {
+  if (dist == "jaccard") x <- (x > 0) + 0
+  own <- utils::combn(nrow(x), 2, function(k) range(rowSums(x[k, ]) - sum(pmin(x[k[1], ], x[k[2], ]))))    # what two samples do not share: the smaller and the larger amount
+  low <- sum(own[1, ]); high <- sum(own[2, ]); shared <- sum(x) - sum(apply(x, 2, max))
+  v <- if (dist == "bray") c((low + high) / (2 * shared + low + high), low / (shared + low)) else c((low + high) / (shared + low + high), 2 * low / (shared + 2 * low))
+  c(v, v[1] - v[2])
+}
+for (dist in c("bray", "jaccard")) {
+  invisible(run("betapart_per_id.R", c("-i", path("condition+A.tsv"), "-z", path(dist, ".txt"), "-o", path(dist, "_permutations.txt"), "-r", "3", "-p", "5", "-d", dist)))
+  l <- grep("Within group values", lines_of(path(dist, ".txt")), value = TRUE); right <- parts(t(counts[, group == "A"]), dist)
+  expect(isTRUE(all.equal(as.numeric(regmatches(l, gregexpr("(?<=: )[0-9][0-9.e-]*", l, perl = TRUE))[[1]]), right)), paste("7: the values within group A must come from its six samples:", l, "- right:", paste(right, collapse = ", ")))
+}
+
+unlink(tmp, recursive = TRUE)
