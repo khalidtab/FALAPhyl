@@ -50,7 +50,7 @@ load_and_fix_Dis = function(myInput){
   
   myDis = cbind(myDis,paste0(myDis$condition1,"+",myDis$condition2))
   colnames(myDis) = c("condition1","condition2","value","TorF","comparison")
-  myDis = myDis %$% data.frame(comparison,value)
+  myDis = myDis %$% data.frame(comparison,value=as.numeric(value)) # cbind() above made the distances text, and as text 9.8 ranks after 25.4
   
   return(myDis)
 }
@@ -84,14 +84,14 @@ if (myKruskall$p.value < 0.05){
 if (length(unique(myDis$comparison)) == 2){
 sink(opt$output)
 print("Only 2 categories are available. No Dunn's comparison can be done. Below is the Kruskal-Wallis results, and distance characteristics")  
-myKruskall
-myStats
+print(myKruskall)
+print(myStats, n = Inf)
 sink()
 }else{
 
 sink(opt$output)
-myKruskall
-myStats
+print(myKruskall)
+print(myStats, n = Inf)
 sink()
 myDunn = GiveMeDunn(myDis)
 myTable = left_join(myDunn,myStats, by=c("Category.1"="comparison"))
@@ -104,10 +104,11 @@ suppressWarnings(write.table(myTable,file = opt$output,append=TRUE,quote=FALSE,s
   if (length(unique(myDis$comparison)) == 2){
     sink(opt$output)
     print("Only 2 categories are available. No Dunn's comparison can be done. Below is the Kruskal-Wallis results")  
-    myKruskall
+    print(myKruskall)
     sink()
   }else{ sink(opt$output)
   print("Kruskal-Wallis Rank Sum Test p-value is larger than 0.05, as such, Dunn test below may not correct.")
+  print(myKruskall)
   sink()
   suppressWarnings(write.table(GiveMeDunn(myDis),file = opt$output,append=TRUE,quote=FALSE,sep="\t",row.names = FALSE)) # Do Dunn test and format it as a table
 }}
