@@ -215,11 +215,13 @@ expect(!any(file.exists(r$files)), "no decontam output when no sample is left")
 
 # 11b. frequency needs no negative controls, but when neg_column marks some, they leave the table. A neg_value that no
 #      sample has (YES for yes) stops the run and names the values: the blanks would stay in the cleaned table. When the
-#      column has one value only (no blanks at all), a warning is enough.
+#      column has one value only (no blanks at all; QIIME 2's row of column types is no value), a warning is enough.
 r <- run_dc("frequency", value = "YES", tag = "e8")
 expect(r$status != 0 && grepl("No sample has neg_control = 'YES' (config keys decontam: neg_column, neg_value); the column has: no, yes.", err_of(r), fixed = TRUE) &&
        !any(file.exists(r$files)), paste("frequency with a neg_value that no sample has:", err_of(r)))
-r <- run_dc("frequency", input = tsv, mapping = map, tag = "no_blanks")
+l <- readLines(map); typed <- file.path(tmp, "typed.txt")
+writeLines(append(l, paste(c("#q2:types", rep("categorical", lengths(strsplit(l[1], "\t")) - 1)), collapse = "\t"), 1), typed)
+r <- run_dc("frequency", input = tsv, mapping = typed, tag = "no_blanks")
 expect(r$status == 0 && any(grepl("WARNING: No sample has neg_control = 'yes' (config keys decontam: neg_column, neg_value); the column has: no.", r$stderr, fixed = TRUE)) &&
        ncol(read_counts(r$files[2])) == 60, paste("frequency without blanks and with neg_column must warn:", err_of(r)))
 

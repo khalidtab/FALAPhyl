@@ -49,7 +49,7 @@ if (has_neg) {
   v = trimws(map[[opt$negcolumn]])
   neg_ids = map[[1]][!is.na(v) & v == opt$negvalue]
   if (!use_neg && !length(neg_ids)) {   # frequency runs without them, but the blanks would stay in the cleaned table
-    found = unique(v[!is.na(v) & nzchar(v)])
+    found = unique(v[!is.na(v) & nzchar(v) & !grepl("^#", map[[1]])])   # not the row of QIIME 2's #q2:types
     text = paste0("No sample has ", opt$negcolumn, " = '", opt$negvalue, "' (config keys decontam: neg_column, neg_value); the column ",
                   if (length(found)) paste0("has: ", paste(c(head(found, 5), if (length(found) > 5) "..."), collapse=", ")) else "is empty", ".")
     if (length(found) > 1) stop(text, " Set neg_value to the value of the negative controls, or neg_column to \"\" if there are none.", call.=FALSE)
