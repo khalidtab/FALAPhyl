@@ -32,6 +32,8 @@ Before executing the code, ensure the following:
    | S01 | healthy | #1b9e77 | 64 |
    | S02 | gingivitis | #d95f02 | 51 |
 
+   Use only letters, digits, `.`, `-` and `_` in the names of the groups, for example `stage_1`. A space in a name stops `network`, groups called `1`, `2`, `3` stop `beta` and `paired_alpha`, and groups called `TRUE` and `FALSE` stop `paired_alpha`. When a sample has no group, delete its row in the mapping file: every target then leaves the sample out. With `NA` or an empty cell instead, `alpha`, `beta`, `breakdown`, `network` and `paired_beta` stop; `NA` also stops `diff` and `paired_diff`, and with an empty cell `diff` compares the sample as a group without a name.
+
    Sample IDs are text in every target, so they stay as you write them: `001` keeps its zeros, `1.1` and `1.10` are two samples, and IDs such as `S-01` or `1A` are fine. Write an ID in the same way in the biom file and in the mapping file. Give each sample one row in the mapping file: when a sample of the biom file has two, the run stops and names the sample. Rows below the header that start with `#`, such as QIIME 2's `#q2:types`, are left out, and so are columns without a name.
 
 3. `falaphyl.yaml`: the file with the input parameters. The `filename` must be listed in there.
@@ -43,6 +45,8 @@ To run the pipeline. Run the following command
 The analysis modules (entries 9 to 20 below) run only when they are switched on in `falaphyl.yaml`, except `qc` and `composition`, which run whenever their targets are requested. To run them:
 
 > snakemake beta_models constrained_ordination composition alpha_lmm batch qc decontam clinical siamcat source_tracking netcomi ancombc2 --use-conda --cores all --keep-going --retries 5 --rerun-incomplete --scheduler greedy
+
+Every run of `diff`, `paired_diff` and `network` starts some jobs that only write empty marker files, also when all results are there. They take a second and change no result.
 
 **After you edit the mapping file**, run the same command again. Snakemake then makes again only the results that the edit can change:
 
@@ -69,6 +73,8 @@ Files named after a group that you renamed or removed stay in `data/`. They are 
    - `adxs`: median difference between the groups in the centred log-ratio values, in log2 units.
    - `ma3p`: change in the log odds (natural logarithm) that a sample has the taxon. Where it is 0 up to rounding (below 1e-8), `ordering` is `NA`.
    - `zic`: none. ZicoSeq gives no fold change, so `logFC` and `ordering` are `NA`.
+
+   `CPLM`, `ZICP`, `ZSCP` and `ZACP` find too much among taxa that most samples do not have. In two test tables with shuffled group labels, where nothing differs, 6 to 18% of the taxa with more than 70% zeros had p < 0.05 in `diff`, and 12 to 31% in `paired_diff`, instead of 5%. A taxon that only one of the two groups has gets a large p-value from them, mostly near 1, though it differs most clearly (only `CPLM` in `diff` finds it, when every sample of the group has it). `lin` and `adxs` find it when most samples of the group have it.
 
    When you correct a group, a subject or a covariate of `abc2` in the mapping file, the next run of `diff` or `paired_diff` makes the results that depend on it again. The name of a comparison starts with the group that comes first in the mapping file, so a corrected group can turn `A!B` into `B!A`. The tables with the old name then stay in the folder: they are from the old mapping file. The ranking leaves this comparison out, and a WARNING in its log names it (`data/logs/EffectSize_plot–...txt`, for `paired_diff` `EffectSizePaired_plot–...txt`). Delete the tables, so that nobody uses them by mistake.
 6. `paired_alpha`: For paired/repeated measures. Alpha diversity differences but restricted to differences within a subject.
