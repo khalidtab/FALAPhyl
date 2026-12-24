@@ -27,8 +27,8 @@ distances <- function(name, AB, AC, BC) {
   for (p in list(list(1:8, 9:16, AB), list(1:8, 17:24, AC), list(9:16, 17:24, BC))) { m[cbind(p[[1]], p[[2]])] <- p[[3]]; m[cbind(p[[2]], p[[1]])] <- p[[3]] }
   write.table(m, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
 }
-friedman <- function(name) {
-  run("friedman.R", c("-i", path(name, ".tsv"), "-m", path("map.txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
+friedman <- function(name, map = "map") {
+  run("friedman.R", c("-i", path(name, ".tsv"), "-m", path(map, ".txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
   lines_of(path(name, "_friedman.txt"))
 }
 u <- (1:8) / 100; v <- c(1, -1) / 100         # u rises over the subjects; v changes its sign from one subject to the next
@@ -53,6 +53,18 @@ distances("two_differ", 0.1 + u, 0.3 + u, NA); l <- friedman("two_differ")
 expect(has(l, "Only 2 categories are available") && has(l, result(1:8, 11:18)) && any(grepl("^.*C\\+A +0\\.345 ", l)), paste("1: two comparisons that differ:", paste(l, collapse = " | ")))
 distances("two_alike", 0.3 + v, 0.3 - v, NA); l <- friedman("two_alike")
 expect(has(l, "Only 2 categories are available") && has(l, result(v + 0, -v)), paste("1: two comparisons that do not differ:", paste(l, collapse = " | ")))
+# nothing to test: the file says why, with the medians when there are distances within a subject, and the job ends well
+no_test <- function(name, m, why, medians) {  # m: the mapping file; the distances are those of "differ"
+  d <- read.delim(path("differ.tsv"), row.names = 1); write.table(d[m[[1]], m[[1]]], path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+  write_map(m, name); l <- friedman(name, name)
+  expect(has(l[1], why) && !has(l, "chi-squared") && !has(l, "Category.1") && sum(grepl("^ *[1-9]+ ", l)) == length(medians) &&
+         all(vapply(names(medians), function(k) any(grepl(paste0("^[ 1-3]+", k, " +", medians[[k]], " "), l)), NA)), paste0("1: ", name, " must say '", why, "': ", paste(l, collapse = " | ")))
+}
+no_test("two_groups", map[1:16, ], "Only 1 comparison is available (B+A).", c("B\\+A" = "0\\.145"))      # before and after, one sample of each subject
+no_test("one_sample", replace(map, "subject", paste0("q", 1:24)), "No subject has 2 samples", NULL)
+half <- c(1:2, 9:10, 3:4, 19:20, 13:14, 21:22)      # p1, p2: A and B; p3, p4: A and C; p5, p6: B and C; p7 in all three groups
+no_test("none_complete", map[half, ], "No subject has a distance in each of the 3 comparisons.", c("B\\+A" = "0\\.115", "C\\+A" = "0\\.335", "C\\+B" = "0\\.655"))
+no_test("one_complete", map[c(half, 7, 15, 23), ], "Only 1 subject has a distance in each of the 3 comparisons.", c("B\\+A" = "0\\.12", "C\\+A" = "0\\.34", "C\\+B" = "0\\.66"))
 # Dunn.R (beta) does the same with all distances between the samples, within the groups (A+A) and between them (A+B)
 dunn <- function(name, place) {               # place: where each group lies; the rest of a distance is 0.10 to 0.16 in every group
   m <- outer(1:24, 1:24, function(i, j) 0.1 + abs(place[i] - place[j]) + ((i + j) %% 7) / 100); diag(m) <- 0; dimnames(m) <- list(ids, ids)

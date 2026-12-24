@@ -51,7 +51,7 @@ load_and_fix_Dis = function(myInput){
   
   myDis = rbind(myDisFALSE,myDisTRUE)
   
-  myDis = cbind(myDis,paste0(myDis$condition1,"+",myDis$condition2))
+  myDis = cbind(myDis,paste0(myDis$condition1,rep("+",nrow(myDis)),myDis$condition2)) # rep(): there may be no distance at all
   colnames(myDis) = c("subjectID","condition1","condition2","value","comparison")
   myDis = myDis %$% data.frame(subjectID,comparison,value)
   
@@ -93,6 +93,19 @@ myDis2 = na.omit(myDis2) %>% as.data.frame(.)
 print(paste("The original number of samples is",dim(myDis2)[1],"and those that were retained after removal of samples without complete sets is",dim(myDis2)[1]))
 rownames(myDis2) = myDis2[,1]
 myDis2[,1] = NULL
+
+# With one comparison, or fewer than two subjects that have all comparisons, there is nothing to test. The file then says why, and gives the medians when there are distances
+comparisons = unique(myDis$comparison)
+whyNoTest = if (nrow(myDis) == 0) "No subject has 2 samples, so there are no distances within a subject." else
+  if (length(comparisons) == 1) paste0("Only 1 comparison is available (", comparisons, ").") else
+  if (nrow(myDis2) < 2) paste(if (nrow(myDis2) == 0) "No subject has" else "Only 1 subject has", "a distance in each of the", length(comparisons), "comparisons.")
+if (!is.null(whyNoTest)){
+  sink(opt$output)
+  print(paste(whyNoTest, "Friedman's nonparametric test cannot be done: it needs 2 or more comparisons, and 2 or more subjects that have all of them."))
+  if (nrow(myDis) > 0) print(myStats, n = Inf)
+  sink()
+  quit(save = "no")
+}
 
 myFriedman =  stats::friedman.test(as.matrix(myDis2))
 
