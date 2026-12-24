@@ -6,7 +6,7 @@ echo -e "\033[0;32mWelcome to FALAPhyl!\033[0m"
 echo -e "\033[0;32m====================\033[0m"
 echo ""
 echo ""
-echo "Copying the template files in your directly if they don't exist (FALAPhyl_environments.txt, falaphyl.yaml, FALAPhyl_metadata.txt)'"
+echo "Copying the template files in your directory if they don't exist (FALAPhyl_environments.txt, falaphyl.yaml, FALAPhyl_metadata.txt)"
 # Step 1: Copy files as needed (if applicable)
 cp -pn FALAPhyl_environments.txt data/
 cp -pn falaphyl.yaml data/
