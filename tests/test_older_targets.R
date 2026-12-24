@@ -28,8 +28,8 @@ distances <- function(name, AB, AC, BC) {
   write.table(m, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
 }
 friedman <- function(name, map = "map") {
-  run("friedman.R", c("-i", path(name, ".tsv"), "-m", path(map, ".txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
-  lines_of(path(name, "_friedman.txt"))
+  r <- run("friedman.R", c("-i", path(name, ".tsv"), "-m", path(map, ".txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
+  structure(lines_of(path(name, "_friedman.txt")), log = r$stdout)
 }
 u <- (1:8) / 100; v <- c(1, -1) / 100         # u rises over the subjects; v changes its sign from one subject to the next
 result <- function(...) { h <- stats::friedman.test(cbind(...)); trimws(tail(utils::capture.output(print(h)), 2)[1]) }   # Friedman chi-squared = 16, df = 2, p-value = 0.0003355
@@ -53,11 +53,14 @@ distances("two_differ", 0.1 + u, 0.3 + u, NA); l <- friedman("two_differ")
 expect(has(l, "Only 2 categories are available") && has(l, result(1:8, 11:18)) && any(grepl("^.*C\\+A +0\\.345 ", l)), paste("1: two comparisons that differ:", paste(l, collapse = " | ")))
 distances("two_alike", 0.3 + v, 0.3 - v, NA); l <- friedman("two_alike")
 expect(has(l, "Only 2 categories are available") && has(l, result(v + 0, -v)), paste("1: two comparisons that do not differ:", paste(l, collapse = " | ")))
-# nothing to test: the file says why, with the medians when there are distances within a subject, and the job ends well
+# nothing to test: the file says why, with the medians when there are distances within a subject, and the job ends well. With three
+# or more comparisons the table of Dunn's test follows, and the first line says that it may not be correct
+dunn_follows <- function(l, comparisons) sum(grepl("^[A-C]\\+[A-C]\t", l)) == choose(comparisons, 2) && two_sided(l) && has(l[1], "Dunn's test below may not be correct")
 no_test <- function(name, m, why, medians) {  # m: the mapping file; the distances are those of "differ"
   d <- read.delim(path("differ.tsv"), row.names = 1); write.table(d[m[[1]], m[[1]]], path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
   write_map(m, name); l <- friedman(name, name)
-  expect(has(l[1], why) && !has(l, "chi-squared") && !has(l, "Category.1") && sum(grepl("^ *[1-9]+ ", l)) == length(medians) &&
+  expect(if (length(medians) > 2) dunn_follows(l, length(medians)) else !has(l, "Dunn") && !has(l, "Category.1"), paste0("1: ", name, " - the table of Dunn's test must follow with three comparisons only: ", paste(l, collapse = " | ")))
+  expect(has(l[1], why) && !has(l, "chi-squared") && sum(grepl("^ *[1-9]+ ", l)) == length(medians) &&
          all(vapply(names(medians), function(k) any(grepl(paste0("^[ 1-3]+", k, " +", medians[[k]], " "), l)), NA)), paste0("1: ", name, " must say '", why, "': ", paste(l, collapse = " | ")))
 }
 no_test("two_groups", map[1:16, ], "Only 1 comparison is available (B+A).", c("B\\+A" = "0\\.145"))      # before and after, one sample of each subject
@@ -65,6 +68,35 @@ no_test("one_sample", replace(map, "subject", paste0("q", 1:24)), "No subject ha
 half <- c(1:2, 9:10, 3:4, 19:20, 13:14, 21:22)      # p1, p2: A and B; p3, p4: A and C; p5, p6: B and C; p7 in all three groups
 no_test("none_complete", map[half, ], "No subject has a distance in each of the 3 comparisons.", c("B\\+A" = "0\\.115", "C\\+A" = "0\\.335", "C\\+B" = "0\\.655"))
 no_test("one_complete", map[c(half, 7, 15, 23), ], "Only 1 subject has a distance in each of the 3 comparisons.", c("B\\+A" = "0\\.12", "C\\+A" = "0\\.34", "C\\+B" = "0\\.66"))
+# several samples of a subject in a group: the subject has several distances in a comparison. Friedman's test takes their median, and
+# the subjects that have all comparisons. The right medians are made here, with tapply(), and the right result with result()
+apart <- c("A+A" = 0.1, "B+A" = 0.3, "B+B" = 0.4, "C+A" = 0.5, "C+B" = 0.7); alike <- replace(apart, 1:5, 0.3)
+several <- function(name, groups, start = apart, spread = 0.1) {   # groups: the groups of the samples of each subject. The distances of a comparison go from start to start + spread
+  m <- data.frame(`#SampleID` = "", condition = unlist(strsplit(groups, "")), subject = rep(paste0("p", seq_along(groups)), nchar(groups)), check.names = FALSE)
+  m <- m[order(m$condition), ]; m[[1]] <- sprintf("T%02d", seq_len(nrow(m))); write_map(m, name)
+  at <- which(upper.tri(diag(nrow(m))), arr.ind = TRUE); comparison <- paste0(m$condition[at[, 2]], "+", m$condition[at[, 1]])
+  value <- round(start[comparison] + runif(nrow(at), 0, spread), 3)
+  d <- matrix(0, nrow(m), nrow(m), dimnames = list(m[[1]], m[[1]])); d[at] <- value; write.table(d + t(d), path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+  own <- m$subject[at[, 1]] == m$subject[at[, 2]]
+  list(file = friedman(name, name), medians = tapply(value[own], list(m$subject[at[own, 1]], comparison[own]), median))
+}
+set.seed(1)
+designs <- list(every_subject = rep("AABC", 8), some_subjects = rep(c("AABC", "ABC"), c(3, 5)), one_group_only = c(rep("AABC", 8), "AAA"), two_comparisons = rep("ABB", 8), no_difference = rep("AABC", 8))
+complete <- c(every_subject = "8 of the 8 subjects", some_subjects = "3 of the 8 subjects", one_group_only = "8 of the 9 subjects", two_comparisons = "8 of the 8 subjects", no_difference = "8 of the 8 subjects")
+for (name in names(designs)) {
+  s <- several(name, designs[[name]], if (name == "no_difference") alike else apart); l <- s$file; all <- paste(l, collapse = " | ")
+  right <- s$medians[stats::complete.cases(s$medians), ]; n <- ncol(right)
+  expect(has(l, result(right)), paste0("1: ", name, " - the test of the medians gives ", result(right), ": ", all))
+  expect(has(l[1], "median") && has(l[1], paste("each of the", n, "comparisons")) && has(l[1], complete[[name]]), paste0("1: ", name, " - the first line must say that the medians are used, and that ", complete[[name]], " have all comparisons: ", all))
+  expect(sum(grepl("^[A-C]\\+[A-C]\t", l)) == (if (n > 2) choose(n, 2) else 0) && has(l, "p-value is larger than 0.05") == (name == "no_difference"), paste0("1: ", name, " - the rest of the file is as with one sample in each group: ", all))
+  expect(has(attr(l, "log"), sprintf("subjects is %d and", nrow(s$medians))) && has(attr(l, "log"), sprintf("sets is %d\"", nrow(right))), paste0("1: ", name, " - the log gives the number of subjects before and after: ", paste(attr(l, "log"), collapse = " | ")))
+}
+l <- several("only_one", c("AABC", rep("ABC", 4)))$file
+expect(has(l[1], "Only 1 subject has a distance in each of the 4 comparisons.") && !has(l, "chi-squared") && dunn_follows(l, 4), paste("1: one subject has all comparisons:", paste(l, collapse = " | ")))
+l <- several("few_distances", c("AB", "AC", "BC"))$file
+expect(has(l[1], "No subject has a distance in each of the 3 comparisons.") && dunn_follows(l, 3), paste("1: one distance in each comparison:", paste(l, collapse = " | ")))
+l <- several("all_equal", rep("ABC", 2), alike, 0)$file     # all distances are equal, so there is nothing to rank: the job ends well
+expect(has(l, "p-value is larger than 0.05") && has(l, "p-value = NA") && sum(startsWith(l, "Category.1\t")) == 1, paste("1: all distances are equal:", paste(l, collapse = " | ")))
 # Dunn.R (beta) does the same with all distances between the samples, within the groups (A+A) and between them (A+B)
 dunn <- function(name, place) {               # place: where each group lies; the rest of a distance is 0.10 to 0.16 in every group
   m <- outer(1:24, 1:24, function(i, j) 0.1 + abs(place[i] - place[j]) + ((i + j) %% 7) / 100); diag(m) <- 0; dimnames(m) <- list(ids, ids)
