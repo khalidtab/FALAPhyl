@@ -183,8 +183,7 @@ stats_log <- file.path(d, "data", "logs", "alpha_stats–test–condition–Shan
 expect(r$status != 0 && file.exists(stats_log) && any(grepl("grouping factor must have exactly 2 levels", readLines(stats_log), fixed = TRUE)), paste("2: the log of alpha_div_stats must say why it stops:", show(r)))
 write_maps(edited); invisible(run(stats)); expect(identical(readLines(stats), groups_before), "2: the first results come back with the first groups")
 # breakdown and paired_beta in one run, as in README's command: a corrected subject makes the paired results again and nothing
-# of breakdown. Its plots lie in the folder that betapart_pairwise_write empties, and nothing draws them again when their tables
-# are the same, so that rule must not run
+# of breakdown. Its plots lie in the folder that betapart_pairwise_write empties, so that rule must not run
 writeLines(c("mysample: test", "distances: bray", "betapart_permutations: 2"), file.path(d, "paired.yaml"))
 both <- function(edit_of = "") {
   r <- run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 breakdown paired_beta")
@@ -196,6 +195,14 @@ write_maps(edit(edited, "subject_ID", "subj21", rows = 6)); r <- both("after an 
 expect(identical(pair_plots(), drawn), paste("2: a corrected subject must leave the plots of the pairs as they are;", length(pair_plots()), "of 6 are there"))
 expect(any(grepl("^friedman +1$", r$out)) && any(grepl("^patient_level_betapart +2$", r$out)) && !any(grepl("^(betapart_|repl_|norepl_)", r$out)), paste("2: only paired_beta must run again after an edit of a subject:", paste(grep("^[a-z_]+ +[0-9]+$", r$out, value = TRUE), collapse = ", ")))
 expect(idle(both()), "2: and a second run must do nothing")
+# a corrected count in the biom file makes the distances again, and betapart_pairwise_write empties the folders of the plots. Jaccard's
+# tables stay the same, because it looks only at which samples have a taxon: its plots must come back too
+cells <- strsplit(fixture, "\t"); s03 <- which(cells[[2]] == "S03"); row <- which(vapply(cells[-(1:2)], function(x) as.numeric(x[s03]) > 1, NA))[1] + 2
+cells[[row]][s03] <- as.character(as.numeric(cells[[row]][s03]) + 5)
+Sys.sleep(1.1); make_biom(vapply(cells, paste, "", collapse = "\t"), "test"); r <- both("after an edit of the biom file:")
+expect(any(grepl("^betapart_pairwise_write +2$", r$out)) && length(pair_plots()) == 6, paste("2: all plots of the pairs must be there after an edit of the biom file; there are", length(pair_plots()), "of 6:", show(r)))
+expect(idle(both()), "2: and a second run must do nothing")
+Sys.sleep(1.1); make_biom(fixture, "test"); invisible(both()); expect(length(pair_plots()) == 6, "2: and so they must be when the count is put back")
 # a cleaned table whose mapping file is written in the same run (after Snakemake planned the jobs)
 r <- run(made("test_decontam"))
 expect(any(grepl("decontam_biom", r$out)) && samples("test_decontam")[1] == 60, paste("2: decontam must run first:", show(r)))

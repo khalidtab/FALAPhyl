@@ -85,7 +85,8 @@ def pairwise_output(wildcards):
 
 rule betapart_pairwise_done: # Create pairwise distance breakdown between each two entities in the categories to show whether the distance is mostly due to balanced variation in abundance or and balanced gradients
    input:
-      pairwise_output
+      pairwise_output,
+      "data/plots/betapart_pairwise/{sample}–{distance}–{group}/"   # after betapart_pairwise_write has emptied this folder, the plots are drawn again, also when their tables are the same
    output:
       touch("tmp/breakdown_pairwise_done_{sample}–{distance}–{group}.txt")
    message: "Done graphing breakdown of pairwise distances of {wildcards.distance} for {wildcards.sample} {wildcards.group}"
