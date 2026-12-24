@@ -10,6 +10,7 @@
 import csv
 import hashlib
 import os
+import re
 
 _mapping_tables = {}   # path: ((size, time of the last change), (header, rows))
 
@@ -36,16 +37,19 @@ def mapping_table(sample):
 
 def mapping_key(sample, columns):
     """The sample IDs and the values of `columns` (a list of names, or one name), in the order of the file, as a short hash:
-    the order of the rows decides the names of the comparisons. A column that is not in the file counts as absent. It never
-    stops the run: a missing or unreadable file, or a missing column, is for the job to report."""
+    the order of the rows decides the names of the comparisons. A column can also be given in R's spelling, as the scripts take
+    it (my.group for the header "my group", X6MWT for "6MWT": make.names()). A column that is not in the file counts as absent.
+    It never stops the run: a missing or unreadable file, or a missing column, is for the job to report."""
     try:
         table = mapping_table(sample)
         if table is None:
             return "no mapping file"
         header, rows = table
+        spelled = [re.sub(r"[^\w.]", ".", name if re.match(r"[^\W\d_]|\.(?!\d)", name) else "X" + name) for name in header]
         key = [[row[0] for row in rows]]
         for name in sorted({str(c) for c in ([columns] if isinstance(columns, str) else columns) if c}):
-            key.append([name, [row[header.index(name)] for row in rows] if name in header else None])
+            at = header.index(name) if name in header else spelled.index(name) if name in spelled else None
+            key.append([name, None if at is None else [row[at] for row in rows]])
         return hashlib.sha256(repr(key).encode("utf-8", "replace")).hexdigest()[:12]
     except Exception:
         return "unreadable mapping file"

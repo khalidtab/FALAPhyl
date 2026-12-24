@@ -33,6 +33,8 @@ put("crlf", map, "\r\n"); put("bom", c(paste0("\xef\xbb\xbf", map[1]), map[-1]))
 put("blank_line", append(map, "", 3))
 put("quoted", sub("y z", "\"y z\"", map, fixed = TRUE))
 put("no_id_name", sub("#SampleID", "", map, fixed = TRUE))                             # as R's write.table() writes a table with row names
+named <- sub("condition\tage", "my group\t6MWT", map, fixed = TRUE)                     # names that R's read.csv() changes: my.group, X6MWT
+put("spelled", named); put("spelled_level", sub("S-3\tB", "S-3\tA", named, fixed = TRUE)); put("spelled_note", sub("y z", "y", named, fixed = TRUE))
 put("age", sub("\t43\t", "\t44\t", map, fixed = TRUE))                                 # one value of a column changed
 put("level", sub("S-3\tB", "S-3\tA", map, fixed = TRUE))
 put("removed", map[-3]); put("added", c(map, "S-5\tB\t50\tq")); put("renamed", sub("^001\t", "1\t", map)); put("reordered", map[c(1, 3, 2, 4, 5)])
@@ -52,6 +54,7 @@ code <- c(
   'res["none"] = mapping_table("missing") is None',
   'res["same"] = [mapping_key("plain", c) for c in (["age", "condition"], ("condition", "age", "age"), {"condition", "age"}, ["condition", "age", "", None])]',
   'res["text"] = [mapping_key("plain", "age"), mapping_key("plain", ["age"])]',
+  'res["spelled"] = {s: [mapping_key(s, c) for c in ("my group", "my.group", "X6MWT", ["my.group", "log", "ref"])] for s in ("spelled", "spelled_level", "spelled_note")}',
   'before = mapping_table("plain")',
   'res["cached"] = mapping_table("plain") is before',
   # the same size and another time: read again
@@ -70,7 +73,7 @@ for (s in c("plain", "types", "comment", "nameless", "middle", "crlf", "bom", "b
 expect(identical(as_text(res$tables$no_id_name), list(header = c("", plain$header[-1]), rows = plain$rows)), "1: the first column holds the IDs, also without a name")
 expect(isTRUE(res$none) && !length(unlist(res$tables$empty)), "1: no file gives None, and an empty file an empty table")
 # the scripts' reader sees the same samples and columns
-for (s in setdiff(names(res$tables), c("empty", "bom"))) {
+for (s in setdiff(names(res$tables), c("empty", "bom", names(res$spelled)))) {
   m <- read_mapping(file.path(d, "data", paste0(s, ".txt")), id = NULL)
   expect(identical(colnames(m), unlist(res$tables[[s]][[1]])) && identical(m[[1]], vapply(res$tables[[s]][[2]], `[[`, "", 1)) &&
          identical(m$condition, vapply(res$tables[[s]][[2]], `[[`, "", 2)), paste0("1: read_mapping() and mapping_table() must agree on ", s))
@@ -87,6 +90,9 @@ expect(identical(key("level", "age"), key("plain", "age")) && !identical(key("le
 expect(!identical(key("no_age", "age"), key("plain", "age")), "1: a column that is not in the file must give another key than one that is")
 expect(length(unique(unlist(res$same))) == 1 && identical(res$same[[1]], key("plain", "condition+age")) && identical(res$text[[1]], res$text[[2]]),
        "1: the order of the columns, a repeated one, an empty one and a single name must not matter")
+sp <- lapply(res$spelled, unlist)
+expect(identical(sp$spelled_level != sp$spelled, c(TRUE, TRUE, FALSE, TRUE)) && identical(sp$spelled_note, sp$spelled),
+       "1: a column can be given in R's spelling (my.group for `my group`), and a word that is no column (log, in abc2's covariates) adds nothing")
 expect(identical(id("missing"), res$keys[["missing:age"]]), "1: without the file the key is a fixed text")
 expect(isTRUE(res$cached) && identical(res$reread[[3]], "48"), "1: a file is read once, and again when it has changed")
 
