@@ -53,6 +53,20 @@ distances("two_differ", 0.1 + u, 0.3 + u, NA); l <- friedman("two_differ")
 expect(has(l, "Only 2 categories are available") && has(l, result(1:8, 11:18)) && any(grepl("^.*C\\+A +0\\.345 ", l)), paste("1: two comparisons that differ:", paste(l, collapse = " | ")))
 distances("two_alike", 0.3 + v, 0.3 - v, NA); l <- friedman("two_alike")
 expect(has(l, "Only 2 categories are available") && has(l, result(v + 0, -v)), paste("1: two comparisons that do not differ:", paste(l, collapse = " | ")))
+# Dunn.R (beta) does the same with all distances between the samples, within the groups (A+A) and between them (A+B)
+dunn <- function(name, place) {               # place: where each group lies; the rest of a distance is 0.10 to 0.16 in every group
+  m <- outer(1:24, 1:24, function(i, j) 0.1 + abs(place[i] - place[j]) + ((i + j) %% 7) / 100); diag(m) <- 0; dimnames(m) <- list(ids, ids)
+  write.table(m, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+  run("Dunn.R", c("-i", path(name, ".tsv"), "-m", path("map.txt"), "-c", "condition", "-o", path(name, "_dunn.txt")))
+  lines_of(path(name, "_dunn.txt"))
+}
+for (name in c("groups_differ", "groups_alike")) {
+  l <- dunn(name, rep(if (name == "groups_differ") c(0, 0.2, 0.6) else c(0, 0, 0), each = 8))
+  table_at <- which(startsWith(l, "Category.1\t"))
+  expect(has(l, "p-value is larger than 0.05") == (name == "groups_alike"), paste("1: Dunn.R,", name, "- the Kruskal-Wallis test must", if (name == "groups_alike") "not", "find a difference:", paste(l, collapse = " | ")))
+  expect(length(table_at) == 1 && length(l) == table_at + choose(6, 2), paste("1: Dunn.R,", name, "- one line for each pair of the six comparisons:", paste(l, collapse = " | ")))
+  expect(two_sided(l), paste("1: Dunn.R,", name, "- Dunn's P must be two-sided, and P.adjusted its adjustment:", paste(l[table_at:length(l)], collapse = " | ")))
+}
 # Dunn's tests need dunn.test 1.3.5: version 1.4.0 mixes up the groups when the rows are not sorted by group
 env <- function(f) readLines(file.path(root, "workflow", "envs", f), warn = FALSE)
 expect(any(grepl("^ *- r-dunn\\.test *= *1\\.3\\.5( |$)", env("dunn.yaml"))) && any(grepl("/r-dunn.test-1.3.5-", env("dunn.linux-64.pin.txt"), fixed = TRUE)), "1: envs/dunn.yaml and its pin file must have dunn.test 1.3.5")

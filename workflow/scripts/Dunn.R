@@ -55,9 +55,10 @@ load_and_fix_Dis = function(myInput){
   return(myDis)
 }
 GiveMeDunn = function(myDis){
+  # Two-sided p-values, P(|Z| >= |z|). Without altp, dunn.test() gives half of them.
   myDunn = dunn.test(myDis$value %>% as.numeric(.),
                      myDis$comparison,
-                     method="bh",kw=FALSE,table=FALSE,list=FALSE) %$% data.frame(comparisons,Z,P,P.adjusted)
+                     method="bh",kw=FALSE,table=FALSE,list=FALSE,altp=TRUE) %$% data.frame(comparisons,Z,P=altP,P.adjusted=altP.adjusted)
   myDunn[c('Category 1', 'Category 2')] = str_split_fixed(myDunn$comparison, ' - ', 2)
   DistanceInCategory1BiggerThanCategory2 = (myDunn$Z > 0)
   myDunn = cbind(myDunn,DistanceInCategory1BiggerThanCategory2) 
