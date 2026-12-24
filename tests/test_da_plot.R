@@ -94,7 +94,7 @@ expect(length(pairs) == length(comparisons) * choose(length(codes), 2),
        paste("Dunn's test should have", length(comparisons) * choose(length(codes), 2), "pairs, has", length(pairs)))
 # Its p-values are two-sided: P is 2 * pnorm(-|Z|) of its own row. P.adjusted is dunn.test's Benjamini-Hochberg step, P times
 # the number of pairs of the comparison over the rank of P, at most 1 (p.adjust() can give less: it also takes a running minimum)
-number <- "(-?[0-9.]+(?:e-?[0-9]+)?)"
+number <- "(-?[0-9.]+(?:e[-+][0-9]+)?)"
 rows <- do.call(rbind, regmatches(dunn, regexec(paste0("^[0-9]+ +([^ ]+) +[^ ]+ - [^ ]+ +", paste(rep(number, 3), collapse = " +"), "$"), dunn, perl = TRUE)))
 expect(grepl(" Z +P +P[.]adjusted$", dunn[1]) && identical(nrow(rows), length(pairs)), paste("Dunn's table must have the columns Z, P and P.adjusted in every row:", paste(head(dunn, 2), collapse = " | ")))
 Z <- as.numeric(rows[, 3]); P <- as.numeric(rows[, 4]); adjusted <- as.numeric(rows[, 5])
