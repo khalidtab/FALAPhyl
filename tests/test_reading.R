@@ -182,4 +182,38 @@ older("betapart_per_id.R", function(k) c("-i", path(k, "_groups/condition+A.tsv"
 for (k in c("plain", "num")) biomformat::write_biom(biomformat::make_biom(`colnames<-`(counts, if (k == "num") ids_num else plain_ids)), path(k, ".biom"))
 older("make_core.R", function(k) c("-i", path(k, ".biom"), "-m", path(k, ".txt"), "-c", "condition", "-t", "0.6", "-o", paste0(path(k, "_core"), "/")), "core")
 
+# ---- 8. filter_biom.R, which writes the table of every target, says what it cannot read and which samples it leaves out ----
+filter_biom <- function(table, map, must_work = TRUE) {
+  unlink(path("filtered.tsv"))
+  r <- run("filter_biom.R", c("-i", path(table, "_full.tsv"), "-o", path("filtered.tsv"), "-m", path(map, ".txt")), must_work)
+  r$said <- grep("^(Error|NOTE)", c(r$stdout, r$stderr), value = TRUE)
+  r
+}
+says <- function(r, ...) all(vapply(c(...), grepl, TRUE, x = paste(r$said, collapse = " "), fixed = TRUE))
+got <- function(r) paste0("; got: ", paste(tail(c(r$stdout, r$stderr), 6), collapse = " | "))
+r <- filter_biom("plain", "plain")
+expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: nothing to say about the plain files", got(r)))
+# a sample with two rows in the mapping file; the rows of samples that the table does not have do not count
+write_map(rbind(map0, map0[3, ]), path("twice.txt")); other <- map0[c(3, 3), ]; other[[1]] <- "S99"; write_map(rbind(map0, other), path("twice_other.txt"))
+r <- filter_biom("plain", "twice", must_work = FALSE)
+expect(r$status != 0 && says(r, "Samples with more than one row in the mapping file: S03. Keep one row for each sample."), paste0("8: a sample with two rows must stop the job", got(r)))
+expect(says(r, conditionMessage(tryCatch(mu$one_row_each("S03", c("S03", "S03")), error = identity))), "8: in the words of the models")
+r <- filter_biom("plain", "twice_other"); expect(identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), "8: two rows of a sample that is not in the table change nothing")
+# a name that begins with a " and does not end with one: the reader takes what follows, also the next lines, as a part of the name
+for (i in list(1, 4, 40, c(4, 20))) {
+  x <- counts; rownames(x)[i] <- paste0("\"", rownames(x)[i]); write_table(x, path("lone_full.tsv")); r <- filter_biom("lone", "plain", must_work = FALSE)
+  expect(r$status != 0 && says(r, "Only", "of the 40 features", paste0(": \"", rownames(counts)[i[1]], ".")) && !file.exists(path("filtered.tsv")), paste0("8: a lone \" before the name of feature ", i[1], " must stop the job, which names the feature", got(r)))
+}
+x <- counts; colnames(x)[3] <- "S03\""; write_table(x, path("lone_full.tsv")); r <- filter_biom("lone", "plain", must_work = FALSE)
+expect(r$status != 0 && says(r, "Only 0 of the 40 features", "double quote in the names of the samples"), paste0("8: and so must one in a sample ID", got(r)))
+x <- counts; rownames(x)[4] <- paste0("\"", rownames(x)[4], "\""); write_table(x, path("pair_full.tsv")); r <- filter_biom("pair", "plain")
+expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: a name in a pair of quotes is read without them", got(r)))
+# samples that the mapping file does not have, and samples without reads
+write_map(map0[-(1:2), ], path("less.txt")); write_map(map0[-(1:12), ], path("half.txt"))
+r <- filter_biom("plain", "less"); expect(says(r, "NOTE: 2 sample(s)", ": S01, S02"), paste0("8: the samples that are left out are named", got(r)))
+r <- filter_biom("plain", "half"); expect(says(r, "NOTE: 12 sample(s)", paste(plain_ids[1:10], collapse = ", ")) && !says(r, plain_ids[11]), paste0("8: at most 10 of them", got(r)))
+x <- counts; x[, 5] <- 0; write_table(x, path("empty_full.tsv"))
+r <- filter_biom("empty", "plain"); expect(says(r, "NOTE: 1 sample(s) have no reads: S05.", "`breakdown`", "`diff`"), paste0("8: a sample without reads is named, with the targets that stop on it", got(r)))
+expect(all(read.delim(path("filtered.tsv"), check.names = FALSE)$S05 == 0), "8: and it stays in the table")
+
 unlink(tmp, recursive = TRUE)

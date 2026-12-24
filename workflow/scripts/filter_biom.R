@@ -23,13 +23,30 @@ output = opt$output
 
 
 myTSV = read_tsv(tsv, skip = 1) %>% as.data.frame(.)
+
+# A name that begins with a " and does not end with one: read_tsv() takes what follows, also the next lines, as a part of the name
+features = sum(nzchar(readLines(tsv, warn = FALSE))) - 2 # The file has two lines above the features, then one line for each
+broken = grep("[\t\n]", myTSV[,1], useBytes = TRUE)
+if (nrow(myTSV) < features || (length(broken) && all(is.na(myTSV[broken[1],-1]))))
+  stop("Only ", nrow(myTSV) - length(broken), " of the ", features, " features in ", tsv, " could be read. ",
+       if (length(broken)) paste0("The name of this feature begins with a double quote but does not end with one: \"", sub("[\t\n].*", "", myTSV[broken[1],1], useBytes = TRUE), ". Correct it in the biom file.")
+       else "Look for a double quote in the names of the samples and features, and take it out in the biom file.", call. = FALSE)
+
 row.names(myTSV) = myTSV[,1]
 myTSV[,1] = NULL
 
 mapping_file = read_tsv(mapping_file, col_types = cols(.default = "c")) # As text: read as numbers, the sample IDs 1.1 and 1.10 would be the same
 sampleIDs = mapping_file[,1] %>% unlist(.) %>% as.character(.)
 
+# Every target reads the table that this script writes, so these checks of the samples are for all of them
+several = intersect(colnames(myTSV), sampleIDs[duplicated(sampleIDs)])
+if (length(several)) stop("Samples with more than one row in the mapping file: ", paste(head(several, 5), collapse = ", "), ". Keep one row for each sample.", call. = FALSE)
+absent = setdiff(colnames(myTSV), sampleIDs)
+if (length(absent)) message("NOTE: ", length(absent), " sample(s) of the table are not in the mapping file ", opt$mapping, ", so they are left out: ", paste(head(absent, 10), collapse = ", "), if (length(absent) > 10) ", ...")
+
 myTSV = myTSV %>% .[,which(colnames(.) %in% sampleIDs)] %>% filter(rowSums(.) != 0)  # Keep samples that are in the mapping file, then keep features which the sum of the rows is not zero
+empty = colnames(myTSV)[colSums(myTSV) == 0]
+if (length(empty)) message("NOTE: ", length(empty), " sample(s) have no reads: ", paste(empty, collapse = ", "), ". `breakdown` and `diff` stop on such samples. To run these two targets, delete the rows of these samples in the mapping file.")
 myTSV = cbind(rownames(myTSV),myTSV) # Put the rows names back as a column
 colnames(myTSV)[1] = "#OTU ID" 
 

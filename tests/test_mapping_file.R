@@ -139,9 +139,9 @@ make_biom(c(fixture[1:2], unlist(lapply(1:6, function(i) sub("\t", paste0("_copy
 write_maps <- function(lines) for (s in c("test", "big")) writeLines(lines, file.path(d, "data", paste0(s, ".txt")))
 writeLines(c("mysample: [test, big]", "decontam: {enabled: true, method: frequency, neg_column: \"\"}"), file.path(d, "run.yaml"))
 made <- function(s) file.path(d, "data", c("tsv", "alpha_div"), c(paste0(s, ".tsv"), paste0("calc_", s, "–Shannon.txt")))
-run <- function(targets = c(made("test"), made("big"))) {
+run <- function(targets = c(made("test"), made("big")), must_work = TRUE) {
   r <- run_smk(d, paste("-s workflow/snakefile --configfile run.yaml --cores 1", paste(shQuote(sub(paste0(d, "/"), "", targets, fixed = TRUE)), collapse = " ")))
-  expect(r$status == 0, paste("2: Snakemake failed:", show(r)))
+  if (must_work) expect(r$status == 0, paste("2: Snakemake failed:", show(r)))
   r
 }
 samples <- function(s) c(ncol(read.delim(made(s)[1], check.names = FALSE, quote = "", nrows = 2)) - 1, nrow(read.delim(made(s)[2], check.names = FALSE)))
@@ -161,6 +161,10 @@ expect(identical(samples("test"), c(59, 59)) && identical(samples("big"), c(59, 
 expect(idle(run()), "2: a second run must do nothing")
 write_maps(edited); r <- run()
 expect(identical(samples("test"), c(60, 60)) && identical(samples("big"), c(60, 60)), paste("2: an added sample must come into both:", show(r)))
+# a second row for a sample that has one: the finished results are not kept, and the run stops with the name of the sample
+write_maps(c(edited, edited[6])); r <- run(must_work = FALSE)
+expect(r$status != 0 && any(grepl("Samples with more than one row in the mapping file: S05. Keep one row for each sample.", r$out, fixed = TRUE)), paste("2: a sample with two rows must stop the run:", show(r)))
+write_maps(edited); r <- run()
 # the comparison of the groups (alpha_div_stats): a sample moved to another group
 stats <- file.path(d, "data", "alpha_div", "stats_test–condition–Shannon.txt")
 invisible(run(stats)); groups_before <- readLines(stats)

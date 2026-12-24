@@ -32,7 +32,7 @@ Before executing the code, ensure the following:
    | S01 | healthy | #1b9e77 | 64 |
    | S02 | gingivitis | #d95f02 | 51 |
 
-   Sample IDs are text in every target, so they stay as you write them: `001` keeps its zeros, `1.1` and `1.10` are two samples, and IDs such as `S-01` or `1A` are fine. Write an ID in the same way in the biom file and in the mapping file. Rows below the header that start with `#`, such as QIIME 2's `#q2:types`, are left out, and so are columns without a name.
+   Sample IDs are text in every target, so they stay as you write them: `001` keeps its zeros, `1.1` and `1.10` are two samples, and IDs such as `S-01` or `1A` are fine. Write an ID in the same way in the biom file and in the mapping file. Give each sample one row in the mapping file: when a sample of the biom file has two, the run stops and names the sample. Rows below the header that start with `#`, such as QIIME 2's `#q2:types`, are left out, and so are columns without a name.
 
 3. `falaphyl.yaml`: the file with the input parameters. The `filename` must be listed in there.
 
