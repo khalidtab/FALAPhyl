@@ -39,7 +39,7 @@ put("age", sub("\t43\t", "\t44\t", map, fixed = TRUE))                          
 put("level", sub("S-3\tB", "S-3\tA", map, fixed = TRUE))
 put("removed", map[-3]); put("added", c(map, "S-5\tB\t50\tq")); put("renamed", sub("^001\t", "1\t", map)); put("reordered", map[c(1, 3, 2, 4, 5)])
 put("no_age", sub("^([^\t]*\t[^\t]*)\t[^\t]*", "\\1", map)); put("empty", character(), "")
-put("latin1", sub("y z", "caf\xe9", map, fixed = TRUE)); dir.create(file.path(d, "data", "folder.txt"))
+put("latin1", sub("y z", "caf\xe9", map, fixed = TRUE, useBytes = TRUE)); dir.create(file.path(d, "data", "folder.txt"))
 all_cols <- '["condition", "age", "note"]'
 code <- c(
   'import json, os',
