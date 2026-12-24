@@ -63,9 +63,11 @@ rule alpha_div_stats: # Provides per sample alpha calculation
               })
    params:
       mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
+   log:
+      "data/logs/alpha_stats–{sample}–{group}–{alpha}.txt"
    message: "Alpha diversity - {wildcards.alpha}: Performing non-parametric testing on  {wildcards.sample}'s variable {wildcards.group}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/alpha_div_nonparam.R -i data/alpha_div/calc_{wildcards.sample}–{wildcards.alpha}.txt -o {output.alphadiv} -m data/{wildcards.sample}.txt -g {wildcards.group} 2>> /dev/null"
+      "Rscript --vanilla ./workflow/scripts/alpha_div_nonparam.R -i data/alpha_div/calc_{wildcards.sample}–{wildcards.alpha}.txt -o {output.alphadiv} -m data/{wildcards.sample}.txt -g {wildcards.group} > {log:q} 2>&1"
 
 
 rule alpha_div: # Final step in alpha diversity calculations, to clean up temporary files
