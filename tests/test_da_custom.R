@@ -338,7 +338,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
     r <- capture_run(with_binding("glmmTMB", no_fit, gl_ns, CPLM(odd, pred, paired = subj)))
     expect(is.null(r$error) && identical(r$value$Feature[is.na(r$value$logFC)], c(cannot, "absent")) && all(r$value$pval[is.na(r$value$logFC)] == 1),
            paste("features that cannot be fitted:", r$error, paste(r$value$Feature[is.na(r$value$logFC)], collapse = ", ")))
-    expect(paste0("WARNING: CPLM: 2 of 12 taxa not tested (p = 1), because glmmTMB could not fit their model: ", paste(cannot, collapse = ", "), "\n") %in% r$messages,
+    expect(paste0("WARNING: CPLM: 2 of 12 taxa not tested (p = 1), because their glmmTMB fit failed or has no standard error: ", paste(cannot, collapse = ", "), "\n") %in% r$messages,
            paste("the log must name the features that cannot be fitted:", paste(r$messages, collapse = " ")))
     # 8h. known answer: paired CPLM's p-values for features 72 and 88 (with the identity median comparison) are those of
     #     a direct glmmTMB fit with the subject as random effect, which differ from those of a fit without it. Both

@@ -1156,7 +1156,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
   if (nrow(tab) == 0) return(fail("no feature gave a p-value"))
   left_out <- x$features[x$safe %in% setdiff(colnames(feats), tab$feature)]   # .da_result() gives them p = 1
   if (length(left_out)) {
-    message("WARNING: ", base_model, ": ", length(left_out), " of ", ncol(feats), " taxa not tested (p = 1), because glmmTMB could not fit their model: ",
+    message("WARNING: ", base_model, ": ", length(left_out), " of ", ncol(feats), " taxa not tested (p = 1), because their glmmTMB fit failed or has no standard error: ",
             paste(utils::head(left_out, 10), collapse = ", "), if (length(left_out) > 10) paste(" and", length(left_out) - 10, "more"))
   }
   tab <- tab[order(tab$qval), , drop = FALSE]
