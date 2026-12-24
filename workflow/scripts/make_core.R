@@ -32,7 +32,7 @@ myOTU = import_biom(input) %>% as.data.frame(.)
 # (phyloseq's own function reads sample IDs as numbers, an apostrophe as a quote, and QIIME 2's row of column types as a sample)
 myMap = read.delim(map)
 myMap[,1] = read.delim(map, colClasses="character")[,1]
-myMap = myMap[!grepl("^#", myMap[,1]),]
+myMap = myMap[grepl("^[^#]", trimws(myMap[,1])),]   # rows without a sample ID (the empty cells that Excel can leave under a table) are no samples either
 colnames(myMap)[colnames(myMap) == categories] <- "myCat"
 myCat = unique(as.vector(myMap$myCat))
 

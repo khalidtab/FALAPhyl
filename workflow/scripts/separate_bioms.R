@@ -57,7 +57,7 @@ biom = otu_table(biom, taxa_are_rows = TRUE)
 ## (phyloseq's own function reads sample IDs as numbers, an apostrophe as a quote, and QIIME 2's row of column types as a sample)
 mapping = read.delim(mappingFile)
 mapping[,1] = read.delim(mappingFile, colClasses="character")[,1]
-mapping = mapping[!grepl("^#", mapping[,1]),]
+mapping = mapping[grepl("^[^#]", trimws(mapping[,1])),]   # rows without a sample ID (the empty cells that Excel can leave under a table) are no samples either
 rownames(mapping) = paste0("ID",mapping[,1])
 mapping = sample_data(mapping)
 condNum = which(colnames(mapping)==condition)

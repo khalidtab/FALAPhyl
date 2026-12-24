@@ -166,6 +166,7 @@ expect(any(grepl(">n = 8 ", lines_of(path("num_pairs/A_B.svg")), fixed = TRUE)),
 ids <- list(num = ids_num, named = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24), signs = paste0("S", c("'", "#"), 1:24),
             x = paste0("X", 1:24))                              # X1 is also a name that R packages give to a column without a name
 write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)            # text.txt has a #q2:types row too
+cat(strrep("\t", ncol(m)), "\n", sep = "", file = path("num.txt"), append = TRUE)   # and rows of empty cells under the table, as Excel can leave them
 for (k in c("zeros", "count", "signs", "x")) {
   rename(k, ids[[k]])
   for (f in c(".tsv", "_bray.tsv", "_PhILR.tsv")) writeLines(swap(lines_of(path("plain", f)), ids[[k]]), path(k, f))
