@@ -39,6 +39,9 @@ mapping_file = read_tsv(mapping_file, col_types = cols(.default = "c")) # As tex
 sampleIDs = mapping_file[,1] %>% unlist(.) %>% as.character(.)
 
 # Every target reads the table that this script writes, so these checks of the samples are for all of them
+asWritten = read_tsv(opt$mapping, col_types = cols(.default = "c"), trim_ws = FALSE)[[1]] # read_tsv() takes the spaces around a value away, which most scripts do not
+spaced = asWritten[which(asWritten != sampleIDs & sampleIDs %in% colnames(myTSV))]
+if (length(spaced)) stop("Sample IDs with a space before or after them in the mapping file: ", paste0("\"", head(spaced, 5), "\"", collapse = ", "), ". Delete these spaces.", call. = FALSE)
 several = intersect(colnames(myTSV), sampleIDs[duplicated(sampleIDs)])
 if (length(several)) stop("Samples with more than one row in the mapping file: ", paste(head(several, 5), collapse = ", "), ". Keep one row for each sample.", call. = FALSE)
 absent = setdiff(colnames(myTSV), sampleIDs)
