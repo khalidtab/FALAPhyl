@@ -118,9 +118,9 @@ expect(r$status != 0 && any(grepl("WARNING: column 'age' is mostly numbers but a
 
 # ---- 5. the model scripts on the plain files and on the files of IDs like 1.10, with a #q2:types row and a nameless column
 m <- map0; m[[1]] <- ids_num; write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)
-both <- function(name, args, made, part = 5) {
-  for (k in c("plain", "num")) run(name, args(k))
-  for (f in made) expect(identical(lines_of(path("num_", f)), swap(lines_of(path("plain_", f)), ids_num)), paste0(part, ": ", name, " must give the numbers of the plain files (", f, ")"))
+both <- function(name, args, made, part = 5, ks = "num") {
+  for (k in c("plain", ks)) run(name, args(k))
+  for (k in ks) for (f in made) expect(identical(lines_of(path(k, "_", f)), swap(lines_of(path("plain_", f)), ids_num)), paste0(part, ": ", name, " must give the numbers of the plain files (", k, "_", f, ")"))
 }
 both("beta_models.R", function(k) c("-i", path(k, "_bray.tsv"), "-m", path(k, ".txt"), "-f", "condition + age", "-p", "19", "-o", path(k, "_adonis2.txt")), "adonis2.txt")
 expect(any(grepl("^age\t1\t", lines_of(path("num_adonis2.txt")))), "5: age has 1 Df with a #q2:types row")
@@ -137,14 +137,16 @@ expect(identical(sub("\t.*", "", lines_of(path("num_corrected.txt"))), c("#Sampl
 both("clinical_association.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-v", "probing_depth", "-c", "age", "-o", path(k, "_clinical.tsv"), "-s", path(k, "_clinical.svg")), "clinical.tsv")
 
 # ---- 6. the older scripts that read the alpha diversity files: 1.1 and 1.10 are two samples there too --------------------
-write_map(m, path("num.txt")); for (k in c("plain", "num")) dir.create(path(k, "_pairs"))
-both("alpha_div_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_stats.txt")), "stats.txt", part = 6)
-both("alpha_plot.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-c", "condition_color", "-o", path(k, "_plot.svg"), "-x", "8", "-y", "8"), "plot.svg", part = 6)
-both("alpha_div_subjectlevel_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-p", "subject_ID", "-o", path(k, "_pairs")), "pairs/A_B.svg", part = 6)
+write_map(m, path("num.txt")); write_map(setNames(m, c("sample-id", names(m)[-1])), path("named.txt"))   # named: the first column holds the sample IDs, whatever its name
+file.copy(path("num_Observed.txt"), path("named_Observed.txt")); for (k in c("plain", "num", "named")) dir.create(path(k, "_pairs"))
+alpha <- function(name, args, made) both(name, args, made, part = 6, ks = c("num", "named"))
+alpha("alpha_div_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_stats.txt")), "stats.txt")
+alpha("alpha_plot.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-c", "condition_color", "-o", path(k, "_plot.svg"), "-x", "8", "-y", "8"), "plot.svg")
+alpha("alpha_div_subjectlevel_nonparam.R", function(k) c("-i", path(k, "_Observed.txt"), "-m", path(k, ".txt"), "-g", "condition", "-p", "subject_ID", "-o", path(k, "_pairs")), paste0("pairs/", c("A_B", "A_C", "B_C"), ".svg"))
 expect(any(grepl(">n = 8 ", lines_of(path("num_pairs/A_B.svg")), fixed = TRUE)), "6: the 8 subjects of A and B are compared")
 
 # ---- 7. the older scripts that read distances and feature tables --------------------------------------------------------
-ids <- list(num = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24), signs = paste0("S", c("'", "#"), 1:24),
+ids <- list(num = ids_num, named = ids_num, text = ids_text, zeros = sprintf("%03d", 1:24), count = as.character(1:24), signs = paste0("S", c("'", "#"), 1:24),
             x = paste0("X", 1:24))                              # X1 is also a name that R packages give to a column without a name
 write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)            # text.txt has a #q2:types row too
 for (k in c("zeros", "count", "signs", "x")) {
@@ -179,8 +181,8 @@ older("betapart_subjectlevel.R", function(k) c(parts(k), "-p", "subject_ID", "-o
 older("separate_bioms.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_groups")), "groups", ks = c("num", "count"))
 f <- path("num_groups/condition+A.tsv"); writeLines(sub("^1[.]8\t", "1.20\t", lines_of(f)), f)         # 1.2 and 1.20 in one group
 older("betapart_per_id.R", function(k) c("-i", path(k, "_groups/condition+A.tsv"), "-z", path(k, "_ingroup.txt"), "-o", path(k, "_perm.txt"), "-r", "3", "-p", "5", "-d", "bray"), "ingroup.txt")
-for (k in c("plain", "num")) biomformat::write_biom(biomformat::make_biom(`colnames<-`(counts, if (k == "num") ids_num else plain_ids)), path(k, ".biom"))
-older("make_core.R", function(k) c("-i", path(k, ".biom"), "-m", path(k, ".txt"), "-c", "condition", "-t", "0.6", "-o", paste0(path(k, "_core"), "/")), "core")
+for (k in c("plain", "num", "named")) biomformat::write_biom(biomformat::make_biom(`colnames<-`(counts, if (k == "plain") plain_ids else ids_num)), path(k, ".biom"))
+older("make_core.R", function(k) c("-i", path(k, ".biom"), "-m", path(k, ".txt"), "-c", "condition", "-t", "0.6", "-o", paste0(path(k, "_core"), "/")), "core", ks = c("num", "named"))
 
 # ---- 8. filter_biom.R, which writes the table of every target, says what it cannot read and which samples it leaves out ----
 filter_biom <- function(table, map, must_work = TRUE) {

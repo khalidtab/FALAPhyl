@@ -38,7 +38,7 @@ myCat = unique(as.vector(myMap$myCat))
 
 
 for(currentCat in myCat){
-currentSamples = dplyr::filter(myMap, myCat == currentCat) %>% .$X.SampleID %>% as.character(.)
+currentSamples = dplyr::filter(myMap, myCat == currentCat) %>% .[,1] %>% as.character(.) # The first column has the sample IDs, whatever its name
 myCurrentOTU = myOTU[ , names(myOTU) %in% currentSamples] 
 myCurrentOTU[myCurrentOTU==0] = NA #Makes it easier to work on the samples
 myCurrentOTU = myCurrentOTU %>% filter(if_any(everything(), ~ !is.na(.))) # Rows with only NAs are removed
