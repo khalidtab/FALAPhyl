@@ -258,7 +258,7 @@ expect(r$status != 0 && grepl("Samples in the feature table but not in the mappi
 # Each check runs in its own scratch directory holding a copy of workflow/ and the data files it needs. A filtered
 # table placed in data/tsv/ is used as it is (its biom file is absent), so no biom CLI is needed.
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
-if (!nzchar(smk)) skip_rest("test_qc_decontam.R parts 12 to 14 (the rules)", "snakemake", "FALAPHYL_SNAKEMAKE")
+if (!nzchar(smk)) skip_rest("test_qc_decontam.R parts 12 to 16 (the rules and the biom file)", "snakemake", "FALAPHYL_SNAKEMAKE")
 cfg_lines <- readLines(file.path(root, "tests", "falaphyl_test.yaml"))
 set_top <- function(l, key, value) {   # top-level key: replace its line and its list items with "key: value"
   i <- grep(paste0("^", key, ":"), l); stopifnot(length(i) == 1)

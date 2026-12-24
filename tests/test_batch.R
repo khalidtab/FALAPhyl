@@ -298,7 +298,7 @@ expect(identical(readLines(mo), readLines(oddm)), "...and the mapping file keeps
 smk <- find_program("FALAPHYL_SNAKEMAKE", "snakemake")
 biom <- find_program("FALAPHYL_BIOM", "biom")
 if (!nzchar(smk) || !nzchar(biom)) {
-  skip("test_batch.R parts 13 and 14 (the rules)", "snakemake or biom", "FALAPHYL_SNAKEMAKE and FALAPHYL_BIOM")
+  skip("test_batch.R parts 13 to 15 (the rules)", "snakemake or biom", "FALAPHYL_SNAKEMAKE and FALAPHYL_BIOM")
 } else {
   tool_env <- c(paste0("PATH=", shQuote(paste(dirname(biom), R.home("bin"), Sys.getenv("PATH"), sep = ":"))), r_libs_env())
   setup_wd <- function(name) {   # a working directory with the workflow and the fixture as sample "test"

@@ -531,4 +531,4 @@ The tests do not use conda. They need R (4.5 is what we use) with the packages t
 
 The tests of SourceTracker2 need `sourcetracker2` on the `PATH`.
 
-When one of these is not found, the tests that need it are left out, and a line that starts with SKIP says what is missing. The file can still say PASS, so look for SKIP lines before you rely on a result.
+When one of these is not found, the tests that need it are left out, and a line that starts with SKIP says what is missing. The file can still say PASS, so look for SKIP lines before you rely on a result. Most R packages are an exception: without one of them, the tests stop with an error that names it.
