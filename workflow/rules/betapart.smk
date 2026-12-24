@@ -22,7 +22,7 @@ rule betapart_matrix: # Create betapart matrices for all samples
          "Data type": "Distance Matrix",
          "Description": "Dissimilarity breakdown - No replacement component",
          "Distance type": "{distance} breakdown"}),
-      bray=temporary("data/distance/beta_div/{distance}_2–{sample}.tsv")
+      bray="data/distance/beta_div/{distance}_2–{sample}.tsv"   # not temporary(): without it, paired_beta would run this rule again, and then betapart_pairwise_write, which empties the folder of the finished plots
    message: "Creating the matrices for the {wildcards.distance} breakdown for {wildcards.sample}"
    shell:
       "Rscript --vanilla workflow/scripts/betapart_matrix.R -i {input} -r {output.repl} -n {output.norepl} -f {output.bray} -d {wildcards.distance}"
