@@ -748,7 +748,7 @@ abc2m_tables <- function(p, s, f) {
   samples <- colnames(fit$feature_table)          # the samples ancombc2() kept (lib_cut)
   ne <- abc2m_not_estimable(p, s, res$taxon, coefs, samples)
   unfit <- intersect(names(f$why), res$taxon)     # lme4 cannot fit them, but they were in the call
-  lost <- setdiff(res$taxon[rowSums(!is.na(res[paste0("lfc_", coefs)])) == 0 & rowSums(!ne) > 0], unfit)     # lme4 could set up their models, but not fit them
+  lost <- setdiff(res$taxon[rowSums(!is.na(res[paste0("lfc_", coefs)])) == 0 & rowSums(!ne) > 0], unfit)     # lme4 could set up their models, but not fit them; without rand_formula: in one level of the group only
   nt <- data.frame(taxon = character(), coefficient = character(), reason = character(), stringsAsFactors = FALSE)
   masked <- which(ne & !(rownames(ne) %in% c(unfit, lost)), arr.ind = TRUE)
   if (nrow(masked)) nt <- rbind(nt, data.frame(taxon = lk(rownames(ne)[masked[, 1]]), coefficient = tr(colnames(ne)[masked[, 2]]),
@@ -756,7 +756,8 @@ abc2m_tables <- function(p, s, f) {
   if (length(unfit)) nt <- rbind(nt, data.frame(taxon = lk(unfit), coefficient = "all",
     reason = paste0("lme4 cannot fit rand_formula on the taxon's non-zero samples (lme4: ", tr(f$why[unfit]), "); ANCOM-BC2 reports p = 1 for it, set to NA"),
     stringsAsFactors = FALSE))
-  if (length(lost)) nt <- rbind(nt, data.frame(taxon = lk(lost), coefficient = "all", reason = "ANCOM-BC2 has no estimate for the taxon (set to NA)", stringsAsFactors = FALSE))
+  if (length(lost)) nt <- rbind(nt, data.frame(taxon = lk(lost), coefficient = "all",
+    reason = if (nzchar(p$rand)) "ANCOM-BC2 has no estimate for the taxon (set to NA)" else "not estimable from the taxon's non-zero samples (set to NA)", stringsAsFactors = FALSE))
   ne[c(unfit, lost), ] <- TRUE
   for (cf in coefs) {
     bad <- ne[res$taxon, cf]
@@ -839,7 +840,7 @@ abc2m_tables <- function(p, s, f) {
   if (length(low)) nt <- rbind(nt, data.frame(taxon = lk(low), coefficient = "all", reason = sprintf("prevalence below prv_cut (%g)", s$prv_cut), stringsAsFactors = FALSE))
   out$not_tested <- nt
   attr(out, "upper") <- up[c("screened", "screened_pkg", "unmatched", "notes")]
-  attr(out, "unfit") <- lk(c(unfit, lost))
+  attr(out, "unfit") <- lk(c(unfit, if (nzchar(p$rand)) lost))      # for the summary's NOTE about lme4
   out
 }
 

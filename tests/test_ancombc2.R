@@ -1328,6 +1328,14 @@ if (!isTRUE(v216)) {
          "2h: trend, NA for the taxa without an estimate, and the others' q_val adjusted without them")
   expect(any(grepl("NOTE: res_trend: 2 taxa without an estimate of one of the group's coefficients are NA", abc2m_summary(m1$p, m1$s, m1$f, m1$tb), fixed = TRUE)) &&
          !any(grepl("without an estimate", abc2m_summary(m$p, m$s, m$f, m$tb), fixed = TRUE)), "2h: trend, the summary names the taxa without a test")
+  # without rand_formula, a taxon in one level of the group only (here A, the reference): one row in not_tested with the
+  # true reason, NA in every table, and no word about lme4 in the summary
+  c1 <- cnt0[1:30, ]; c1[fe[3], map$SampleID[map$condition != "A"]] <- 0
+  mo <- run_mod(sl(name = "one", fix_formula = "age + condition", group = "condition", levels = c("A", "B"), prv_cut = 0, pseudo_sens = FALSE), c1)
+  nt <- mo$tb$not_tested; no <- grep("lme4|rand_formula on", abc2m_summary(mo$p, mo$s, mo$f, mo$tb), value = TRUE)
+  expect(length(no) == 0 && identical(paste(nt$taxon, nt$coefficient, nt$reason), paste(fe[3], "all not estimable from the taxon's non-zero samples (set to NA)")) &&
+         identical(mo$tb$res$taxon[apply(is.na(mo$tb$res[, -1]), 1, all)], fe[3]) && sum(is.na(mo$tb$res)) == ncol(mo$tb$res) - 1,
+         paste("2h: a taxon in one level only, without rand_formula:", paste(c(no, nt$taxon, nt$coefficient, nt$reason), collapse = " | ")))
   # the null check refits with trend too: a feature with reads in one sample is in one level whatever the permutation
   body <- cbind(`#OTU ID` = fe, as.data.frame(cnt0, check.names = FALSE)); body[8, -1] <- 0; body[8, "S30"] <- 50
   onef <- file.path(tmp, "one_sample.tsv"); writeLines("# Constructed from biom file", onef)
