@@ -274,6 +274,9 @@ kruskal <- function(name, within, between, mapping = "map") {
 }
 kruskal("near_differ", within = c(9, 10), between = 11)    # as text, 9 is above 11 and 10 below it, so there is no difference
 kruskal("near_alike", within = c(9, 11), between = 10)     # as text, 9 and 11 are both above 10, so there is one
+long <- c(A = "healthy_periodontium", B = "periodontitis_stage_III_grade_B", C = "periodontitis_stage_III_grade_C"); write_map(replace(map, "condition", long[map$condition]), "long")
+invisible(run("Dunn.R", c("-i", path("near_differ.tsv"), "-m", path("long.txt"), "-c", "condition", "-o", path("long_names.txt"))))
+expect(any(grepl(paste0("^[0-9]+ ", long["C"], "\\+", long["B"], " +11"), lines_of(path("long_names.txt")))), "6: long names of groups must be whole in the lines of the medians too")
 kruskal("near_differ_two", within = c(9, 10), between = 11, mapping = "one_b")
 kruskal("near_alike_two", within = c(9, 11), between = 10, mapping = "one_b")
 # The heatmap reads the table only: without the lines above it, the picture is the same
