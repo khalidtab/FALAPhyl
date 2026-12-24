@@ -96,7 +96,7 @@ for (thisGroup in myGroups) {
 myPlot =  ggplot2::ggplot(concatLongTable,aes(x=Value,color=Category, linetype=Type))+
      geom_density()+
      theme_minimal()+
-     ggtitle(paste0("Bray-Curtis Breakdown for ", thisGroup))+
+     ggtitle(paste0(if (distance == "bray") "Bray-Curtis" else "Jaccard", " Breakdown for ", condition))+
      scale_color_manual(values = unique(as.character(concatLongTable$Color)))+
      scale_linetype_manual(values=c("twodash","solid", "dotted"))
 

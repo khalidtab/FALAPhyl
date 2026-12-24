@@ -181,6 +181,13 @@ older("betapart_subjectlevel.R", function(k) c(parts(k), "-p", "subject_ID", "-o
 older("separate_bioms.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-g", "condition", "-o", path(k, "_groups")), "groups", ks = c("num", "count"))
 f <- path("num_groups/condition+A.tsv"); writeLines(sub("^1[.]8\t", "1.20\t", lines_of(f)), f)         # 1.2 and 1.20 in one group
 older("betapart_per_id.R", function(k) c("-i", path(k, "_groups/condition+A.tsv"), "-z", path(k, "_ingroup.txt"), "-o", path(k, "_perm.txt"), "-r", "3", "-p", "5", "-d", "bray"), "ingroup.txt")
+# the plot of such permutations has the groups in one panel: its title names the distance and the column of the groups
+dir.create(path("permutations")); for (g in c("A", "B", "C")) expect(file.copy(path("plain_perm.txt"), path("permutations/condition+", g, "–permutations.txt")))
+for (d in c(bray = "Bray-Curtis", jaccard = "Jaccard")) {
+  run("betapart_plot_permutation.R", c("-i", path("permutations/"), "-m", path("plain.txt"), "-b", "plain", "-c", "_color", "-d", if (d == "Jaccard") "jaccard" else "bray", "-o", path("breakdown.svg"), size))
+  title <- grep("Breakdown", lines_of(path("breakdown.svg")), value = TRUE)
+  expect(length(title) == 1 && grepl(paste0(">", d, " Breakdown for condition<"), title, fixed = TRUE), paste("7: the title of the breakdown plot must name", d, "and condition:", paste(title, collapse = " | ")))
+}
 for (k in c("plain", "num", "named")) biomformat::write_biom(biomformat::make_biom(`colnames<-`(counts, if (k == "plain") plain_ids else ids_num)), path(k, ".biom"))
 older("make_core.R", function(k) c("-i", path(k, ".biom"), "-m", path(k, ".txt"), "-c", "condition", "-t", "0.6", "-o", paste0(path(k, "_core"), "/")), "core", ks = c("num", "named"))
 
