@@ -9,8 +9,12 @@ from biom.parse import generatedby
 
 
 def plain(value):
-    """The numbers of an HDF5 biom file as Python's own: biom-format 2.1.8 cannot write numpy's to a JSON biom file."""
-    return value.tolist() if hasattr(value, "tolist") else value
+    """A value of an HDF5 biom file as a JSON biom file can hold it: numbers as Python's own, not numpy's, and text as text.
+    biom-format 2.1.8 reads the text of most columns (not the taxonomy) as bytes, and newer versions the lists of text."""
+    value = value.tolist() if hasattr(value, "tolist") else value
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return [plain(v) for v in value] if isinstance(value, (list, tuple)) else value
 
 
 def main(counts, source_file, out):

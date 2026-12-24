@@ -402,7 +402,7 @@ if (!nzchar(biom) || !nzchar(biom_py)) {
   gen <- file.path(tmp, "add_metadata.py"); nf <- file.path(tmp, "names.txt"); writeLines(named, nf)
   writeLines(c("import sys", "from biom import load_table", "from biom.util import biom_open",
                "table, names = load_table(sys.argv[1]), open(sys.argv[2]).read().splitlines()",
-               "table.add_metadata({i: {'taxonomy': n.split('; '), 'confidence': 0.5, 'length': 250}",
+               "table.add_metadata({i: {'taxonomy': n.split('; '), 'confidence': 0.5, 'length': 250, 'score': '0.98', 'ranks': n.split('; ')}",
                "                    for i, n in zip(table.ids(axis='observation'), names)}, axis='observation')",
                "with biom_open(sys.argv[3], 'w') as f: table.to_hdf5(f, 'test')"), gen)
   h5 <- file.path(tmp, "hashed.biom"); invisible(tool(biom_py, gen, hf, nf, h5))
@@ -412,7 +412,10 @@ if (!nzchar(biom) || !nzchar(biom_py)) {
   script <- file.path(root, "workflow", "scripts", "tsv_to_biom.py")
   o <- tool(biom_py, script, pf, h5, file.path(tmp, "part.biom")); m <- features(file.path(tmp, "part.biom"))
   expect(identical(names(m), rownames(part)) && has_lineage(file.path(tmp, "part.biom")), "each kept feature must have its own taxonomy")
-  expect(all(vapply(m, function(x) x$confidence == 0.5 && x$length == 250, NA)), "...and its other metadata")
+  expect(all(mapply(function(x, id) x$confidence == 0.5 && x$length == 250 && identical(x$score, "0.98") && identical(Filter(nzchar, unlist(x$ranks)), lineage[[id]]), m, names(m))),
+         "...and its other metadata: numbers, text and lists of text")   # HDF5 fills short lists up with ""
+  text <- tool(biom_py, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from tsv_to_biom import plain; print(plain(b'0.98'))", dirname(script))
+  expect(identical(text, "0.98"), paste("text that biom reads as bytes (biom-format 2.1.8, the version of the pipeline) must become text:", paste(text, collapse = " | ")))
   expect(any(grepl("3 of 3 features have the metadata of", o)), paste("the log must say how many features have metadata:", paste(o, collapse = " | ")))
   back <- file.path(tmp, "part_back.tsv"); invisible(tool(biom, "convert", "-i", file.path(tmp, "part.biom"), "-o", back, "--to-tsv"))
   expect(identical(read_counts(back) + 0, read_counts(pf) + 0), "...and the counts must not change")   # + 0: biom writes 5 as 5.0
