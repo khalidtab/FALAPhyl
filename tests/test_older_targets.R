@@ -38,6 +38,8 @@ table_at <- which(startsWith(l, "Category.1\t"))
 expect(has(l, result(1:8, 11:18, 21:28)), paste("1: the Friedman result must be in the file:", paste(l, collapse = " | ")))
 expect(all(vapply(c("^.*B\\+A +0\\.145 ", "^.*C\\+A +0\\.345 ", "^.*C\\+B +0\\.645 "), function(p) any(grepl(p, l[seq_len(table_at - 1)])), TRUE)), paste("1: and the medians above the table:", paste(l, collapse = " | ")))
 expect(length(table_at) == 1 && length(l) == table_at + 3, "1: the table of Dunn's test still follows, with one line for each pair of comparisons")
+long <- c(A = "healthy_periodontium", B = "periodontitis_stage_III_grade_B", C = "periodontitis_stage_III_grade_C"); write_map(replace(map, "condition", long[map$condition]), "long")
+expect(any(grepl(paste0("^[0-9]+ ", long["C"], "\\+", long["B"], " +0\\.645 "), friedman("differ", "long"))), "1: long names of groups must be whole in the lines of the medians too")
 # Dunn's p-values are two-sided: P is 2 * pnorm(-|Z|) of its own row. P.adjusted is dunn.test's Benjamini-Hochberg step, P times
 # the number of rows over the rank of P, at most 1 (p.adjust() can give less: it also takes a running minimum)
 two_sided <- function(l) {

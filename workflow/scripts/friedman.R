@@ -4,6 +4,7 @@ suppressWarnings(suppressMessages(library(optparse)))
 suppressWarnings(suppressMessages(library(tidyverse)))
 suppressWarnings(suppressMessages(library(dunn.test)))
 suppressWarnings(suppressMessages(library(magrittr)))
+options(width = 1000) # print() cuts its lines at 80 characters otherwise, and with them the long names of groups
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Distance matrix", metavar="Dissimilarity matrix that is going to be deconstructed to pairwise dissimilarity"),
