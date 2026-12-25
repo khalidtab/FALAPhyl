@@ -198,7 +198,8 @@ rule ingroup_var: # Create betapart mean, standard deviation
 
 def ids_ingroup_var(wildcards):
     splitbiom_checkpoint_output = checkpoints.group_and_category.get(**wildcards).output[0]    
-    file_names = expand("data/betapart/{sample}–{distance}–{group}/ingroupdiff/{id}–ingroupdiff.txt", sample=wildcards.sample, group=wildcards.group, distance=wildcards.distance, id = glob_wildcards(os.path.join(splitbiom_checkpoint_output, "{id}.tsv")).id)
+    # The plot reads the permutations. Their job writes them last, so where they are missing (a container that was killed), it runs again
+    file_names = expand("data/betapart/{sample}–{distance}–{group}/{what}/{id}–{what}.txt", what=["ingroupdiff", "permutations"], sample=wildcards.sample, group=wildcards.group, distance=wildcards.distance, id = glob_wildcards(os.path.join(splitbiom_checkpoint_output, "{id}.tsv")).id)
     return file_names
                          
 rule ngroup_var_done: # Mean standard deviation of breakdown is done

@@ -230,7 +230,7 @@ expect(any(grepl("decontam_biom", r$out)) && samples("test_decontam")[1] == 60, 
 r <- run(made("test_decontam")); expect(idle(r), paste("2: a second run on test_decontam must do nothing:", show(r)))
 
 # ---- 3. A new container: `docker run --rm` leaves only data/. start.sh keeps Snakemake's records of the results there --------
-image <- file.path(d, c("workflow", "run.yaml")); old <- file.path(d, "data")
+image <- file.path(d, c("workflow", "run.yaml", "paired.yaml")); old <- file.path(d, "data")
 container <- function(name, data) {      # the folder / of a new container, with `data` as /data. Returns what start.sh says; it runs twice, as in a container that is started again
   force(data); d <<- file.path(tmp, name); for (f in c("metadata", "incomplete")) dir.create(file.path(d, ".snakemake", f), recursive = TRUE)
   expect(all(file.symlink(image, file.path(d, basename(image)))) && file.rename(data, file.path(d, "data")), "3: the folder of the container")
@@ -246,13 +246,30 @@ r <- run(stats); expect(idle(r), paste("3: without an edit, nothing runs in a ne
 writeLines(edit(edited, "condition", "B"), file.path(d, "data", "test.txt")); invisible(container("day3", file.path(d, "data"))); r <- run(stats)
 expect(any(grepl("^alpha_div_stats +1$", r$out)) && any(grepl("^total +1$", r$out)) && !identical(readLines(stats), groups_before), paste("3: a new container must see an edit of the mapping file:", show(r)))
 # a container that was closed during a job: the file that the job was writing is not a result. Snakemake marks it before the job starts
-whole <- readLines(stats); writeLines(whole[1], stats)
-made_by <- list.files(file.path(d, "data", ".snakemake", "metadata"), full.names = TRUE)
-made_by <- basename(made_by[vapply(made_by, function(f) any(grepl("\"rule\": \"alpha_div_stats\"", readLines(f, warn = FALSE), fixed = TRUE)), NA)]); expect(length(made_by) == 1, "3: the record of the comparison")
-writeLines("{\"external_jobid\": null}", file.path(d, ".snakemake", "incomplete", made_by))
+unfinished <- function(files) {          # Snakemake's marks for these files (paths from the folder of the container). Their names are the paths in base64
+  for (f in files) {
+    writeLines(f, path <- tempfile(tmpdir = tmp), sep = ""); name <- chartr("+/", "-_", paste(system(paste("base64 <", shQuote(path)), intern = TRUE), collapse = ""))
+    expect(file.exists(file.path(d, ".snakemake", "metadata", name)), paste("3: Snakemake's record of", f)); writeLines("{\"external_jobid\": null}", file.path(d, ".snakemake", "incomplete", name))
+  }
+}
+whole <- readLines(stats); writeLines(whole[1], stats); unfinished(sub(paste0(d, "/"), "", stats, fixed = TRUE))
 invisible(container("day4", file.path(d, "data"))); r <- run(stats, must_work = FALSE)
 expect(r$status != 0 && any(grepl("seem to be incomplete", r$out, fixed = TRUE)), paste("3: a new container must see that a file was not finished:", show(r)))
 invisible(run(c(stats, "--rerun-incomplete"))); expect(identical(readLines(stats), whole), "3: and README's command, with --rerun-incomplete, must make it again")
+# after a checkpoint, Snakemake does not look at these marks: the numbers within a group, of which the job writes the first file before its
+# long calculation and the second one at its end. The first one alone is not a result, also when the checkpoint runs in the same command
+within_B <- file.path("data/betapart/test–bray–condition", c("ingroupdiff", "permutations"), paste0("condition+B–", c("ingroupdiff", "permutations"), ".txt"))
+curve <- "data/plots/Breakdown–test–bray–condition.svg"
+breakdown <- function(args = "") run_smk(d, paste("-s workflow/snakefile --configfile paired.yaml --cores 2", args, "breakdown"))
+of <- function(f) lapply(file.path(d, f), function(x) if (file.exists(x)) readLines(x, warn = FALSE) else "missing")
+r <- breakdown(); expect(r$status == 0, paste("3: breakdown:", show(r))); whole <- of(c(within_B, curve)); expect(all(lengths(whole) > 1), "3: the numbers within group B, and the plot")
+for (x in list(c("day5", ""), c("day6", "--rerun-incomplete"), c("day7", "--rerun-incomplete", "data/tsv/test–condition"))) {
+  writeLines(whole[[1]][1], file.path(d, within_B[1])); unlink(file.path(d, c(within_B[2], x[-(1:2)])), recursive = TRUE); unfinished(within_B)
+  invisible(container(x[1], file.path(d, "data"))); r <- breakdown(x[2])
+  expect(r$status == 0 && identical(of(c(within_B, curve)), whole), paste("3: a new container must make an unfinished file after a checkpoint again, and the plot from it:", x[1], show(r)))
+  expect(!length(list.files(file.path(d, "data", ".snakemake", "incomplete"), recursive = TRUE)), paste("3: no mark is left:", x[1]))
+  expect(setequal(jobs(breakdown(x[2])), character()), paste("3: and a second run must do nothing:", x[1]))
+}
 expect(says_old(container("upgrade", old)) == 2, "3: start.sh must say, each time, that results of earlier versions have no records")
 
 unlink(tmp, recursive = TRUE)
