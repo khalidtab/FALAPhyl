@@ -10,7 +10,11 @@ model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 # type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T).
 read_mapping <- function(file, id = "SampleID", text = character()) {
   map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
-  map[] <- lapply(map, utf8_text); colnames(map) <- utf8_text(colnames(map))
+  if (!all(validUTF8(c(colnames(map), unlist(map, use.names = FALSE))))) {
+    message("NOTE: ", file, " is not in UTF-8, so it was read as Windows-1252, which Excel on Windows uses for Western European languages. ",
+            "If the results have wrong letters, save the file as UTF-8 in a text editor.")
+    map[] <- lapply(map, utf8_text); colnames(map) <- utf8_text(colnames(map))
+  }
   if (!is.null(id)) colnames(map)[1] <- id
   map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, nzchar(trimws(colnames(map)))[-1]), drop = FALSE]
   rownames(map) <- NULL

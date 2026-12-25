@@ -123,7 +123,8 @@ m$who <- rep(c("J\u00f6rg", "\u00c9lise", "Ana", "Zo\u00eb"), each = 6); m[["Gr\
 for (enc in c("UTF-8", "latin1")) writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", enc), path(enc, ".txt"), useBytes = TRUE)
 expect(any(!validUTF8(lines_of(path("latin1.txt")))) && identical(mu$read_mapping(path("latin1.txt")), mu$read_mapping(path("UTF-8.txt"))), "4: read_mapping() gives the text of a Windows-1252 file in UTF-8")
 same <- function(what, name, args) {
-  for (enc in c("UTF-8", "latin1")) run(name, c(args, "-m", path(enc, ".txt"), "-o", path(enc, "_same.txt")))
+  noted <- vapply(c("UTF-8", "latin1"), function(enc) sum(grepl("^NOTE: .* is not in UTF-8, so it was read as Windows-1252", run(name, c(args, "-m", path(enc, ".txt"), "-o", path(enc, "_same.txt")))$stderr)), 1L)
+  expect(identical(unname(noted), 0:1), paste("4: the log must say once how a file that is not in UTF-8 was read:", name, what))
   expect(identical(lines_of(path("latin1_same.txt")), lines_of(path("UTF-8_same.txt"))), paste("4: a Windows-1252 file must give the results of the UTF-8 file:", name, what))
 }
 for (f in c("condition + city", "condition + depth + (age > 50)", "city + Gr\u00f6\u00dfe")) same(f, "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", f, "-p", "19"))
