@@ -35,6 +35,7 @@ if (nrow(myTSV) < features || (length(broken) && all(is.na(myTSV[broken[1],-1]))
 row.names(myTSV) = myTSV[,1]
 myTSV[,1] = NULL
 
+if (any(readBin(mapping_file, "raw", file.size(mapping_file)) == 0)) stop("The mapping file ", opt$mapping, " is not in UTF-8 (Excel's \"Unicode Text\" is UTF-16). Save the file as UTF-8 in a text editor.", call. = FALSE)
 mapping_file = read_tsv(mapping_file, col_types = cols(.default = "c")) # As text: read as numbers, the sample IDs 1.1 and 1.10 would be the same
 sampleIDs = mapping_file[,1] %>% unlist(.) %>% as.character(.)
 

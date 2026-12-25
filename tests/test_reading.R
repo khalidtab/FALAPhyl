@@ -260,6 +260,11 @@ for (enc in c("CP1252", "MACINTOSH")) for (twice in c(FALSE, TRUE)) {
   write_ids(ids, enc, "accent", twice); r <- filter_biom("accent", "accent", must_work = FALSE)
   expect(r$status != 0 && says(r, "Sample IDs in the mapping file with letters that are not in UTF-8: S", "03. Save the file as UTF-8 in a text editor.") && !says(r, ", S") && !file.exists(path("filtered.tsv")), paste0("8: such an ID must stop the job, which names the sample once", got(r)))
 }
+text <- iconv(paste0(lines_of(path("plain.txt")), "\n", collapse = ""), "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]] # Excel's "Unicode Text" has two bytes for each letter, so no sample would be found
+for (mark in list(as.raw(c(0xff, 0xfe)), raw())) {
+  writeBin(c(mark, text), path("utf16.txt")); r <- filter_biom("plain", "utf16", must_work = FALSE)
+  expect(r$status != 0 && says(r, "is not in UTF-8 (Excel's \"Unicode Text\" is UTF-16). Save the file as UTF-8 in a text editor.") && !file.exists(path("filtered.tsv")), paste0("8: a file in UTF-16 must stop the job", got(r)))
+}
 write_ids(ids, "UTF-8", "accent"); r <- filter_biom("accent", "accent")
 expect(!length(r$said) && identical(lines_of(path("filtered.tsv"))[-1], lines_of(path("plain.tsv"))[-1]), paste0("8: in UTF-8 it is an ID like any other", got(r)))
 m <- map0; m[["who"]] <- "J\u00f6rg"; writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t")), "S\u00fc99"), "UTF-8", "latin1"), path("accent_other.txt"), useBytes = TRUE)
