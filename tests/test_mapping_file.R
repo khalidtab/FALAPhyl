@@ -132,7 +132,8 @@ writeLines(c(
   'def reads(r, f): return f in [str(x) for x in r.input]',
   'blind = [r.name for r in workflow.rules if reads(r, "data/tsv/{sample}.tsv") and not (reads(r, "data/{sample}.txt") or reads(r, "data/source_tracking/{sample}/design.tsv") or {"samples", "mapping"} & set(r.params.keys()))]',
   'json.dump(found, open("rules.json", "w")); json.dump(blind, open("blind.json", "w"))'), file.path(d, "Snakefile"))
-r <- run_smk(d, "-s Snakefile --configfile data/falaphyl.yaml --cores 1 -n --rerun-triggers mtime --list-target-rules")
+writeLines(c("batch: {column: smoking, correct: true}", "decontam: {enabled: true}"), file.path(d, "on.yaml"))   # the rules that are there only when the config asks for them
+r <- run_smk(d, "-s Snakefile --configfile data/falaphyl.yaml on.yaml --cores 1 -n --rerun-triggers mtime --list-target-rules")
 expect(file.exists(file.path(d, "rules.json")), paste("1b: Snakemake failed:", show(r)))
 found <- jsonlite::fromJSON(file.path(d, "rules.json"), simplifyVector = FALSE)
 blind <- unlist(jsonlite::fromJSON(file.path(d, "blind.json"), simplifyVector = FALSE))
