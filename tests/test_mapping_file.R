@@ -231,11 +231,12 @@ r <- run(made("test_decontam")); expect(idle(r), paste("2: a second run on test_
 
 # ---- 3. A new container: `docker run --rm` leaves only data/. start.sh keeps Snakemake's records of the results there --------
 image <- file.path(d, c("workflow", "run.yaml", "paired.yaml")); old <- file.path(d, "data")
+start <- function() system(sprintf("cd %s && bash %s < /dev/null 2>&1", shQuote(d), shQuote(file.path(root, "start.sh"))), intern = TRUE)
 container <- function(name, data) {      # the folder / of a new container, with `data` as /data. Returns what start.sh says; it runs twice, as in a container that is started again
   force(data); d <<- file.path(tmp, name); for (f in c("metadata", "incomplete")) dir.create(file.path(d, ".snakemake", f), recursive = TRUE)
   expect(all(file.symlink(image, file.path(d, basename(image)))) && file.rename(data, file.path(d, "data")), "3: the folder of the container")
   stats <<- file.path(d, "data", "alpha_div", "stats_test–condition–Shannon.txt")
-  unlist(lapply(1:2, function(i) system(sprintf("cd %s && bash %s < /dev/null 2>/dev/null", shQuote(d), shQuote(file.path(root, "start.sh"))), intern = TRUE)))
+  c(start(), start())
 }
 says_old <- function(out) sum(grepl("The results in this folder have no records", out, fixed = TRUE))
 new <- file.path(tmp, "new"); dir.create(new); invisible(file.copy(file.path(old, c("test.biom", "big.biom", "falaphyl.yaml", "test.txt", "big.txt")), new))
@@ -270,6 +271,14 @@ for (x in list(c("day5", ""), c("day6", "--rerun-incomplete"), c("day7", "--reru
   expect(!length(list.files(file.path(d, "data", ".snakemake", "incomplete"), recursive = TRUE)), paste("3: no mark is left:", x[1]))
   expect(setequal(jobs(breakdown(x[2])), character()), paste("3: and a second run must do nothing:", x[1]))
 }
+# the hidden folder was deleted while the container is open: Snakemake works, says once what is lost, and keeps the records of new results
+unlink(file.path(d, "data", ".snakemake"), recursive = TRUE); lost <- function(r) sum(grepl("NOTE: the hidden folder data/.snakemake was deleted", r$out, fixed = TRUE))
+r <- run(stats); expect(lost(r) == 1 && length(list.files(file.path(d, "data", ".snakemake"))) == 2, paste("3: a run after the hidden folder was deleted must say so:", show(r)))
+unlink(stats); r <- run(stats); expect(lost(r) == 0 && length(list.files(file.path(d, "data", ".snakemake", "metadata"))) == 1, paste("3: the new result must have its record, and the note must come once:", show(r)))
 expect(says_old(container("upgrade", old)) == 2, "3: start.sh must say, each time, that results of earlier versions have no records")
+# in such a container, a run, then the old results taken away and `start` again: from here on the records are kept
+unlink(stats); invisible(run(stats)); unlink(file.path(d, "data", "tsv"), recursive = TRUE); said <- start()
+expect(says_old(said) == 0 && all(nzchar(Sys.readlink(file.path(d, ".snakemake", c("metadata", "incomplete"))))) && length(list.files(file.path(d, "data", ".snakemake", "metadata"))) > 0,
+       paste("3: start.sh must keep the records from now on:", paste(tail(said, 12), collapse = " | ")))
 
 unlink(tmp, recursive = TRUE)

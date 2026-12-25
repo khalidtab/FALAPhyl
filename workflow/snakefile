@@ -1,6 +1,7 @@
 report: "report/workflow.rst"
 
 configfile: "data/falaphyl.yaml"
+include: "rules/records.py"   # Snakemake's records of the results, and its marks of unfinished files
 include: "rules/config_checks.py"   # config_list(), config_flag() and config_block(): the shape of config values
 
 # A single value works like a list with one item (mysample: test): the rules loop over these keys or take their first item.

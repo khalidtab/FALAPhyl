@@ -1,4 +1,4 @@
-# The shape of config values, for every rule file. Included first by workflow/snakefile, which turns the single values of
+# The shape of config values, for every rule file. Included by workflow/snakefile, which turns the single values of
 # the older list keys into lists right after it.
 #   config_list(value)                              a list as it is; [] for None; a single value as a one-item list
 #   config_flag(value, where, default=False)        true or false, also when the config has it as text
