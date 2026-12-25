@@ -67,3 +67,6 @@ if not glob.glob(".snakemake/locks/*"):
             if is_flagged(_output, "temp") and is_flagged(_output, "touch"):
                 for _marker in glob.glob(re.sub(r"\{.*?\}", "*", str(_output))):
                     os.remove(_marker)
+# Snakemake deletes an empty tmp/ at the end of a run. In the image this is /tmp, which R needs, also for another run at the same time.
+os.makedirs("tmp", exist_ok=True)
+open("tmp/.keep", "a").close()

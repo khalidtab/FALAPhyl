@@ -256,6 +256,7 @@ expect(!length(jobs(both())), "2: and a second run must do nothing")
 # must not hide this from the run after the correction. Only while another run works in the folder (its locks are there), they stay
 markers <- function() list.files(file.path(d, "tmp"))
 expect(!length(markers()), paste("2: a finished run leaves no marker file:", paste(markers(), collapse = ", ")))
+expect(dir.exists(file.path(d, "tmp")), "2: but it must leave the folder: in the image it is /tmp, without which R does not start")
 r <- mistake("condition_color", "condition_colour"); left <- markers(); expect(r$status != 0 && length(left) > 0, "2: a run that stops leaves marker files")
 plan <- function() { r <- run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 -n breakdown"); expect(r$status == 0, paste("2: a dry run:", show(r))) }
 lock <- file.path(d, ".snakemake", "locks", "0.input.lock"); writeLines("data/other.txt", lock); plan(); expect(identical(markers(), left), "2: the marker files of another run must stay")
