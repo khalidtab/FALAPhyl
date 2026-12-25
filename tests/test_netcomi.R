@@ -76,6 +76,15 @@ expect(any(grepl("not_a_col", r$stderr)) && any(grepl("config key group", r$stde
        "error must name the column and the config key group")
 expect(!file.exists(bad), "no output on error")
 
+# a group that is not in the column; a text file from Excel on Windows (Windows-1252), of which the rule reads the accents but this script does not
+m <- m0; m$condition[m$condition == "A"] <- "Caf\u00e9"; f <- write_map(m0, "accent.txt")
+writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", "CP1252"), f, useBytes = TRUE)
+for (x in list(c(map, "FALSE"), c(f, "TRUE"))) {
+  r <- run_nc(nc, c(base(x[1]), "-a", shQuote("Caf\u00e9"), fast, "-e", shQuote(bad)))
+  expect(r$status != 0 && has(r$stderr, "is not a value of column 'condition' in the mapping file (config key group).") && has(r$stderr, "Save the file as UTF-8 in a text editor.") == as.logical(x[2]),
+         paste("a group that is not in the column:", paste(r$stderr, collapse = " ")))
+}
+
 # 5. an unknown method stops, naming the config key
 r <- run_nc(nc, c(base(), "-a", "A", "-t", "magic", "-e", shQuote(bad)))
 expect(r$status != 0 && any(grepl("netcomi: method", r$stderr, fixed = TRUE)), "unknown method must name netcomi: method")

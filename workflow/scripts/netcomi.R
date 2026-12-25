@@ -50,7 +50,8 @@ if (!group %in% colnames(map)) stop("Column '", group, "' is not in the mapping 
 levels_wanted = c(opt$level, if (compare) opt$level2)
 if (compare && opt$level == opt$level2) stop("The two levels must differ.", call.=FALSE)
 for (l in levels_wanted)
-  if (!l %in% map[[group]]) stop("'", l, "' is not a value of column '", group, "' in the mapping file (config key group).", call.=FALSE)
+  if (!l %in% map[[group]]) stop("'", l, "' is not a value of column '", group, "' in the mapping file (config key group).",
+                                 if (!all(validUTF8(map[[group]]))) " This column has letters that are not in UTF-8. Save the file as UTF-8 in a text editor.", call.=FALSE)
 level_name = function(l) paste(group, "=", l)
 subject_col = opt$subject
 subject = NULL   # subject ID of each sample (names: sample IDs); NULL without a subject column
