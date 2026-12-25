@@ -129,10 +129,14 @@ writeLines(c(
   'for r in workflow.rules:',
   '    if os.path.basename(str(r.snakefile)) in ("alpha_diversity.smk", "beta_diversity.smk", "betapart.smk", "patient_level_analysis.smk") and "data/{wildcards.sample}.txt" in (r.shellcmd or ""):',
   sprintf('        found[r.name] = {e: r.params.mapping(Wildcards(fromdict={"sample": e, "group": "condition"})) for e in %s} if hasattr(r.params, "mapping") else {}', jsonlite::toJSON(names(edits))),
-  'json.dump(found, open("rules.json", "w"))'), file.path(d, "Snakefile"))
+  'def reads(r, f): return f in [str(x) for x in r.input]',
+  'blind = [r.name for r in workflow.rules if reads(r, "data/tsv/{sample}.tsv") and not (reads(r, "data/{sample}.txt") or reads(r, "data/source_tracking/{sample}/design.tsv") or {"samples", "mapping"} & set(r.params.keys()))]',
+  'json.dump(found, open("rules.json", "w")); json.dump(blind, open("blind.json", "w"))'), file.path(d, "Snakefile"))
 r <- run_smk(d, "-s Snakefile --configfile data/falaphyl.yaml --cores 1 -n --rerun-triggers mtime --list-target-rules")
 expect(file.exists(file.path(d, "rules.json")), paste("1b: Snakemake failed:", show(r)))
 found <- jsonlite::fromJSON(file.path(d, "rules.json"), simplifyVector = FALSE)
+blind <- unlist(jsonlite::fromJSON(file.path(d, "blind.json"), simplifyVector = FALSE))
+expect(!length(blind), paste("1b: these rules read the table of filter_biom, but do not see that its samples changed (they need the param `samples`, see filter_biom):", paste(blind, collapse = ", ")))
 uses <- function(...) c("group", ..., "removed")
 want <- list(alpha_div_stats = uses(), nmds_ = uses("color"), pcoa_ = uses("color"), adonis_ = uses(), anosim_ = uses(), permdisp_ = uses("color"), dunns_ = uses(),
              betapart_pairwise_write = uses(), betapart_pairwise_draw = uses(), repl_anosim_betapart = uses(), norepl_anosim_betapart = uses(), group_and_category = uses(),
@@ -187,6 +191,18 @@ expect(identical(samples("test"), c(60, 60)) && identical(samples("big"), c(60, 
 write_maps(c(edited, edited[6])); r <- run(must_work = FALSE)
 expect(r$status != 0 && any(grepl("Samples with more than one row in the mapping file: S05. Keep one row for each sample.", r$out, fixed = TRUE)), paste("2: a sample with two rows must stop the run:", show(r)))
 write_maps(edited); r <- run()
+# the same mistake when only results made from the table are asked for: the stop deletes the table and its record. With another list of samples,
+# these results must be made again after the correction; with the same list, nothing must run
+from_table <- file.path(d, "data", c("alpha_div/calc_test–Shannon.txt", "alpha_div/calc_big–Shannon.txt", "distance/beta_div/test–bray.tsv", "distance/beta_div/Repl–test–bray.tsv"))
+rows_of <- function(f) lengths(lapply(f, readLines)) - 1
+invisible(run(from_table)); expect(all(rows_of(from_table) == 60), "2: results made from the table, with all samples")
+for (map in list(edited[-6], edited)) {
+  write_maps(c(map, map[7])); r <- run(c(from_table, "--keep-going"), must_work = FALSE)
+  expect(r$status != 0 && !file.exists(made("test")[1]) && !file.exists(made("big")[1]), paste("2: a sample with two rows must stop these too:", show(r)))
+  write_maps(map); r <- run(from_table)
+  expect(all(rows_of(from_table) == length(map) - 1), paste("2: after the correction they must have the samples of the mapping file; expected", length(map) - 1, "but got", paste(rows_of(from_table), collapse = " "), show(r)))
+}
+write_maps(c(edited, edited[6])); invisible(run(c(from_table, "--keep-going"), must_work = FALSE)); write_maps(edited); r <- run(from_table); expect(idle(r), paste("2: a mistake that was taken back must run nothing:", show(r)))
 # the comparison of the groups (alpha_div_stats): a sample moved to another group
 stats <- file.path(d, "data", "alpha_div", "stats_test–condition–Shannon.txt")
 invisible(run(stats)); groups_before <- readLines(stats)

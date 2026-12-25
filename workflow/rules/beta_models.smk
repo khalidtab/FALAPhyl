@@ -108,6 +108,8 @@ rule philr_coords: # PhILR balances (samples as rows), the input of rda on PhILR
       "data/tsv/{sample}.tsv"
    output:
       "data/distance/beta_div/{sample}–PhILR_coords.tsv"
+   params:
+      samples=lambda w: mapping_key(w.sample, [])   # see filter_biom
    log:
       "data/logs/PhILR_coords–{sample}.txt"
    message: "Beta diversity: Calculating the PhILR coordinates for {wildcards.sample}"

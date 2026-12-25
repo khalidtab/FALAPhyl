@@ -9,7 +9,8 @@ rule beta_div: # Calculate distances between samples based on the chosen beta di
    resources:
       mem_mb=get_mem_mb
    params: 
-      dist="{dist}"
+      dist="{dist}",
+      samples=lambda w: mapping_key(w.sample, [])   # see filter_biom
    log:
       "data/logs/betaDiv–{sample}–{dist}.txt"
    output:

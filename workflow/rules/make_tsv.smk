@@ -18,7 +18,10 @@ rule filter_biom: # Remove samples that are not in the mapping file
    output:
       "data/tsv/{sample}.tsv"
    params:
-      samples=lambda w: mapping_key(w.sample, [])   # mapping_file.py: a sample added to or removed from the mapping file remakes the table
+      # mapping_file.py: a sample added to or removed from the mapping file remakes the table. When this job stops on a mistake in the sample
+      # IDs, Snakemake deletes the table and its record. So a job that reads the table but not the mapping file has this param too: after the
+      # correction, only that job can tell that the samples are others.
+      samples=lambda w: mapping_key(w.sample, [])
    message: "Removing any samples from the biom file that is not part of the mapping file for {wildcards.sample}"
    shell: 
       "Rscript --vanilla ./workflow/scripts/filter_biom.R -i {input} -o {output} -m data/{wildcards.sample}.txt "

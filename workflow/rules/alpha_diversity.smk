@@ -13,6 +13,8 @@ rule alpha_div_calc: # Provides per sample alpha calculation
               "Data type": "Text file",
               "Method": "{alpha}"
               })
+   params:
+      samples=lambda w: mapping_key(w.sample, [])   # see filter_biom
    message: "Alpha diversity - {wildcards.alpha}: Calculating alpha diversity for {wildcards.sample}"
    shell:
       "Rscript --vanilla ./workflow/scripts/alpha_generate.R -i {input} -o {output.alphadiv} -a {wildcards.alpha} "
