@@ -167,7 +167,8 @@ checkpoint group_and_category: # Will export multiple biom files tagged by their
    output:
       temporary(directory("data/tsv/{sample}–{group}/tsv/"))
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group])   # mapping_file.py
+      mapping=lambda w: mapping_key(w.sample, [w.group]),   # mapping_file.py
+      corrected="2026-12-25"   # separate_bioms.R keeps the first sample of each group. For the files of earlier versions, see dunns_
    message: "Creating biom files separated by {wildcards.group} for {wildcards.sample}"
    shell:
       "mkdir -p data/tsv/{wildcards.sample}–{wildcards.group}/tsv/ && "
