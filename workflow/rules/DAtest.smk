@@ -62,7 +62,7 @@ rule testDA_done:
    input:
       ids_testDA
    output:
-      temporary(touch("data/tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
+      temporary(touch("tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
 
 
 # abc2 and abc2r run in rule EffSizePowerTest_abc2 (rules/ancombc2.smk), a copy of this rule that adds their settings: change both together.
@@ -167,7 +167,7 @@ def ids_diff(wildcards):
     check_da_codes("diff", "DA_tests", DA_REFUSED)
     #first for effect size and second is testDA
     return (expand("data/diff/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/nonparam_test_for_scores.txt", sample=config["mysample"],group=config["group"],theTest=config["DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"],effectSize=config["DA_effectSize"]) +
-            expand("data/tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"]))
+            expand("tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"]))
 
 rule diff:
    input:

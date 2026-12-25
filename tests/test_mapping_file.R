@@ -220,6 +220,17 @@ r <- mistake("condition_color", "condition_colour"); expect(r$status != 0, "2: a
 write_maps(edited); invisible(both("after a corrected column of colors:"))
 expect(identical(results(), all_files), paste("2: files that are missing after the correction of the colors:", paste(setdiff(all_files, results()), collapse = ", ")))
 expect(!length(jobs(both())), "2: and a second run must do nothing")
+# two mistakes, one after the other: the first run leaves marker files, and the second mistake deletes the plots of the pairs. The markers
+# must not hide this from the run after the correction. Only while another run works in the folder (its locks are there), they stay
+markers <- function() list.files(file.path(d, "tmp"))
+expect(!length(markers()), paste("2: a finished run leaves no marker file:", paste(markers(), collapse = ", ")))
+r <- mistake("condition_color", "condition_colour"); left <- markers(); expect(r$status != 0 && length(left) > 0, "2: a run that stops leaves marker files")
+plan <- function() { r <- run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 -n breakdown"); expect(r$status == 0, paste("2: a dry run:", show(r))) }
+lock <- file.path(d, ".snakemake", "locks", "0.input.lock"); writeLines("data/other.txt", lock); plan(); expect(identical(markers(), left), "2: the marker files of another run must stay")
+unlink(lock); r <- mistake("\tcondition\t", "\tCondition\t"); expect(r$status != 0 && !length(pair_plots()), "2: the second mistake deletes the plots of the pairs")
+write_maps(edited); invisible(both("after two corrected mistakes:"))
+expect(identical(results(), all_files), paste("2: files that are missing after two corrected mistakes:", paste(setdiff(all_files, results()), collapse = ", ")))
+expect(!length(jobs(both())), "2: and a second run must do nothing")
 # a plot that was deleted, by hand or because its job stopped
 violin <- file.path(d, "data", "plots", "alpha_div_test", "condition–Shannon.svg")
 alpha_run <- function() { r <- run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 --config alpha=[Shannon] -- alpha"); expect(r$status == 0, paste("2: alpha failed:", show(r))) }

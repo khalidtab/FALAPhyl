@@ -537,7 +537,7 @@ rule testDA_done_abc2: # rule testDA_done (DAtest.smk) for abc2 and abc2r
    input:
       ids_testDA_abc2
    output:
-      temporary(touch("data/tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
+      temporary(touch("tmp/testDA_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
 
 # The full mapping file (--abc2_mapping, for the covariates) is not an input of these four rules: every edit of the file would
 # run abc2 again. They have its samples, groups and covariates as a param instead (_split_key(): make_tsv.smk), because a value

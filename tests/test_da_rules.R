@@ -138,7 +138,7 @@ expect(count(r, "EffSizePowerTest") == 0 && count(r, "DA_EffectSize_plot") == 0,
 abc2_lib <- find_lib("FALAPHYL_ANCOMBC_LIB", "test-rlib-ancombc")
 if (nzchar(abc2_lib) || requireNamespace("ANCOMBC", lib.loc = c(test_lib, .libPaths()), quietly = TRUE)) {
   d <- project("covariate", c("mysample: [test]", "DA_tests: [abc2]", "paired_DA_tests: [abc2]", "abc2: {covariates: \"age\", pseudo_sens: false}"))
-  targets <- paste(shQuote(c(paste0("data/tmp/", c("testDA", "testDAPair"), "_test–condition–abc2–minAbd0minR0minS0–done.txt"),
+  targets <- paste(shQuote(c(paste0("tmp/", c("testDA", "testDAPair"), "_test–condition–abc2–minAbd0minR0minS0–done.txt"),
                              paste0("data/", c("diff", "diffpaired"), "/", S, "/AUC_FDR_Power.txt"))), collapse = " ")
   AB <- "A!B"; tables <- c(diff_table("abc2"), paired_table("abc2"))
   edited <- rbind(map, map[16, ]); edited[[1]][17] <- "S99"
@@ -168,7 +168,7 @@ for (p in c("difftmp", "diffPairedtmp")) {
 extra <- map[1, ]; extra[[1]] <- "S99"; write_map(d, rbind(map, extra))   # a sample that the table does not have, so pairwise_biom.R has a note to write
 groups <- c("condition", "visit"); of <- function(g) paste0("test–", g, "–minAbd0minR0minS0")
 targets <- c(paste0("data/tmp/diff/EffectSize–", of(groups), "–wil"), paste0("data/diffpaired/", of(groups), "/paired_design.txt"),
-             "data/tmp/testDA_test–condition–wil–minAbd0minR0minS0–done.txt")
+             "tmp/testDA_test–condition–wil–minAbd0minR0minS0–done.txt")
 r <- run_smk(d, paste("--cores 2 --", paste(shQuote(targets), collapse = " ")))
 expect(r$status == 0, paste("4: the comparisons of two group columns made at the same time failed:", show(r)))
 for (g in groups) for (x in c("diff", "diffPaired")) for (code in c("wil", "lin")) {
@@ -181,6 +181,26 @@ for (x in c(paste0("pairwiseBiom–", of(groups)), paste0("pairedDesign–", of(
   f <- file.path(d, "data/logs", paste0(x, ".txt")); said <- if (file.exists(f)) readLines(f) else "(no such file)"
   expect(any(grepl("NOTE.*S99", said)), paste0("4: the log ", x, ".txt must hold what pairwise_biom.R says: ", paste(tail(said, 3), collapse = " | ")))
 }
+
+# A mistake in one column, then one in the other, then both corrected with an edit: the results must follow the last file. The first run
+# leaves the marker files of the other column, and they must not hide that its results are outdated. A second container with the same data
+# folder must not delete them: it cannot know whether the first one is still at work
+d <- project("mistakes", c("mysample: [test]", "group: [condition, visit]", "DA_tests: [wil]", "paired_DA_tests: [wil]"))
+renamed <- function(column) { m <- map; names(m)[names(m) == column] <- toupper(column); m }
+AB <- "Group A!Stage I–II"; r <- run_both("4: a first run"); all_files <- made(); old <- lapply(c(diff_table("wil"), paired_table("wil")), readLines)
+stops <- function(column) { write_map(d, renamed(column)); r <- run_smk(d, "--cores 2 --keep-going diff paired_diff"); expect(r$status != 0, paste("4: the missing column", column, "must stop the run")) }
+markers <- function() list.files(file.path(d, c("tmp", "data/tmp")), "^testDA", full.names = TRUE)
+stops("visit"); left <- markers(); expect(length(left) == 2, paste("4: the marker files of a run that stopped:", length(left)))
+second <- file.path(tmp, "second"); dir.create(second); for (x in c("data", "workflow", "run.yaml")) file.symlink(file.path(d, x), file.path(second, x))
+r <- run_smk(second, "-n --cores 1 alpha"); expect(r$status == 0 && identical(markers(), left), paste("4: a second container must leave the marker files of the first:", show(r)))
+rules <- unlist(lapply(list.files(file.path(root, "workflow", "rules"), "[.]smk$", full.names = TRUE), readLines, warn = FALSE))
+expect(any(grepl("touch(\"tmp/", rules, fixed = TRUE)) && !any(grepl("touch(\"data/", rules, fixed = TRUE)), "4: marker files belong in tmp/, not in data/, where a second container would delete them")
+stops("condition")
+edited <- map; edited$condition[c(3, 11)] <- edited$condition[c(11, 3)]; write_map(d, edited); r <- run_both("4: a run after both corrections")
+expect(identical(made(), all_files) && !any(mapply(identical, lapply(c(diff_table("wil"), paired_table("wil")), readLines), old)) &&
+       all(vapply(c("testDA", "testDApair", "EffSizePowerTest", "EffSizePowerTestPaired"), function(rule) count(r, rule) == 1, NA)),
+       paste("4: every result of the first column must follow the corrected file; missing:", paste(setdiff(all_files, made()), collapse = ", "), "; jobs:", ran(r)))
+expect(idle(run_both("4: the next run")), "4: and then nothing is left to do")
 
 # ---- 5. Methods that cannot run -----------------------------------------------------------------------------------------
 # diff and paired_diff stop while Snakemake plans them, and say what to change; other targets run with the same list.

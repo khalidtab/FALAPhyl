@@ -53,7 +53,7 @@ rule testDAPair_done:
    input:
       ids_testDApair
    output:
-      temporary(touch("data/tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
+      temporary(touch("tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt"))
 
 
 # abc2 and abc2r run in rule EffSizePowerTestPaired_abc2 (rules/ancombc2.smk), a copy of this rule that adds their settings: change both together.
@@ -154,7 +154,7 @@ def ids_paired_diff(wildcards):
     check_da_codes("paired_diff", "paired_DA_tests", ("abc", "kru", "lrm", "llm", "llm2"))
     #first for effect size and second is testDA
     return (expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/nonparam_test_for_scores.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"],effectSize=config["DA_effectSize"]) +
-            expand("data/tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"]))
+            expand("tmp/testDAPair_{sample}–{group}–{theTest}–minAbd{minabund}minR{minread}minS{minsample}–done.txt", sample=config["mysample"],group=config["group"],theTest=config["paired_DA_tests"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"]))
 
 rule paired_diff:
    input:
