@@ -46,7 +46,7 @@ The analysis modules (entries 9 to 20 below) run only when they are switched on 
 
 > snakemake beta_models constrained_ordination composition alpha_lmm batch qc decontam clinical siamcat source_tracking netcomi ancombc2 --use-conda --cores all --keep-going --retries 5 --rerun-incomplete --scheduler greedy
 
-Every run of `diff`, `paired_diff` and `network` starts some jobs that only write empty marker files, also when all results are there. They take a second and change no result.
+Every run of `alpha`, `breakdown`, `diff`, `paired_diff` and `network` starts some small jobs, also when all results are there. Most of them only write empty marker files. They take a few seconds and change no result.
 
 **After you edit the mapping file**, run the same command again. Snakemake then makes again only the results that the edit can change:
 

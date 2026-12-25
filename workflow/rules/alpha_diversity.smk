@@ -75,7 +75,7 @@ rule alpha_div: # Final step in alpha diversity calculations, to clean up tempor
       svg="data/plots/alpha_div_{sample}/{group}–{alpha}.svg",
       stats="data/alpha_div/stats_{sample}–{group}–{alpha}.txt"
    output:
-      touch("tmp/expand–{sample}–{alpha}–{group}.txt")
+      temporary(touch("tmp/expand–{sample}–{alpha}–{group}.txt"))   # temporary(): see rule betapart (betapart.smk)
    message: "Alpha diversity: Cleaning up…"
    shell:
       "find data/plots/alpha_* -empty -type d -delete &&"

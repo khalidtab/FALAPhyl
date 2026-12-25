@@ -108,6 +108,29 @@ expect(all(file.exists(diff_table(c("wil", "lin")), paired_table(c("wil", "lin")
 warned <- grep("WARNING", readLines(file.path(d, "data/logs", paste0("EffectSize_plot–", S, ".txt"))), value = TRUE)
 expect(length(warned) == 1 && grepl(before, warned, fixed = TRUE) && !grepl(AB, warned, fixed = TRUE), paste("3: the log of the plots must name the comparison it leaves out:", warned))
 expect(idle(run_both("3: the last run")), "3: and then nothing is left to do")
+# a mistake in the mapping file, a run, the correction and a second run: Snakemake deletes the results of the jobs that stop, so the
+# second run must bring all of them back, and they must follow the corrected file
+made <- function() list.files(file.path(d, "data", c("diff", "diffpaired", "plots")), recursive = TRUE)
+all_files <- made(); wrong <- edited; names(wrong)[names(wrong) == "condition"] <- "Condition"; write_map(d, wrong)
+r <- run_smk(d, "--cores 2 --keep-going diff paired_diff")
+expect(r$status != 0, "3: a group column that the mapping file does not have must stop diff and paired_diff")
+edited$condition[c(3, 11)] <- edited$condition[c(11, 3)]; write_map(d, edited)   # the two samples of a subject change places
+r <- run_both("3: a run after a corrected header")
+expect(identical(made(), all_files), paste("3: files that are missing after the correction:", paste(setdiff(all_files, made()), collapse = ", ")))
+expect_new_split("diff", "3: after a corrected header,"); expect_new_split("paired_diff", "3: after a corrected header,")
+expect(count(r, "EffSizePowerTest") == 2 && count(r, "EffSizePowerTestPaired") == 2, paste("3: the spike-in runs must follow the corrected file:", ran(r)))
+# the folder of temporary files deleted: the comparisons are made again, and the results stay as they are. From then on, Snakemake
+# repeats Dunn's test of the scores in every run, because the folder of the comparisons is newer than the ranking
+of_results <- function() lapply(list.files(file.path(d, "data", c("diff", "diffpaired", "plots")), recursive = TRUE, full.names = TRUE), readLines, warn = FALSE)
+unlink(file.path(d, "data", "tmp"), recursive = TRUE); before <- of_results()
+for (what in c("3: a run after data/tmp was deleted", "3: the run after it")) {
+  r <- run_both(what); expect(identical(made(), all_files) && identical(of_results(), before), paste(what, "must leave all results as they are:", ran(r)))
+  expect(!any(grepl("^(EffSizePower|testDA|DA_EffectSize)", names(jobs(r)))), paste(what, "must not run the methods again:", ran(r)))
+}
+# nor does a folder of an earlier version, whose results have no records, run the spike-ins of diff again (its longest jobs)
+unlink(file.path(d, c("data/tmp", ".snakemake/metadata")), recursive = TRUE); r <- run_both("3: a run without records and without data/tmp")
+expect(identical(of_results(), before), "3: without records and without data/tmp, the results must stay as they are")
+expect(count(r, "EffSizePowerTest") == 0 && count(r, "DA_EffectSize_plot") == 0, paste("3: without records, a deleted data/tmp must not run the spike-ins of diff:", ran(r)))
 
 # abc2 and its covariates: a corrected value makes the comparisons and abc2's results again (tables and spike-ins, unpaired and
 # paired), and a column that abc2 does not use runs nothing. S99 is in the mapping file only: its age decides whether the column

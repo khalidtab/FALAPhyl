@@ -86,7 +86,13 @@ rule EffSizePowerTest:
 
 
 def ids_EffSizePowerTest(wildcards):
-    biom_pairwise_checkpoint_output = checkpoints.makeBiomForEffectSize.get(**wildcards).output[0]    
+    folders = checkpoints.makeBiomForEffectSize.get(**wildcards).output
+    # Snakemake takes a temporary() folder that is missing (its job stopped in the last run, or data/tmp was deleted) as one that was made.
+    # DA_EffectSize_plot would then run without a comparison and stop, and its results would be deleted. As its input, the folder is made again.
+    missing = [str(folder) for folder in folders if not os.path.isdir(folder)]
+    if missing:
+        return missing
+    biom_pairwise_checkpoint_output = folders[0]
     file_names = expand("data/diff/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/AUC_FDR_Power/effectSize–{effectSize}–{theTest}/{pairwiseCats}.tsv", sample=wildcards.sample, group=wildcards.group, minabund=wildcards.minabund, minread=wildcards.minread, minsample=wildcards.minsample,theTest=config["DA_tests"], effectSize=config["DA_effectSize"], pairwiseCats = glob_wildcards(os.path.join(biom_pairwise_checkpoint_output, "{pairwiseCats}.tsv")).pairwiseCats)
     return file_names
 

@@ -88,7 +88,7 @@ rule betapart_pairwise_done: # Create pairwise distance breakdown between each t
       pairwise_output,
       "data/plots/betapart_pairwise/{sample}–{distance}–{group}/"   # after betapart_pairwise_write has emptied this folder, the plots are drawn again, also when their tables are the same
    output:
-      touch("tmp/breakdown_pairwise_done_{sample}–{distance}–{group}.txt")
+      temporary(touch("tmp/breakdown_pairwise_done_{sample}–{distance}–{group}.txt"))   # temporary(): see rule betapart
    message: "Done graphing breakdown of pairwise distances of {wildcards.distance} for {wildcards.sample} {wildcards.group}"
 
 ## 2. ANOSIM
@@ -205,7 +205,7 @@ rule ngroup_var_done: # Mean standard deviation of breakdown is done
    input:
       ids_ingroup_var
    output:
-      touch("tmp/{sample}–{distance}–{group}–ingroupdiff.txt")
+      temporary(touch("tmp/{sample}–{distance}–{group}–ingroupdiff.txt"))   # temporary(): see rule betapart
    message: "Done with calculating mean and standard deviation for {wildcards.distance}."
 
 
@@ -245,7 +245,7 @@ rule betapart:
       "data/plots/Breakdown–{sample}–{distance}–{group}.svg",
       "tmp/{sample}–{distance}–{group}–ingroupdiff.txt"
    output:
-      touch("tmp/betapart–{distance}–{sample}–{group}.txt")
+      temporary(touch("tmp/betapart–{distance}–{sample}–{group}.txt"))   # temporary(): a job that stops deletes its results, and a marker file of an earlier run would say that they are still there
 
 
 rule breakdown:

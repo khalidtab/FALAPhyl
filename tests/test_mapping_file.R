@@ -189,20 +189,41 @@ both <- function(edit_of = "") {
   r <- run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 breakdown paired_beta")
   expect(r$status == 0, paste("2: breakdown and paired_beta must work", edit_of, show(r))); r
 }
+# The jobs of a run, without those that only write marker files or ask for results, which every run has
+jobs <- function(r) { l <- gsub(" +", " ", grep("^[a-z_]+ +[0-9]+$", r$out, value = TRUE)); l[!grepl("^(betapart|betapart_pairwise_done|ngroup_var_done|breakdown|paired_beta|total) ", l)] }
 pair_plots <- function() { f <- list.files(file.path(d, "data", "plots", "betapart_pairwise"), "[.]svg$", recursive = TRUE); paste(f, file.mtime(file.path(d, "data", "plots", "betapart_pairwise", f))) }
 invisible(both()); drawn <- pair_plots(); expect(length(drawn) == 6, "2: breakdown draws 3 pairs of groups for each of its 2 distances")
 write_maps(edit(edited, "subject_ID", "subj21", rows = 6)); r <- both("after an edit of a subject:")
 expect(identical(pair_plots(), drawn), paste("2: a corrected subject must leave the plots of the pairs as they are;", length(pair_plots()), "of 6 are there"))
-expect(any(grepl("^friedman +1$", r$out)) && any(grepl("^patient_level_betapart +2$", r$out)) && !any(grepl("^(betapart_|repl_|norepl_)", r$out)), paste("2: only paired_beta must run again after an edit of a subject:", paste(grep("^[a-z_]+ +[0-9]+$", r$out, value = TRUE), collapse = ", ")))
-expect(idle(both()), "2: and a second run must do nothing")
+expect(setequal(jobs(r), c("friedman 1", "patient_level_betapart 2")), paste("2: only paired_beta must run again after an edit of a subject:", paste(jobs(r), collapse = ", ")))
+expect(!length(jobs(both())), "2: and a second run must do nothing")
 # a corrected count in the biom file makes the distances again, and betapart_pairwise_write empties the folders of the plots. Jaccard's
 # tables stay the same, because it looks only at which samples have a taxon: its plots must come back too
 cells <- strsplit(fixture, "\t"); s03 <- which(cells[[2]] == "S03"); row <- which(vapply(cells[-(1:2)], function(x) as.numeric(x[s03]) > 1, NA))[1] + 2
 cells[[row]][s03] <- as.character(as.numeric(cells[[row]][s03]) + 5)
 Sys.sleep(1.1); make_biom(vapply(cells, paste, "", collapse = "\t"), "test"); r <- both("after an edit of the biom file:")
 expect(any(grepl("^betapart_pairwise_write +2$", r$out)) && length(pair_plots()) == 6, paste("2: all plots of the pairs must be there after an edit of the biom file; there are", length(pair_plots()), "of 6:", show(r)))
-expect(idle(both()), "2: and a second run must do nothing")
+expect(!length(jobs(both())), "2: and a second run must do nothing")
 Sys.sleep(1.1); make_biom(fixture, "test"); invisible(both()); expect(length(pair_plots()) == 6, "2: and so they must be when the count is put back")
+# a mistake in the mapping file, a run, the correction and a second run: Snakemake deletes the results of the jobs that stop, and the
+# second run must bring all of them back, in the same folder as the first, as in a container that stays open
+results <- function() list.files(file.path(d, "data", c("betapart", "distance", "plots")), recursive = TRUE)
+within <- function() { f <- list.files(file.path(d, "data", "betapart"), "ingroupdiff[.]txt$", recursive = TRUE, full.names = TRUE); setNames(lapply(f, readLines), sub(".*/condition[+](.)–.*", "\\1", f)) }
+mistake <- function(from, to) { write_maps(c(sub(from, to, edited[1]), edited[-1])); run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 --keep-going breakdown paired_beta") }
+all_files <- results(); before <- within()
+r <- mistake("\tcondition\t", "\tCondition\t"); expect(r$status != 0, "2: a group column that the mapping file does not have must stop breakdown")
+write_maps(edit(edited, "condition", "B", rows = 6)); invisible(both("after a corrected header:"))
+expect(identical(results(), all_files), paste("2: files that are missing after the correction of the header:", paste(setdiff(all_files, results()), collapse = ", ")))
+expect(identical(names(before)[!mapply(identical, within(), before)], c("A", "B", "A", "B")), "2: the numbers within the groups must follow the corrected file: S05 is in B now, and C is as before")
+write_maps(edited); invisible(both()); expect(identical(within(), before), "2: the first numbers come back with the first groups")
+r <- mistake("condition_color", "condition_colour"); expect(r$status != 0, "2: a missing column of colors must stop breakdown")
+write_maps(edited); invisible(both("after a corrected column of colors:"))
+expect(identical(results(), all_files), paste("2: files that are missing after the correction of the colors:", paste(setdiff(all_files, results()), collapse = ", ")))
+expect(!length(jobs(both())), "2: and a second run must do nothing")
+# a plot that was deleted, by hand or because its job stopped
+violin <- file.path(d, "data", "plots", "alpha_div_test", "condition–Shannon.svg")
+alpha_run <- function() { r <- run_smk(d, "-s workflow/snakefile --configfile paired.yaml --cores 1 --config alpha=[Shannon] -- alpha"); expect(r$status == 0, paste("2: alpha failed:", show(r))) }
+alpha_run(); unlink(violin); alpha_run(); expect(file.exists(violin), "2: a deleted plot of alpha must come back")
 # a cleaned table whose mapping file is written in the same run (after Snakemake planned the jobs)
 r <- run(made("test_decontam"))
 expect(any(grepl("decontam_biom", r$out)) && samples("test_decontam")[1] == 60, paste("2: decontam must run first:", show(r)))
