@@ -947,7 +947,7 @@ formula_levels <- function(x) {
 # Stops when a sample that is used has several rows in the mapping file (`map_ids`: its ID column): which one counts?
 one_row_each <- function(ids, map_ids) {
   several <- intersect(ids, map_ids[duplicated(map_ids)])
-  if (length(several)) stop("Samples with more than one row in the mapping file: ", paste(head(several, 5), collapse = ", "), ". Keep one row for each sample.", call. = FALSE)
+  if (length(several)) stop("Samples with more than one row in the mapping file: ", paste(head(several, 5), collapse = ", "), if (length(several) > 5) paste(" and", length(several) - 5, "more"), ". Keep one row for each sample.", call. = FALSE)
 }
 # The mapping rows of `ids`, in that order (prepare_model's check of unknown samples, same message)
 formula_samples <- function(map, ids) {

@@ -225,10 +225,14 @@ write_map(rbind(map0, map0[3, ]), path("twice.txt")); other <- map0[c(3, 3), ]; 
 r <- filter_biom("plain", "twice", must_work = FALSE)
 expect(r$status != 0 && says(r, "Samples with more than one row in the mapping file: S03. Keep one row for each sample."), paste0("8: a sample with two rows must stop the job", got(r)))
 expect(says(r, conditionMessage(tryCatch(mu$one_row_each("S03", c("S03", "S03")), error = identity))), "8: in the words of the models")
+write_map(rbind(map0, map0), path("twice_all.txt")); r <- filter_biom("plain", "twice_all", must_work = FALSE)
+expect(r$status != 0 && says(r, "S04, S05 and 19 more. Keep one row", conditionMessage(tryCatch(mu$one_row_each(plain_ids, rep(plain_ids, 2)), error = identity))), paste0("8: both name five samples and say how many more there are", got(r)))
 r <- filter_biom("plain", "twice_other"); expect(identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), "8: two rows of a sample that is not in the table change nothing")
 # a space before or after a sample ID in the mapping file: this script reads the ID without it, but most others do not, and would lose the sample
 x <- map0; x[[1]][c(3, 7)] <- c("S03 ", " S07"); write_map(x, path("spaced.txt")); r <- filter_biom("plain", "spaced", must_work = FALSE)
 expect(r$status != 0 && says(r, "Sample IDs with a space before or after them in the mapping file: \"S03 \", \" S07\". Delete these spaces.") && !file.exists(path("filtered.tsv")), paste0("8: a space around a sample ID must stop the job", got(r)))
+x <- map0; x[[1]] <- paste0(x[[1]], " "); write_map(x, path("spaced_all.txt")); r <- filter_biom("plain", "spaced_all", must_work = FALSE)
+expect(r$status != 0 && says(r, "\"S05 \" and 19 more. Delete these spaces."), paste0("8: and so it is for more than five of them", got(r)))
 other <- map0[1, ]; other[[1]] <- "S99 "; write_map(rbind(map0, other), path("spaced_other.txt"))
 r <- filter_biom("plain", "spaced_other"); expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: around the ID of a sample that is not in the table it changes nothing", got(r)))
 # a name that begins with a " and does not end with one: the reader takes what follows, also the next lines, as a part of the name
