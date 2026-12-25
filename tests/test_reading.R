@@ -245,8 +245,25 @@ x <- map0; x[[1]][c(3, 7)] <- c("S03 ", " S07"); write_map(x, path("spaced.txt")
 expect(r$status != 0 && says(r, "Sample IDs with a space before or after them in the mapping file: \"S03 \", \" S07\". Delete these spaces.") && !file.exists(path("filtered.tsv")), paste0("8: a space around a sample ID must stop the job", got(r)))
 x <- map0; x[[1]] <- paste0(x[[1]], " "); write_map(x, path("spaced_all.txt")); r <- filter_biom("plain", "spaced_all", must_work = FALSE)
 expect(r$status != 0 && says(r, "\"S05 \" and 19 more. Delete these spaces."), paste0("8: and so it is for more than five of them", got(r)))
+x <- map0; x[[1]][3] <- "S03 "; write_map(rbind(x, x[3, ]), path("spaced_twice.txt")); r <- filter_biom("plain", "spaced_twice", must_work = FALSE)
+expect(r$status != 0 && says(r, "in the mapping file: \"S03 \". Delete"), paste0("8: a sample with two such rows is named once", got(r)))
 other <- map0[1, ]; other[[1]] <- "S99 "; write_map(rbind(map0, other), path("spaced_other.txt"))
 r <- filter_biom("plain", "spaced_other"); expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: around the ID of a sample that is not in the table it changes nothing", got(r)))
+# an accent in a sample ID of a file that Excel saved on Windows (Windows-1252): other bytes than in the table, so the sample would be left out
+write_ids <- function(ids, enc, file, twice = FALSE) {
+  m <- map0; m[[1]] <- ids; if (twice) m <- rbind(m, m[3, ])
+  writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", enc), path(file, ".txt"), useBytes = TRUE)
+}
+ids <- replace(plain_ids, 3, "S\u00fc03"); x <- counts; colnames(x) <- paste0("s", 1:24); write_table(x, path("accent_full.tsv"))
+l <- lines_of(path("accent_full.tsv")); writeLines(c(l[1], paste(c("#OTU ID", ids), collapse = "\t"), l[-(1:2)]), path("accent_full.tsv"), useBytes = TRUE)
+for (twice in c(FALSE, TRUE)) {
+  write_ids(ids, "latin1", "accent", twice); r <- filter_biom("accent", "accent", must_work = FALSE)
+  expect(r$status != 0 && says(r, "Sample IDs in the mapping file with letters that are not in UTF-8: S", "03. Save the file as UTF-8 in a text editor.") && !file.exists(path("filtered.tsv")), paste0("8: such an ID must stop the job, which names the sample once", got(r)))
+}
+write_ids(ids, "UTF-8", "accent"); r <- filter_biom("accent", "accent")
+expect(!length(r$said) && identical(lines_of(path("filtered.tsv"))[-1], lines_of(path("plain.tsv"))[-1]), paste0("8: in UTF-8 it is an ID like any other", got(r)))
+m <- map0; m[["who"]] <- "J\u00f6rg"; writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t")), "S\u00fc99"), "UTF-8", "latin1"), path("accent_other.txt"), useBytes = TRUE)
+r <- filter_biom("plain", "accent_other"); expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: accents in other cells, or in the ID of a sample that is not in the table, change nothing", got(r)))
 # a name that begins with a " and does not end with one: the reader takes what follows, also the next lines, as a part of the name
 for (i in list(1, 4, 40, c(4, 20))) {
   x <- counts; rownames(x)[i] <- paste0("\"", rownames(x)[i]); write_table(x, path("lone_full.tsv")); r <- filter_biom("lone", "plain", must_work = FALSE)

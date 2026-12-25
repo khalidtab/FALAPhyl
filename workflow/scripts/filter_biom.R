@@ -41,8 +41,10 @@ sampleIDs = mapping_file[,1] %>% unlist(.) %>% as.character(.)
 # Every target reads the table that this script writes, so these checks of the samples are for all of them
 five = function(x) paste0(paste(head(x, 5), collapse = ", "), if (length(x) > 5) paste(" and", length(x) - 5, "more")) # The messages name five samples and say how many more there are
 asWritten = read_tsv(opt$mapping, col_types = cols(.default = "c"), trim_ws = FALSE)[[1]] # read_tsv() takes the spaces around a value away, which most scripts do not
-spaced = asWritten[which(asWritten != sampleIDs & sampleIDs %in% colnames(myTSV))]
+spaced = unique(asWritten[which(asWritten != sampleIDs & sampleIDs %in% colnames(myTSV))])
 if (length(spaced)) stop("Sample IDs with a space before or after them in the mapping file: ", five(paste0("\"", spaced, "\"")), ". Delete these spaces.", call. = FALSE)
+windows = iconv(sampleIDs, "CP1252", "UTF-8"); windows = unique(windows[which(!validUTF8(sampleIDs) & windows %in% colnames(myTSV))]) # A text file from Excel on Windows: its accents are other bytes than those of the biom file
+if (length(windows)) stop("Sample IDs in the mapping file with letters that are not in UTF-8: ", five(windows), ". Save the file as UTF-8 in a text editor.", call. = FALSE)
 several = intersect(colnames(myTSV), sampleIDs[duplicated(sampleIDs)])
 if (length(several)) stop("Samples with more than one row in the mapping file: ", five(several), ". Keep one row for each sample.", call. = FALSE)
 absent = setdiff(colnames(myTSV), sampleIDs)
