@@ -23,7 +23,8 @@ show <- function(r) paste(tail(r$out, 12), collapse = " | ")
 # ---- 1. The functions ------------------------------------------------------------------------------------------------
 d <- file.path(tmp, "functions"); dir.create(file.path(d, "data"), recursive = TRUE)
 map <- c("#SampleID\tcondition\tage\tnote", "001\tA\t40\tx", "1.10\tA\t41\t", "S-3\tB\tNA\ty z", "1e5\tB\t43\tNone")
-put <- function(name, lines, sep = "\n") { con <- file(file.path(d, "data", paste0(name, ".txt")), "wb"); on.exit(close(con)); invisible(writeBin(charToRaw(paste0(paste(lines, collapse = sep), sep)), con)) }
+bytes <- function(x) lapply(unname(x), charToRaw)
+put <- function(name, lines, sep = "\n") { con <- file(file.path(d, "data", paste0(name, ".txt")), "wb"); on.exit(close(con)); invisible(writeBin(as.raw(unlist(bytes(paste0(lines, sep)))), con)) }
 put("plain", map)
 put("types", append(map, "#q2:types\tcategorical\tnumeric\tcategorical", 1))          # QIIME 2's row of column types
 put("comment", c(map, "#S9\tC\t1\tleft out"))
@@ -38,8 +39,12 @@ put("spelled", named); put("spelled_level", sub("S-3\tB", "S-3\tA", named, fixed
 put("age", sub("\t43\t", "\t44\t", map, fixed = TRUE))                                 # one value of a column changed
 put("level", sub("S-3\tB", "S-3\tA", map, fixed = TRUE))
 put("removed", map[-3]); put("added", c(map, "S-5\tB\t50\tq")); put("renamed", sub("^001\t", "1\t", map)); put("reordered", map[c(1, 3, 2, 4, 5)])
-put("no_age", sub("^([^\t]*\t[^\t]*)\t[^\t]*", "\\1", map)); put("empty", character(), "")
-put("latin1", sub("y z", "caf\xe9", map, fixed = TRUE, useBytes = TRUE)); dir.create(file.path(d, "data", "folder.txt"))
+put("no_age", sub("^([^\t]*\t[^\t]*)\t[^\t]*", "\\1", map)); put("empty", "", "")
+put("latin1", sub("y z", "caf\xe9", map, fixed = TRUE, useBytes = TRUE)); put("latin1_e", sub("y z", "caf\xe8", map, fixed = TRUE, useBytes = TRUE))
+put("utf8", sub("y z", "caf\u00e9", map, fixed = TRUE)); put("pair", sub("y z", "\xc9\x94\xe9", map, fixed = TRUE, useBytes = TRUE)) # two of these three bytes are also a letter in UTF-8
+put("mixed", sub("None", "caf\xe9", sub("y z", "caf\u00e9", map, fixed = TRUE), fixed = TRUE, useBytes = TRUE)); dir.create(file.path(d, "data", "folder.txt"))
+accent <- sub("note", "Gr\xf6\xdfe", map, fixed = TRUE, useBytes = TRUE); put("latin1_name", accent); put("latin1_name_y", sub("y z", "y", accent, fixed = TRUE, useBytes = TRUE)); put("utf8_name", sub("note", "Gr\u00f6\u00dfe", map, fixed = TRUE))
+put("utf8_id", sub("S-3", "S\u00fc3", map, fixed = TRUE)); put("latin1_id", sub("S-3", "S\xfc3", map, fixed = TRUE, useBytes = TRUE))
 all_cols <- '["condition", "age", "note"]'
 code <- c(
   'import json, os',
@@ -49,12 +54,13 @@ code <- c(
   '    s = f[:-4]',
   '    if s != "folder": res["tables"][s] = mapping_table(s)',
   '    res["ids"][s] = mapping_key(s, [])',
-  '    for c in (["condition"], ["age"], ["condition", "age"]): res["keys"][s + ":" + "+".join(c)] = mapping_key(s, c)',
+  '    for c in (["condition"], ["age"], ["note"], ["condition", "age"]): res["keys"][s + ":" + "+".join(c)] = mapping_key(s, c)',
   'res["ids"]["missing"] = mapping_key("missing", []); res["keys"]["missing:age"] = mapping_key("missing", ["age"])',
   'res["none"] = mapping_table("missing") is None',
   'res["same"] = [mapping_key("plain", c) for c in (["age", "condition"], ("condition", "age", "age"), {"condition", "age"}, ["condition", "age", "", None])]',
   'res["text"] = [mapping_key("plain", "age"), mapping_key("plain", ["age"])]',
   'res["spelled"] = {s: [mapping_key(s, c) for c in ("my group", "my.group", "X6MWT", ["my.group", "log", "ref"])] for s in ("spelled", "spelled_level", "spelled_note")}',
+  'res["accent"] = [mapping_key(s, c) for s in ("latin1_name", "latin1_name_y", "utf8_name") for c in ("Gr\\u00f6\\u00dfe", "absent")]',
   'before = mapping_table("plain")',
   'res["cached"] = mapping_table("plain") is before',
   # the same size and another time: read again
@@ -75,13 +81,23 @@ expect(isTRUE(res$none) && !length(unlist(res$tables$empty)), "1: no file gives 
 # the scripts' reader sees the same samples and columns
 for (s in setdiff(names(res$tables), c("empty", "bom", names(res$spelled)))) {
   m <- read_mapping(file.path(d, "data", paste0(s, ".txt")), id = NULL)
-  expect(identical(colnames(m), unlist(res$tables[[s]][[1]])) && identical(m[[1]], vapply(res$tables[[s]][[2]], `[[`, "", 1)) &&
+  expect(identical(bytes(colnames(m)), bytes(unlist(res$tables[[s]][[1]]))) && identical(bytes(m[[1]]), bytes(vapply(res$tables[[s]][[2]], `[[`, "", 1))) &&
          identical(m$condition, vapply(res$tables[[s]][[2]], `[[`, "", 2)), paste0("1: read_mapping() and mapping_table() must agree on ", s))
+}
+# a file that Excel saved on Windows (Windows-1252), and one in UTF-8 with a single byte that is not
+notes <- function(s) vapply(res$tables[[s]][[2]], `[[`, "", 4)
+letters_of <- list(latin1 = c("caf\u00e9", "None"), latin1_e = c("caf\u00e8", "None"), utf8 = c("caf\u00e9", "None"), mixed = c("caf\u00e9", "caf\u00e9"), pair = c("\u00c9\u201d\u00e9", "None"))
+for (s in names(letters_of)) {
+  expect(identical(bytes(notes(s)), bytes(c("x", "", letters_of[[s]]))), paste("1: the letters of", s, ":", paste(notes(s), collapse = ", ")))
+  expect(identical(bytes(read_mapping(file.path(d, "data", paste0(s, ".txt")))$note[3:4]), bytes(letters_of[[s]])), paste("1: and read_mapping() gives the same:", s))
 }
 id <- function(s) res$ids[[s]]; key <- function(s, cols) res$keys[[paste0(s, ":", cols)]]
 expect(all(grepl("^[0-9a-f]{8,}$", unlist(res$ids[setdiff(names(res$ids), c("missing", "folder"))]))), "1: a key is a short hexadecimal text")
 for (s in c("types", "comment", "nameless", "middle", "crlf", "bom", "blank_line", "quoted", "no_id_name", "age", "level", "no_age", "latin1"))
   expect(identical(id(s), id("plain")), paste("1: the samples are the same, so the key must be:", s))
+expect(!identical(key("latin1", "note"), key("latin1_e", "note")), "1: an edit of an accent must change the key, also in a Windows-1252 file")
+expect(!identical(key("latin1", "note"), key("utf8", "note")) && !identical(id("latin1_id"), id("utf8_id")), "1: and so must saving the file as UTF-8, because the older scripts read the Windows-1252 file with wrong letters")
+expect(!anyDuplicated(unlist(res$accent)[c(1, 3, 5)]) && length(unique(unlist(res$accent)[c(2, 4, 6)])) == 1, "1: an edit of a column whose name has an accent must change the key too")
 for (s in c("removed", "added", "renamed", "reordered", "empty", "missing", "folder"))
   expect(!identical(id(s), id("plain")), paste("1: other samples or another order must give another key:", s))
 expect(identical(key("level", "age"), key("plain", "age")) && !identical(key("level", "condition"), key("plain", "condition")) &&
