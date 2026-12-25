@@ -257,6 +257,7 @@ expect(has(r$stdout, "Not drawn, because the mapping file has no such group: Gon
 # ---- 6. beta: the Kruskal-Wallis test above the table of Dunn's test -----------------------------------------------------
 # Dunn.R compares the distances as numbers (as text, 9 comes after 11), and the result is in the file
 write_map(transform(map, condition = rep(c("A", "B"), c(23, 1)), check.names = FALSE), "one_b")    # one sample in B: only A+A and B+A
+write_map(transform(map, condition = rep(LETTERS[1:6], each = 4), check.names = FALSE), "six")    # 21 comparisons: R prints only 10 lines of a longer table than 20, unless it is told not to
 # The distances within a group are near within[1] and within[2] in turn, those between two groups are near `between`
 kruskal <- function(name, within, between, mapping = "map") {
   at <- which(upper.tri(diag(24)), arr.ind = TRUE); g <- utils::read.delim(path(mapping, ".txt"))$condition
@@ -266,11 +267,11 @@ kruskal <- function(name, within, between, mapping = "map") {
   run("Dunn.R", c("-i", path(name, ".tsv"), "-m", path(mapping, ".txt"), "-c", "condition", "-o", path(name, ".txt")))
   l <- lines_of(path(name, ".txt")); all <- paste(l, collapse = " | ")
   test <- stats::kruskal.test(d, paste(a, b)); differ <- test$p.value < 0.05
-  above <- l[cumsum(startsWith(l, "Category.1\t")) == 0]
-  expect(differ == startsWith(name, "near_differ") && has(above, "p-value is larger than 0.05") == (!differ && mapping == "map"), paste("6:", name, "- a warning only when the test finds no difference:", all))
+  above <- l[cumsum(startsWith(l, "Category.1\t")) == 0]; k <- length(unique(paste(a, b)))
+  expect(differ == startsWith(name, "near_differ") && has(above, "p-value is larger than 0.05") == (!differ && k > 2), paste("6:", name, "- a warning only when the test finds no difference:", all))
   expect(has(above, trimws(tail(utils::capture.output(print(test)), 2)[1])), paste("6:", name, "- the result of the test must be above the table:", all))
-  expect(any(grepl(paste0("^[0-9]+ B\\+A +", between), above)) == differ, paste("6:", name, "- and the medians when it finds a difference:", all))
-  expect(length(l) - length(above) == if (mapping == "map") 1 + choose(6, 2) else 0, paste("6:", name, "- one line for each pair of the six comparisons, no table for two comparisons:", all))
+  expect(any(grepl(paste0("^ *[0-9]+ B\\+A +", between), above)) == differ && sum(grepl("^ *[0-9]+ [A-F]\\+[A-F] ", above)) == if (differ) k else 0, paste("6:", name, "- and the medians of all comparisons when it finds a difference:", all))
+  expect(length(l) - length(above) == if (k > 2) 1 + choose(k, 2) else 0, paste("6:", name, "- one line for each pair of the comparisons, no table for two comparisons:", all))
 }
 kruskal("near_differ", within = c(9, 10), between = 11)    # as text, 9 is above 11 and 10 below it, so there is no difference
 kruskal("near_alike", within = c(9, 11), between = 10)     # as text, 9 and 11 are both above 10, so there is one
@@ -279,6 +280,7 @@ invisible(run("Dunn.R", c("-i", path("near_differ.tsv"), "-m", path("long.txt"),
 expect(any(grepl(paste0("^[0-9]+ ", long["C"], "\\+", long["B"], " +11"), lines_of(path("long_names.txt")))), "6: long names of groups must be whole in the lines of the medians too")
 kruskal("near_differ_two", within = c(9, 10), between = 11, mapping = "one_b")
 kruskal("near_alike_two", within = c(9, 11), between = 10, mapping = "one_b")
+kruskal("near_differ_six", within = c(9, 10), between = 11, mapping = "six")
 # The heatmap reads the table only: without the lines above it, the picture is the same
 for (k in c("all", "table")) {
   dir.create(path(k))
