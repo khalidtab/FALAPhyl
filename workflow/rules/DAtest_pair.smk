@@ -139,6 +139,8 @@ rule EffectSizePaired_StatTest:
       labels={
               "Description": "Dunn's nonparametric test for the scores",
               "Data type": "Text file"})
+   params:
+      corrected="P.adjusted"   # in DA_dunn.R. For the files of earlier versions, see dunns_
    log: 
       "data/logs/DAscoresDunn–{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}.txt"
    message: "Differential abundance Paired: Dunn's multiple comparisons) power analysis using {wildcards.sample}."

@@ -42,13 +42,14 @@ for (comp in all_comparisons) {
     
   } else {
     # Dunn test with two-sided p-values, P(|Z| >= |z|). Without altp, dunn.test() gives half of them.
-    dt <- dunn.test(sub_data$score, sub_data$test_type, method = "bh", kw = FALSE, altp = TRUE)
+    # Its method = "bh" leaves out the last step of the Benjamini-Hochberg adjustment, so some values are too large. p.adjust() does all of it.
+    dt <- dunn.test(sub_data$score, sub_data$test_type, kw = FALSE, altp = TRUE)
     df <- data.frame(
       Comparison = comp,
       ComparisonGroup = dt$comparisons,
       Z = dt$Z,
       P = dt$altP,
-      P.adjusted = dt$altP.adjusted
+      P.adjusted = p.adjust(dt$altP, "BH")
     )
     results_list[[comp]] <- df
   }

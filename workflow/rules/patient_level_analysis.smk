@@ -76,7 +76,8 @@ rule friedman: # Friedman's and Dunn's tests of the distances between the sample
    message: "Beta diversity - {wildcards.dist}: Calculating distances between groups based on Friedman's nonparametric test, then performing Dunn's multiple comaparison for variable {wildcards.group} in {wildcards.sample}"
    params:
       mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
-      subjectID=expand("{subjectID}",subjectID=config["subjectID"])
+      subjectID=expand("{subjectID}",subjectID=config["subjectID"]),
+      corrected="P.adjusted"   # in friedman.R. For the files of earlier versions, see dunns_
    shell:
       "Rscript --vanilla ./workflow/scripts/friedman.R -i {input} -o {output} -m data/{wildcards.sample}.txt -c {wildcards.group} -s {params.subjectID} > {log} 2>&1 "
 

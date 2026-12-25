@@ -274,7 +274,7 @@ rule dunns_: # Plots the beta diversity distances using the Non-Metric Dimension
               "Grouping category": "{group}"})
    params:
       mapping=lambda w: mapping_key(w.sample, [w.group]),   # mapping_file.py
-      corrected="2026-12-25"   # Dunn.R's Kruskal-Wallis test. Snakemake does not see a change inside a script; with this param it replaces the files of earlier versions
+      corrected="Kruskal-Wallis test, P.adjusted"   # in Dunn.R. Snakemake does not see a change inside a script; with a new text here it replaces the files of earlier versions
    log:
       "data/logs/Dunn_{sample}–{dist}–{group}.log"
    message: "Beta diversity - {wildcards.dist}: Calculating distances between groups based on Dunn's multiple comaparison for variable {wildcards.group} in {wildcards.sample}"

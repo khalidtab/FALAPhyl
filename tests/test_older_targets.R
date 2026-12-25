@@ -40,14 +40,14 @@ expect(all(vapply(c("^.*B\\+A +0\\.145 ", "^.*C\\+A +0\\.345 ", "^.*C\\+B +0\\.6
 expect(length(table_at) == 1 && length(l) == table_at + 3, "1: the table of Dunn's test still follows, with one line for each pair of comparisons")
 long <- c(A = "healthy_periodontium", B = "periodontitis_stage_III_grade_B", C = "periodontitis_stage_III_grade_C"); write_map(replace(map, "condition", long[map$condition]), "long")
 expect(any(grepl(paste0("^[0-9]+ ", long["C"], "\\+", long["B"], " +0\\.645 "), friedman("differ", "long"))), "1: long names of groups must be whole in the lines of the medians too")
-# Dunn's p-values are two-sided: P is 2 * pnorm(-|Z|) of its own row. P.adjusted is dunn.test's Benjamini-Hochberg step, P times
-# the number of rows over the rank of P, at most 1 (p.adjust() can give less: it also takes a running minimum)
-two_sided <- function(l) {
-  d <- utils::read.delim(text = l[which(startsWith(l, "Category.1\t")):length(l)])
-  d <- d[order(signif(d$P, 10), -d$P.adjusted), ]   # dunn.test may rank equal P in any order
-  isTRUE(all.equal(d$P, 2 * pnorm(-abs(d$Z)))) && isTRUE(all.equal(d$P.adjusted, pmin(1, d$P * nrow(d) / seq_len(nrow(d)))))
-}
+# Dunn's p-values are two-sided: P is 2 * pnorm(-|Z|) of its own row. P.adjusted is the Benjamini-Hochberg adjustment of P, as from
+# p.adjust(). dunn.test()'s own one lacks the last step, the running minimum: there, two pairs with the same P can have different values
+dunn_rows <- function(l) utils::read.delim(text = l[which(startsWith(l, "Category.1\t")):length(l)])
+two_sided <- function(l) { d <- dunn_rows(l); isTRUE(all.equal(d$P, 2 * pnorm(-abs(d$Z)))) && isTRUE(all.equal(d$P.adjusted, p.adjust(d$P, "BH"))) }
+last_step <- function(l) { P <- sort(dunn_rows(l)$P); any(P * length(P) / seq_along(P) > p.adjust(P, "BH") + 1e-6) }   # TRUE when this step changes a value of the table
 expect(two_sided(l), paste("1: Dunn's P must be two-sided, and P.adjusted its adjustment:", paste(l[-seq_len(table_at - 1)], collapse = " | ")))
+distances("steps", 0.3 + u, 0.28 + u, 0.26 + u); l <- friedman("steps")
+expect(two_sided(l) && last_step(l), paste("1: Dunn's P.adjusted must have the last step of the Benjamini-Hochberg adjustment:", paste(l, collapse = " | ")))
 distances("alike", 0.3 + v, 0.3 - v, 0.3 + rep(c(0, 0, 0.02, -0.02), 2)); l <- friedman("alike")
 expect(has(l, "p-value is larger than 0.05") && has(l, result(v + 0, -v, rep(c(0, 0, 0.02, -0.02), 2))) && sum(startsWith(l, "Category.1\t")) == 1 && two_sided(l), paste("1: no difference:", paste(l, collapse = " | ")))
 # two comparisons only: no table of Dunn's test
@@ -272,6 +272,7 @@ kruskal <- function(name, within, between, mapping = "map") {
   expect(has(above, trimws(tail(utils::capture.output(print(test)), 2)[1])), paste("6:", name, "- the result of the test must be above the table:", all))
   expect(any(grepl(paste0("^ *[0-9]+ B\\+A +", between), above)) == differ && sum(grepl("^ *[0-9]+ [A-F]\\+[A-F] ", above)) == if (differ) k else 0, paste("6:", name, "- and the medians of all comparisons when it finds a difference:", all))
   expect(length(l) - length(above) == if (k > 2) 1 + choose(k, 2) else 0, paste("6:", name, "- one line for each pair of the comparisons, no table for two comparisons:", all))
+  if (k > 2) expect(two_sided(l) && (last_step(l) || name != "near_alike"), paste("6:", name, "- Dunn's P must be two-sided, and P.adjusted its whole Benjamini-Hochberg adjustment:", all))
 }
 kruskal("near_differ", within = c(9, 10), between = 11)    # as text, 9 is above 11 and 10 below it, so there is no difference
 kruskal("near_alike", within = c(9, 11), between = 10)     # as text, 9 and 11 are both above 10, so there is one
