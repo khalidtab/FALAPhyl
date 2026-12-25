@@ -173,7 +173,8 @@ expect(identical(names(of_b[[1]]), c("A_B.svg", "A_C.svg", "C_B.svg")) && identi
 # ---- 2c. paired_beta: a pair of groups without a common subject has no plot, and the job ends well --------------------------
 # In `apart` (part 2), A and C have the subjects p1 to p8, and B and D q1 to q8. `arm` is the same for all samples of a subject, and
 # in `once` each sample is of another subject
-m <- read.delim(path("apart.txt"), check.names = FALSE); m$arm <- ifelse(startsWith(m$subject, "p"), "drug", "placebo"); m$once <- m[[1]]; write_map(m, "apart")
+m <- read.delim(path("apart.txt"), check.names = FALSE); m$arm <- ifelse(startsWith(m$subject, "p"), "drug", "placebo"); m$once <- m[[1]]
+m$day <- c(A = "2026-01-05", B = "2026-02-02", C = "2026-03-02", D = "2026-04-06")[m$condition]; m$single <- ifelse(m$condition == "B", m[[1]], m$subject); write_map(m, "apart")
 set.seed(2); dis <- matrix(0, 32, 32, dimnames = list(m[[1]], m[[1]])); dis[upper.tri(dis)] <- round(runif(32 * 31 / 2), 3); dis <- dis + t(dis)
 part <- list(total = dis, repl = dis * 0.6, norepl = dis * 0.4)
 for (k in names(part)) write.table(part[[k]], path("apart_", k, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
@@ -192,6 +193,9 @@ for (p in c("A_C", "B_D")) {
 }
 r <- paired_beta("arm", "subject"); expect(!length(r$files) && any(grepl("No subject has samples in both (drug and placebo|placebo and drug), so there is no plot", r$stdout)), paste("2c: a column that is the same for all samples of a subject:", paste(r$stdout, collapse = " | ")))
 r <- paired_beta("condition", "once"); expect(!length(r$files) && has(r$stdout, "No subject has samples in two groups, so there is no plot"), paste("2c: one sample of each subject:", paste(r$stdout, collapse = " | ")))
+# in `single`, the subjects of B and D have one sample each, as healthy controls often do: the log names these groups too, by the names that the plots have (`day`)
+r <- paired_beta("day", "single"); named <- grep("No subject has samples in both", r$stdout, value = TRUE)
+expect(length(r$files) == 1 && length(named) == 5 && all(grepl("both 2026-0[1-4]-0[1-9] and 2026-0[1-4]-0[1-9], so there is no plot", named)), paste("2c: the log must also name the groups whose subjects have one sample each:", paste(r$stdout, collapse = " | ")))
 # a sample without a group stops the job, as README says, and the log names it
 write_map(replace(m, "condition", replace(m$condition, c(3, 20), c(NA, ""))), "apart_no_group")
 r <- paired_beta("condition", "subject", "apart_no_group", must_work = FALSE)

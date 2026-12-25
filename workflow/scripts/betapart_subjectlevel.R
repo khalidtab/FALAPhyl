@@ -102,6 +102,7 @@ noGroup = c(distance$v1[is.na(distance$cond1)],distance$v2[is.na(distance$cond2)
 if (length(noGroup) > 0) stop("Samples without a group (column ",cond,"): ",paste(noGroup,collapse=", "),". Delete their rows in the mapping file.", call.=FALSE)
 
 uniqueCond = c(distance$cond1, distance$cond2) %>% unique(.)
+if (length(uniqueCond) > 1) uniqueCond = c(uniqueCond, reducedMap$cond1[reducedMap$v1 %in% dist$v1]) %>% na.omit(.) %>% unique(.) # also the groups whose subjects have one sample each, so that the log names them
 comboUniq = if (length(uniqueCond) > 1) combn(uniqueCond,2,simplify = FALSE)
 if (is.null(comboUniq)) print("No subject has samples in two groups, so there is no plot")
 
