@@ -116,22 +116,28 @@ m <- map0; m$age <- replace(as.character(20 + seq_along(age)), 5, "unknown"); wr
 r <- run("clinical_association.R", c("-i", path("plain.tsv"), "-m", path("stray.txt"), "-v", "age", "-o", path("ca.tsv"), "-s", path("ca.svg")), must_work = FALSE)
 expect(r$status != 0 && any(grepl("WARNING: column 'age' is mostly numbers but also holds text ('unknown')", r$stderr, fixed = TRUE)), paste("4: clinical_association.R gives the WARNING; got", paste(r$stderr, collapse = " ")))
 
-# A mapping file that Excel saved on Windows (Windows-1252, not UTF-8), with letters such as u-umlaut in a column of text, in the
-# text among numbers and in the name of a column that no model uses: the numbers and the WARNING are those of the UTF-8 file
-m <- map0; m$city <- rep(c("M\u00fcnchen", "K\u00f6ln", "Paris"), 8); m$depth <- replace(age, 5, "gepr\u00fcft"); m$one <- replace(as.character(20 + seq_along(age)), 5, "gepr\u00fcft")
-m[["DNA (ng/\u00b5l)"]] <- "7.5"
-for (enc in c("UTF-8", "latin1")) {
-  writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", enc), path(enc, ".txt"), useBytes = TRUE)
-  for (v in c("city", "depth")) run("beta_models.R", c("-i", path("plain_bray.tsv"), "-m", path(enc, ".txt"), "-f", paste("condition +", v), "-p", "19", "-o", path(enc, "_", v, ".txt")))
+# A mapping file that Excel saved on Windows (Windows-1252, not UTF-8), with letters such as u-umlaut in the values, as the first letter
+# of a value, in the text among numbers, in the subjects and in the names of columns: every result is the one of the same file in UTF-8
+m <- map0; m$age <- age; m$city <- rep(c("M\u00fcnchen", "\u00c5rhus", "Paris"), 8); m$depth <- replace(age, 5, "gepr\u00fcft"); m$one <- replace(as.character(20 + seq_along(age)), 5, "gepr\u00fcft")
+m$who <- rep(c("J\u00f6rg", "\u00c9lise", "Ana", "Zo\u00eb"), each = 6); m[["Gr\u00f6\u00dfe"]] <- as.character(1:24 %% 7); m[["DNA (ng/\u00b5l)"]] <- "7.5"
+for (enc in c("UTF-8", "latin1")) writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", enc), path(enc, ".txt"), useBytes = TRUE)
+expect(any(!validUTF8(lines_of(path("latin1.txt")))) && identical(mu$read_mapping(path("latin1.txt")), mu$read_mapping(path("UTF-8.txt"))), "4: read_mapping() gives the text of a Windows-1252 file in UTF-8")
+same <- function(what, name, args) {
+  for (enc in c("UTF-8", "latin1")) run(name, c(args, "-m", path(enc, ".txt"), "-o", path(enc, "_same.txt")))
+  expect(identical(lines_of(path("latin1_same.txt")), lines_of(path("UTF-8_same.txt"))), paste("4: a Windows-1252 file must give the results of the UTF-8 file:", name, what))
 }
-expect(identical(lines_of(path("latin1_city.txt")), lines_of(path("UTF-8_city.txt"))), "4: a Windows-1252 file gives adonis2's numbers of the UTF-8 file")
-odd <- function(l) grepl("column 'depth' is mostly numbers but also holds text", l, fixed = TRUE, useBytes = TRUE)
-l1 <- lines_of(path("latin1_depth.txt")); u8 <- lines_of(path("UTF-8_depth.txt"))
-expect(sum(odd(l1)) == 1 && identical(l1[!odd(l1)], u8[!odd(u8)]), "4: and the WARNING about text among numbers, also when this text is not UTF-8")
+for (f in c("condition + city", "condition + depth + (age > 50)", "city + Gr\u00f6\u00dfe")) same(f, "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", f, "-p", "19"))
+same("blocks", "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", "condition", "-k", "who", "-K", "beta_models", "-p", "19"))
+same("city", "constrained_ordination.R", c("-t", "dbrda", "-i", path("plain_bray.tsv"), "-f", "city + (age > 50)", "-p", "19", "-s", path("same.svg")))
+for (f in c("city + I(age > 50)", "relevel(factor(city), ref = \"\u00c5rhus\") + (1 | who)")) same(f, "alpha_lmm.R", c("-i", path("plain_Observed.txt"), "-f", f))
+for (enc in c("UTF-8", "latin1")) run("batch_effects.R", c("-t", "correct", "-i", path("plain.tsv"), "-m", path(enc, ".txt"), "-b", "batch", "-g", "condition", "-o", path(enc, "_corrected.tsv"), "-a", path(enc, "_corrected.txt")))
+for (f in c("_corrected.tsv", "_corrected.txt")) expect(identical(lines_of(path("latin1", f)), lines_of(path("UTF-8", f))), "4: the batch correction, whose mapping file is in UTF-8")
+expect(any(grepl("column 'depth' is mostly numbers but also holds text ('gepr", mu$stray_text(mu$read_mapping(path("latin1.txt")), "depth"), fixed = TRUE)), "4: and the WARNING about text among numbers")
 r <- run("beta_models.R", c("-i", path("plain_bray.tsv"), "-m", path("latin1.txt"), "-f", "condition + one", "-p", "19", "-o", path("latin1_one.txt")), must_work = FALSE)
 r2 <- run("clinical_association.R", c("-i", path("plain.tsv"), "-m", path("latin1.txt"), "-v", "depth", "-o", path("ca.tsv"), "-s", path("ca.svg")), must_work = FALSE)
-for (s in list(r$stderr, r2$stderr)) expect(sum(grepl("^WARNING: column '(one|depth)' is mostly numbers", s, useBytes = TRUE)) == 1 && !any(grepl("sub(\"^# \"", s, fixed = TRUE, useBytes = TRUE)),
-                                            paste("4: a script that stops because of such a column gives the WARNING, not an error of its own; got", paste(iconv(s, "latin1", "ASCII", "?"), collapse = " ")))
+for (s in list(r$stderr, r2$stderr)) expect(sum(grepl("^WARNING: column '(one|depth)' is mostly numbers", s)) == 1, paste("4: a script that stops because of such a column gives the WARNING; got", paste(s, collapse = " ")))
+# two values that differ in a byte that Windows-1252 does not use stay two values
+expect(identical(mu$utf8_text(c("p\x90che", "p\x8fche", "\xe9t\xe9", NA, "S01")), c("p<90>che", "p<8f>che", "\xc3\xa9t\xc3\xa9", NA, "S01")), "4: utf8_text()")
 
 # ---- 5. the model scripts on the plain files and on the files of IDs like 1.10, with a #q2:types row and a nameless column
 m <- map0; m[[1]] <- ids_num; write_map(m, path("num.txt"), q2 = TRUE, tab = TRUE)

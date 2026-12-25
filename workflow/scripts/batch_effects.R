@@ -216,7 +216,7 @@ correct = function() {
   X = read_features(opt$input)
   mod = prepare(colnames(X), c(groups, batch))
   if (any(!mod$keep)) message("WARNING: ", sub("^# ", "", mod$header), "; those samples are left out of the corrected table and its mapping file.")
-  l = readLines(opt$mapping, warn = FALSE)   # the mapping lines of the corrected samples, copied unchanged
+  l = utf8_text(readLines(opt$mapping, warn = FALSE))   # the mapping lines of the corrected samples, copied unchanged
   rows = seq_along(l) > 1 & gsub('^"|"$', "", sub("\t.*$", "", l)) %in% mod$ids
   if (sum(rows) != length(mod$ids)) stop("The mapping file lines do not match the samples one to one (duplicated sample IDs?).", call.=FALSE)
   plan = correction_plan(mod$map)
