@@ -43,11 +43,11 @@ five = function(x) paste0(paste(head(x, 5), collapse = ", "), if (length(x) > 5)
 asWritten = read_tsv(opt$mapping, col_types = cols(.default = "c"), trim_ws = FALSE)[[1]] # read_tsv() takes the spaces around a value away, which most scripts do not
 spaced = unique(asWritten[which(asWritten != sampleIDs & sampleIDs %in% colnames(myTSV))])
 if (length(spaced)) stop("Sample IDs with a space before or after them in the mapping file: ", five(paste0("\"", spaced, "\"")), ". Delete these spaces.", call. = FALSE)
-windows = iconv(sampleIDs, "CP1252", "UTF-8"); windows = unique(windows[which(!validUTF8(sampleIDs) & windows %in% colnames(myTSV))]) # A text file from Excel on Windows: its accents are other bytes than those of the biom file
-if (length(windows)) stop("Sample IDs in the mapping file with letters that are not in UTF-8: ", five(windows), ". Save the file as UTF-8 in a text editor.", call. = FALSE)
+absent = setdiff(colnames(myTSV), sampleIDs)
+accents = if (all(validUTF8(sampleIDs))) character() else grep("[^ -~]", absent, perl = TRUE, value = TRUE) # Excel can save a text file whose accents are other bytes than those of the biom file (Windows-1252, Mac OS Roman)
+if (length(accents)) stop("Sample IDs in the mapping file with letters that are not in UTF-8: ", five(accents), ". Save the file as UTF-8 in a text editor.", call. = FALSE)
 several = intersect(colnames(myTSV), sampleIDs[duplicated(sampleIDs)])
 if (length(several)) stop("Samples with more than one row in the mapping file: ", five(several), ". Keep one row for each sample.", call. = FALSE)
-absent = setdiff(colnames(myTSV), sampleIDs)
 if (length(absent)) message("NOTE: ", length(absent), " sample(s) of the table are not in the mapping file ", opt$mapping, ", so they are left out: ", paste(head(absent, 10), collapse = ", "), if (length(absent) > 10) ", ...")
 
 myTSV = myTSV %>% .[,which(colnames(.) %in% sampleIDs)] %>% filter(rowSums(.) != 0)  # Keep samples that are in the mapping file, then keep features which the sum of the rows is not zero
