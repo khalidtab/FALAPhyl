@@ -103,12 +103,12 @@ empty = rowSums(clean) == 0
 clean = clean[!empty, , drop=FALSE]
 message(sprintf("Cleaned table: %d features x %d samples (removed %d contaminant(s), %d negative control(s), %d sample(s) and %d feature(s) left without reads)",
                 nrow(clean), ncol(clean), length(contaminants), sum(neg), length(no_reads), sum(empty)))
-map_lines = readLines(opt$mapping, warn=FALSE)
-first_field = gsub('^"|"$', "", sub("\t.*$", "", map_lines))
-drop_line = first_field %in% c(neg_ids, no_reads) & seq_along(map_lines) > 1   # line 1 is the header
+map_rows = mapping_rows(opt$mapping)
+first_field = gsub('^"|"$', "", sub("\t.*$", "", map_rows))
+drop_row = first_field %in% c(neg_ids, no_reads) & seq_along(map_rows) > 1   # row 1 is the header
 
 write.table(scores, opt$scores, sep="\t", quote=FALSE, row.names=FALSE, na="NA")
 write.table(cbind(`#OTU ID`=rownames(clean), as.data.frame(clean, check.names=FALSE)), opt$output,
             sep="\t", quote=FALSE, row.names=FALSE)
-writeLines(map_lines[!drop_line], opt$mapout)
+writeLines(map_rows[!drop_row], opt$mapout)
 message("Wrote ", opt$scores, ", ", opt$output, " and ", opt$mapout)

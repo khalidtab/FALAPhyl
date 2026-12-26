@@ -79,7 +79,7 @@ for (f in dunn_files) {
   # Read from the header line onwards
   df <- tryCatch(
     read.delim(textConnection(lines[header_idx[1]:length(lines)]),
-               stringsAsFactors = FALSE, check.names = FALSE),
+               quote = "", stringsAsFactors = FALSE, check.names = FALSE),
     error = function(e) {
       message("Skipping ", fname, " — parse error: ", e$message)
       return(NULL)

@@ -249,6 +249,14 @@ x <- map0; x[[1]][3] <- "S03 "; write_map(rbind(x, x[3, ]), path("spaced_twice.t
 expect(r$status != 0 && says(r, "in the mapping file: \"S03 \". Delete"), paste0("8: a sample with two such rows is named once", got(r)))
 other <- map0[1, ]; other[[1]] <- "S99 "; write_map(rbind(map0, other), path("spaced_other.txt"))
 r <- filter_biom("plain", "spaced_other"); expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: around the ID of a sample that is not in the table it changes nothing", got(r)))
+# double quotes in sample IDs, as Excel writes them: the table would have them in another form than the mapping file, so many targets would lose the samples.
+# Two of them, as a header with only one such ID cannot be read at all
+ids <- replace(plain_ids, c(3, 7), c("S03 6\" x", "S07 6\" x")); x <- counts; write_table(x, path("quoted_full.tsv")); l <- lines_of(path("quoted_full.tsv")); writeLines(c(l[1], paste(c("#OTU ID", ids), collapse = "\t"), l[-(1:2)]), path("quoted_full.tsv"))
+x <- map0; x[[1]][c(3, 7)] <- c("\"S03 6\"\" x\"", "\"S07 6\"\" x\""); write_map(x, path("quoted.txt")); r <- filter_biom("quoted", "quoted", must_work = FALSE)
+expect(r$status != 0 && says(r, "Sample IDs with a double quote: S03 6\" x, S07 6\" x. Take the double quotes out in the biom file and in the mapping file.") && !file.exists(path("filtered.tsv")), paste0("8: double quotes in sample IDs must stop the job", got(r)))
+r <- filter_biom("quoted", "plain"); expect(says(r, "NOTE: 2 sample(s) of the table are not in the mapping file", ": S03 6\" x, S07 6\" x"), paste0("8: when only the biom file has them, these samples are left out", got(r)))
+x <- map0[1, ]; x[[1]] <- "\"S99 6\"\" x\""; write_map(rbind(map0, x), path("quoted_other.txt"))
+r <- filter_biom("plain", "quoted_other"); expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: in the ID of a sample that is not in the table it changes nothing", got(r)))
 # an accent in a sample ID of a text file from Excel (Windows-1252, or Mac OS Roman on a Mac): other bytes than in the table, so the sample would be left out
 write_ids <- function(ids, enc, file, twice = FALSE) {
   m <- map0; m[[1]] <- ids; if (twice) m <- rbind(m, m[3, ])

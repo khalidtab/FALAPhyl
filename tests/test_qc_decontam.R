@@ -249,7 +249,15 @@ expect(identical(cl[[1]][-1], unname(num[colnames(clean)])) && identical(vapply(
        "the cleaned table must have the IDs of the table, for its samples and its features")
 expect(identical(readLines(r$files[3]), readLines(oddm)[!sub("\t.*", "", readLines(oddm)) %in% num[blanks]]), "the cleaned mapping file must lose the rows of the blanks only")
 
-# 11d. a sample that is not in the mapping file stops the QC report; it would be drawn in a group called NA
+# 11d. a cell in double quotes can have line ends in it (Alt+Enter in Excel), in the row of a blank and in that of a sample:
+#      all lines of a row are left out or stay together. The IDs are in double quotes, as R's write.table() writes them
+rows <- readLines(dmap); id <- sub("\t.*", "", rows); notes <- ifelse(seq_along(rows) == 1, "\"note\n(free text)\"", "standard"); notes[id %in% c(blanks[1], "S05")] <- "\"first line\n\nthird \"\"line\"\"\""
+rows <- sub("^([^\t]*)", "\"\\1\"", rows); cellm <- file.path(tmp, "cells.txt"); writeLines(paste(rows, notes, sep = "\t"), cellm)
+r <- run_dc("prevalence", mapping = cellm, tag = "cells")
+expect(r$status == 0, paste("decontam.R failed on cells with line ends:", err_of(r)))
+expect(identical(readLines(r$files[3]), unlist(strsplit(paste(rows, notes, sep = "\t")[!id %in% blanks], "\n"))), "the cleaned mapping file must lose the whole rows of the blanks, and keep the others whole")
+
+# 11e. a sample that is not in the mapping file stops the QC report; it would be drawn in a group called NA
 short <- file.path(tmp, "short.txt"); writeLines(readLines(map)[-6], short)
 r <- run_qc(mapping = short)
 expect(r$status != 0 && grepl("Samples in the feature table but not in the mapping file: S05", err_of(r)) && !any(file.exists(qc_files)), paste("qc without S05 in the mapping file:", err_of(r)))

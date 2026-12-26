@@ -1202,7 +1202,7 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
       fail_results <- function(reason) fail(if (is.null(err)) reason else paste0(reason, "; it also raised: ", err))
       results_file <- file.path(output_dir, "all_results.tsv")
       if (!file.exists(results_file)) return(fail(if (is.null(err)) "no all_results.tsv was written" else err))
-      tab <- tryCatch(utils::read.delim(results_file, check.names = FALSE, stringsAsFactors = FALSE),
+      tab <- tryCatch(utils::read.delim(results_file, quote = "", check.names = FALSE, stringsAsFactors = FALSE),
                       error = function(e) e)
       if (inherits(tab, "error")) return(fail_results(paste("could not read all_results.tsv:", conditionMessage(tab))))
       if (!all(c("feature", "pval") %in% colnames(tab))) {

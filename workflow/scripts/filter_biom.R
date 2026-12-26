@@ -44,6 +44,8 @@ five = function(x) paste0(paste(head(x, 5), collapse = ", "), if (length(x) > 5)
 asWritten = read_tsv(opt$mapping, col_types = cols(.default = "c"), trim_ws = FALSE)[[1]] # read_tsv() takes the spaces around a value away, which most scripts do not
 spaced = unique(asWritten[which(asWritten != sampleIDs & sampleIDs %in% colnames(myTSV))])
 if (length(spaced)) stop("Sample IDs with a space before or after them in the mapping file: ", five(paste0("\"", spaced, "\"")), ". Delete these spaces.", call. = FALSE)
+quoted = grep("\"", intersect(colnames(myTSV), sampleIDs), fixed = TRUE, value = TRUE) # write_tsv() writes such an ID in another form than the biom file has it, and most scripts would not find it in the mapping file
+if (length(quoted)) stop("Sample IDs with a double quote: ", five(quoted), ". Take the double quotes out in the biom file and in the mapping file.", call. = FALSE)
 absent = setdiff(colnames(myTSV), sampleIDs)
 accents = if (all(validUTF8(sampleIDs))) character() else grep("[^ -~]", absent, perl = TRUE, value = TRUE) # Excel can save a text file whose accents are other bytes than those of the biom file (Windows-1252, Mac OS Roman)
 if (length(accents)) stop("Sample IDs in the mapping file with letters that are not in UTF-8: ", five(accents), ". Save the file as UTF-8 in a text editor.", call. = FALSE)

@@ -279,12 +279,13 @@ for (case in list(list(b = "batch_full", none = "batch_full", why = "every level
 
 # 12d. names as the files have them: sample IDs like 1.10, in quotes in the mapping file (as write.table() writes them),
 #      features 0001, 0002 ..., batches 1.1 and 1.10 (one batch, if they were numbers), columns called "seq run" and
-#      "study arm", and a row of column types (QIIME 2's #q2:types), which is no sample
+#      "study arm", a row of column types (QIIME 2's #q2:types), which is no sample, and line ends in cells and in the
+#      name of a column (in double quotes, as Excel writes them)
 ref <- run_corr("batch"); num <- sprintf("%d.%d", (seq_len(60) - 1) %/% 10 + 1, (seq_len(60) - 1) %% 10 + 1); code <- sprintf("%04d", seq_len(nrow(X)))
 oddt <- file.path(tmp, "odd.tsv"); writeLines(c(paste(c("#OTU ID", num), collapse = "\t"), paste(code, apply(X, 1, paste, collapse = "\t"), sep = "\t")), oddt)
 rows <- sub("^[^\t]*", "", readLines(map)); oddm <- file.path(tmp, "odd.txt")
-rows <- sub("\trun2\\b", "\t1.10", sub("\trun1\\b", "\t1.1", rows))
-spaced <- function(header) sub("\tbatch\t", "\tseq run\t", sub("\tcondition\t", "\tstudy arm\t", header))
+rows <- sub("\trun2\\b", "\t1.10", sub("\trun1\\b", "\t1.1", rows)); rows <- sub("\ttongue\t", "\t\"tongue,\n\nleft side\"\t", rows)
+spaced <- function(header) sub("\tbatch\t", "\tseq run\t", sub("\tcondition\t", "\tstudy arm\t", sub("\tEnv\t", "\t\"Env\n(site)\"\t", header)))
 writeLines(c(spaced(readLines(map, n = 1)), paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t"), paste0("\"", num, "\"", rows[-1])), oddm)
 out <- file.path(tmp, "odd_corrected.tsv"); mo <- file.path(tmp, "odd_corrected.txt")
 r <- run_script(be, c("-t", "correct", "-i", shQuote(oddt), "-m", shQuote(oddm), "-b", "'seq run'", "-g", "'study arm'", "-o", shQuote(out), "-a", shQuote(mo)))

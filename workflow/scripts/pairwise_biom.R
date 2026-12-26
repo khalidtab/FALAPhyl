@@ -97,5 +97,5 @@ write.table(combinedBiom,file=paste0(output,"/",myCond[1],"!",myCond[2],".tsv"),
             quote = FALSE, sep = "\t",col.names = NA)
 
 write.table(combinedmeta,file=paste0(output,"/",myCond[1],"!",myCond[2],".txt"), 
-            quote = FALSE, sep = "\t", row.names = FALSE)
+            quote = TRUE, qmethod = "double", sep = "\t", row.names = FALSE) # In double quotes, as Excel does it: a value can have a double quote, a tab or a line end in it
 }

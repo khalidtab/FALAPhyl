@@ -7,13 +7,13 @@ map <- file.path(root, "tests", "data", "test.txt")
 ca  <- file.path(root, "workflow", "scripts", "clinical_association.R")
 tmp <- tempfile("clinical"); dir.create(tmp)
 
-run_ca <- function(variable, covariates = "", random = "", prev = "0.1", name = "out", mapping = map, table = tsv) {
+run_ca <- function(variable, covariates = "", random = "", prev = "0.1", name = "out", mapping = map, table = tsv, run = run_script) {
   out <- file.path(tmp, paste0(name, ".tsv")); svg <- file.path(tmp, paste0(name, ".svg"))
   unlink(c(out, svg))
-  r <- run_script(ca, c("-i", shQuote(table), "-m", shQuote(mapping), "-v", shQuote(variable), "-c", shQuote(covariates),
+  r <- run(ca, c("-i", shQuote(table), "-m", shQuote(mapping), "-v", shQuote(variable), "-c", shQuote(covariates),
                         "-r", shQuote(random), "-p", prev, "-o", shQuote(out), "-s", shQuote(svg), "-x", "8", "-y", "6"))
   r$log <- c(r$stdout, r$stderr)
-  r$tab <- if (file.exists(out)) read.delim(out, check.names = FALSE, quote = "", stringsAsFactors = FALSE) else NULL
+  r$tab <- if (file.exists(out)) read.delim(out, check.names = FALSE, quote = "", stringsAsFactors = FALSE, encoding = "UTF-8") else NULL
   r$svg <- if (file.exists(svg)) paste(readLines(svg, warn = FALSE), collapse = "\n") else NULL
   r
 }
@@ -150,6 +150,21 @@ expect(setequal(r$tab$contrast, c("B vs A", "C vs A")), "condition rows must be 
 b <- r$tab[r$tab$model == "abundance" & r$tab$contrast == "B vs A", ]
 expect(sum(b$Feature %in% genus(1:10) & b$qval < 0.1, na.rm = TRUE) >= 8, "features 1-10 (4x in B) should have q < 0.1 for B vs A")
 
+# 4a. A level in two lines and one with a tab in it, each after a double quote, as Excel writes them: the rows of B and C, under the new names. MaAsLin 3
+#     writes a double quote as \", also before a line end or a tab, into the table that the script reads, and the second level ends in a backslash.
+#     An accent must do no harm there in a C locale either. In our own table, each row is in one line
+odd <- file.path(tmp, "odd_levels.txt"); writeLines(gsub("\tC\t", "\t\"C\"\"\tx\\\"\t", gsub("\tB\t", "\t\"B\u00e9 6\"\"\n\"\"x\"\"\"\t", readLines(map), fixed = TRUE), fixed = TRUE), odd, useBytes = TRUE)
+in_c <- function(script, args) { f <- tempfile(); list(status = system2("Rscript", c("--vanilla", shQuote(script), args), stdout = f, stderr = f, env = c(r_libs_env(), "LC_ALL=C")), stdout = character(), stderr = readLines(f, warn = FALSE)) }
+for (run in c(run_script, in_c)) {
+  q <- run_ca("condition", name = "odd_levels_out", mapping = odd, run = run); expect(q$status == 0, failed("levels with double quotes", q))
+  expect(identical(q$tab$contrast, unname(c("B vs A" = "B\u00e9 6\" \"x\" vs A", "C vs A" = "C\" x\\ vs A")[r$tab$contrast])) && identical(q$tab[names(q$tab) != "contrast"], r$tab[names(r$tab) != "contrast"]),
+         paste("levels with double quotes must give the rows of B and C", if (identical(run, in_c)) "in a C locale", ";", nrow(q$tab), "rows instead of", nrow(r$tab)))
+}
+# Two levels that differ only by the line end stay two levels, next to a reference level in two lines
+odd <- file.path(tmp, "alike_levels.txt"); writeLines(gsub("\tC\t", "\t\"B\nx\"\t", gsub("\tB\t", "\tB x\t", gsub("\tA\t", "\t\"A\nx\"\t", readLines(map), fixed = TRUE), fixed = TRUE), fixed = TRUE), odd)
+q <- run_ca("condition", name = "alike_levels_out", mapping = odd); expect(q$status == 0, failed("two levels that differ only by a line end", q))
+expect(identical(q$tab$contrast, unname(c("B vs A" = "B x vs A x", "C vs A" = "B x.1 vs A x")[r$tab$contrast])) && identical(q$tab[names(q$tab) != "contrast"], r$tab[names(r$tab) != "contrast"]), "two levels that differ only by a line end must stay two levels")
+
 # 4b. A row that MaAsLin 3 flags in the error column keeps its q-value in the table but is neither counted nor plotted.
 #     feat030 is made about 17x more abundant in B and present in 16/20 B samples against 6/20 in A and in C, so its
 #     prevalence row (B vs A) has q < 0.1 and the note "Prevalence association possibly induced by stronger abundance
@@ -283,12 +298,14 @@ expect(r1$status == 0 && r2$status == 0, failed("10: the legacy keys and the for
 expect(identical(colnames(r2$tab), c(cols, "contrast", "error", "term")) && all(r2$tab$term == "probing_depth"), "10: 11 columns, term last")
 expect(identical(r1$tab[, 1:10], r2$tab[, 1:10]), "10: the formula age + smoking + (1 | subject_ID) must give the legacy table, to the last bit")
 
-# 11. an interaction with the variable is a term of its own: its rows, contrasts and q-values (BH within each term)
-r <- run_cf("probing_depth", "smoking + probing_depth:smoking + (1 | subject_ID)", name = "ix")
+# 11. an interaction with the variable is a term of its own: its rows, contrasts and q-values (BH within each term). A level of the partner in two lines
+#     must not cut these rows
+two <- file.path(tmp, "partner.txt"); writeLines(gsub("\tyes\t", "\t\"yes\nnow\"\t", readLines(map), fixed = TRUE), two)
+r <- run_cf("probing_depth", "smoking + probing_depth:smoking + (1 | subject_ID)", name = "ix", mapping = two)
 expect(r$status == 0, failed("11: probing_depth:smoking", r))
 expect(identical(unique(r$tab$term[r$tab$model == "abundance"]), c("probing_depth", "probing_depth:smoking")), "11: the main effect first, then the interaction")
 expect(all(grepl("^per SD \\([0-9.]+\\) at smoking = no \\(reference\\)$", r$tab$contrast[r$tab$term == "probing_depth"])) &&
-       all(grepl("^per SD \\([0-9.]+\\), by smoking \\(yes vs no\\)$", r$tab$contrast[r$tab$term == "probing_depth:smoking"])), "11: the contrasts name the reference and the partner")
+       all(grepl("^per SD \\([0-9.]+\\), by smoking \\(yes now vs no\\)$", r$tab$contrast[r$tab$term == "probing_depth:smoking"])), "11: the contrasts name the reference and the partner")
 expect(all(vapply(unique(r$tab$term), function(t) bh_within(r$tab[r$tab$term == t, ]), logical(1))), "11: q-values are BH within each term")
 expect(any(startsWith(r$log, "probing_depth:smoking, abundance model: 120 features tested")), "11: the log counts the interaction's associations")
 

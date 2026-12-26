@@ -50,7 +50,7 @@ src_samples = design$sample[design$SourceSink == "source"]
 own = design[src_samples, "Env"]
 envs = sort(unique(own))
 srcs = c(envs, "Unknown")
-raw = do.call(rbind, lapply(parsed$args, read.delim, check.names = FALSE,
+raw = do.call(rbind, lapply(parsed$args, read.delim, quote = "", check.names = FALSE,
                             colClasses = c(analysis = "character", run = "integer", sample = "character", source = "character", proportion = "numeric")))
 if (length(bad <- setdiff(raw$source, srcs))) stop("Unexpected sources in the run files: ", first_n(bad), call.=FALSE)
 

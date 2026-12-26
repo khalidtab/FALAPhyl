@@ -165,6 +165,10 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
   r <- falaphyl_custom_methods$CPLM(rel, pred)
   expect(nrow(r) == nrow(ct) && identical(colnames(r), cols), "CPLM output contract")
   expect(all(r$Method == "CPLM"), "CPLM Method label changed")
+  # a group with a double quote in its name: the same results (the fits draw random numbers, hence the seed). Tweedieverse writes
+  # the name as it is into the table that .da_tweedie() reads
+  set.seed(7); r <- falaphyl_custom_methods$CPLM(rel, pred); set.seed(7); q <- falaphyl_custom_methods$CPLM(rel, factor(pred, labels = c("A", "B 6\" tube")))
+  expect(identical(q, r), paste("CPLM with a double quote in the name of a group:", sum(is.na(q$logFC)), "of", nrow(q), "features have no logFC"))
 }
 
 # capture_run() returns the value (or the error text) and the messages (stderr) of `expr`.

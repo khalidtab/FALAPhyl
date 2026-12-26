@@ -289,6 +289,11 @@ for (k in c("all", "table")) {
   run("plot_dunns_heatmap.R", c("-i", path(k), "-g", "condition", "-o", path(k, ".svg")))
 }
 expect(has(lines_of(path("all.svg")), ">near_differ</text>") && identical(lines_of(path("all.svg")), lines_of(path("table.svg"))), "6: the lines above the table must not change the heatmap")
+# A double quote in the name of a group: Dunn.R writes the name as it is, so the heatmap must read it so, and draw every comparison
+dir.create(path("quote")); for (f in list.files(path("table"))) writeLines(gsub("B", "B 6\"", readLines(path("table/", f)), fixed = TRUE), path("quote/", f))
+run("plot_dunns_heatmap.R", c("-i", path("quote"), "-g", "condition", "-o", path("quote.svg")))
+drawn <- function(k) sum(lengths(regmatches(l <- readLines(path(k, ".svg")), gregexpr("<(text|rect) ", l))))
+expect(drawn("quote") == drawn("table"), paste("6: with a double quote in the name of a group, the heatmap must have as many parts as without:", drawn("quote"), "and", drawn("table")))
 
 unlink(tmp, recursive = TRUE)
 

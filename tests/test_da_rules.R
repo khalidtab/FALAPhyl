@@ -275,7 +275,7 @@ chain <- function(name, ids = map[[1]], m = map, extra = character(), whole = FA
   step("filter_biom.R", c("-i", f("test.tsv"), "-m", f("test.txt"), "-o", f("filtered.tsv")))
   r <- step("pairwise_biom.R", c("-i", f("filtered.tsv"), "-m", f("test.txt"), "-g", "condition", "-o", f("split")))
   out <- list(files = list.files(file.path(d, "split")), said = r$stderr)
-  side <- function(ext) read.delim(file.path(d, "split", paste0("A!B.", ext)), colClasses = "character", check.names = FALSE, quote = "")
+  side <- function(ext) read.delim(file.path(d, "split", paste0("A!B.", ext)), colClasses = "character", check.names = FALSE)   # as the scripts read them
   out$counts <- side("tsv"); out$map <- side("txt")
   if (whole) {
     job <- c("-i", f("split/A!B.tsv"), "-m", f("split/A!B.txt"), "-c", "condition", "-s", "0", "-r", "0", "-a", "0")
@@ -309,6 +309,12 @@ odd <- as.character(1:16); same_split(chain("numbers", odd), odd, "the IDs 1 to 
 # IDs that are no names in R, with QIIME 2's row of types, an apostrophe in a cell and a last column without a name
 odd <- c(sprintf("S-%02d", 1:8), paste0(9:16, "A")); m <- map; m$Env[3] <- "Crohn's"; m[[" "]] <- ""
 same_split(chain("hyphens", odd, m, paste(c("#q2:types", rep("categorical", ncol(m) - 1)), collapse = "\t")), odd, "the IDs S-01, S-02 ..., 9A, 10A ... with a row of types and an apostrophe")
+# Cells as Excel writes them when they have a double quote, a tab or a line end in them, also in a column that no setting names
+m <- map; m$Env[c(3, 7)] <- '"6"" tube"'; m$Env[5] <- '"left\nside"'; m$Env[12] <- '"left\tside"'
+x <- chain("excel", m = m, whole = TRUE); same_split(x, map[[1]], "cells in double quotes")
+expect(identical(x$map$Env[match(map[[1]][c(3, 5, 7, 12)], x$map[[1]])], c('6" tube', "left\nside", '6" tube', "left\tside")), paste("7: the comparison must have the values of these cells:", paste(x$map$Env, collapse = " | ")))
+for (i in 1:4) expect(identical(x$tables[[i]], plain$tables[[i]]), paste("7: with cells in double quotes, a result table differs from the one of the plain copy:", c("DA_test.R", "DA_effectsize.R", "DApair_test.R", "DApair_effectsize.R")[i]))
+m <- map; m$Env[5] <- '"left\nside"'; same_split(chain("line_end", m = m), map[[1]], "a cell with a line end, and no double quote in any value")
 # A sample that only one of the two files has is named: with a note when it is not in the table, with a stop when it is not in the mapping file
 x <- chain("absent", c(map[[1]], "S99"), rbind(map, map[16, ])); same_split(x, map[[1]], "a mapping file with a sample that the table does not have")
 expect(length(grep("NOTE.*S99", x$said)) == 1 && !length(grep("NOTE", plain$said)), paste("7: a sample of the mapping file that is not in the table must be named:", paste(x$said, collapse = " | ")))

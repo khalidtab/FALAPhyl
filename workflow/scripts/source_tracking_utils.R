@@ -14,19 +14,20 @@ read_counts <- function(file) {
 }
 
 # Mapping file with every column read as text, so that sample IDs such as 001 stay intact. Values other than the sample
-# IDs are trimmed, and "", "NA" and cells holding only spaces are missing (NA): the design never gets an empty field.
+# IDs are trimmed, and "", "NA" and cells holding only spaces are missing (NA): the design never gets an empty field. A value in
+# two lines, as Excel writes it, gets a space there: the tables made from it have one line for each row.
 # Rows below the header whose first cell begins with # (QIIME 2's #q2:types) and columns without a name are not read.
 read_map <- function(file) {
   m <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   names(m)[1] <- "SampleID"
   m <- m[!startsWith(m$SampleID, "#") %in% TRUE, c(TRUE, nzchar(trimws(names(m)))[-1]), drop = FALSE]
-  m[-1] <- lapply(m[-1], function(x) { x <- trimws(x); x[x %in% c("", "NA")] <- NA; x })
+  m[-1] <- lapply(m[-1], function(x) { x <- gsub("[\t\r\n]+", " ", trimws(x)); x[x %in% c("", "NA")] <- NA; x })
   m
 }
 
 # Design written by source_tracking_design.R: sample, SourceSink (source | sink), Env, id, depth
 read_design <- function(file) {
-  d <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = "NA")
+  d <- read.delim(file, quote = "", check.names = FALSE, colClasses = "character", na.strings = "NA")
   names(d)[1] <- "sample"
   d$depth <- as.numeric(d$depth)
   rownames(d) <- d$sample

@@ -172,7 +172,8 @@ add = function(txt, prefix = NULL, as_factor = FALSE) {  # the safe name of the 
   if (is.character(x)) x = factor(x, levels = formula_levels(x))
   if (inherits(x, "AsIs")) class(x) = setdiff(class(x), "AsIs")
   if (is.factor(x)) {
-    x = droplevels(x); meta[[nm]] <<- unname(x); info[[nm]] <<- list(kind = "factor", text = txt, ref = levels(x)[1], levels = levels(x))
+    x = droplevels(x); attr(x, "levels") = make.unique(gsub("[\t\r\n]+", " ", levels(x)))   # a level in two lines, as Excel writes it, would cut the rows of our table, and fit_m3() misreads a double quote before a tab
+    meta[[nm]] <<- unname(x); info[[nm]] <<- list(kind = "factor", text = txt, ref = levels(x)[1], levels = levels(x))
   } else if (NCOL(x) > 1) {
     cn = paste0(sub("_$", "", nm), c(letters, LETTERS)[seq_len(ncol(x))], "_")
     for (j in seq_len(ncol(x))) { meta[[cn[j]]] <<- unname(x[, j]); info[[cn[j]]] <<- list(kind = "basis", text = txt, j = j) }
@@ -282,7 +283,11 @@ fit_m3 = function(formula, small) {
                plot_summary_plot = FALSE, plot_associations = FALSE, save_models = FALSE, cores = 1, verbosity = "WARN"),
       message = function(m) if (grepl("boundary (singular) fit", conditionMessage(m), fixed=TRUE)) { n_singular <<- n_singular + 1; invokeRestart("muffleMessage") },
       warning = function(w) if (grepl("has moved to the reformulas package", conditionMessage(w), fixed=TRUE)) invokeRestart("muffleWarning"))  # lme4 2.x notice (findbars, nobars), not actionable here
-    read.delim(file.path(out_dir, "all_results.tsv"), check.names = FALSE, stringsAsFactors = FALSE,
+    # MaAsLin 3 writes the level 6" tube as "6\" tube", which R reads only as "6"" tube". Not before a tab: a level can end in a backslash.
+    # As bytes, so that an accent stays as it is in every locale
+    results_file = file.path(out_dir, "all_results.tsv")
+    writeLines(gsub('\\\\"(?!\t)', '""', readLines(results_file), perl = TRUE, useBytes = TRUE), results_file, useBytes = TRUE)
+    read.delim(results_file, check.names = FALSE, stringsAsFactors = FALSE,
                colClasses = c(feature = "character", value = "character", error = "character"))
   }, finally = unlink(out_dir, recursive = TRUE))
 }

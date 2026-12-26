@@ -8,7 +8,7 @@
 set.seed(1234)
 suppressWarnings(suppressMessages(library(optparse)))
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
-source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))
+for (f in c("model_utils.R", "qc_utils.R")) source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", f))
 
 option_list = list(
   make_option(c("-t", "--task"), type="character", default=NULL, help="diagnose | correct"),
@@ -202,22 +202,14 @@ diagnose = function() {
   for (w in warn) message("WARNING: ", w)
 }
 
-# `biom convert --to-tsv` layout: optional comment line(s), "#OTU ID" header, features x samples. The feature names are read
-# as text: as numbers, 0001 would be 1.
-read_features = function(f) {
-  l = readLines(f, warn = FALSE); l = l[!grepl("^# ", l)]
-  n = length(strsplit(l[1], "\t", fixed = TRUE)[[1]])
-  as.matrix(read.delim(text = l, quote = "", comment.char = "", check.names = FALSE, row.names = 1, colClasses = c("character", rep(NA, n - 1))))
-}
-
 correct = function() {
   if (is.null(opt$mapping_out)) stop("-a is required for -t correct.", call.=FALSE)
   suppressWarnings(suppressMessages(library(MMUPHin)))
   X = read_features(opt$input)
   mod = prepare(colnames(X), c(groups, batch))
   if (any(!mod$keep)) message("WARNING: ", sub("^# ", "", mod$header), "; those samples are left out of the corrected table and its mapping file.")
-  l = readLines(opt$mapping, warn = FALSE)   # the mapping lines of the corrected samples, copied unchanged, but in UTF-8
-  for (i in which(!validUTF8(l))) {          # cell by cell, as read_mapping() does it: the other cells of a line can be in UTF-8
+  l = mapping_rows(opt$mapping)       # the mapping rows of the corrected samples, copied unchanged, but in UTF-8
+  for (i in which(!validUTF8(l))) {   # cell by cell, as read_mapping() does it: the other cells of a row can be in UTF-8
     cells = strsplit(paste0(l[i], "\tend"), "\t", fixed = TRUE, useBytes = TRUE)[[1]]; Encoding(cells) = "unknown"   # "end" keeps the empty cells before it
     l[i] = paste(utf8_text(cells[-length(cells)]), collapse = "\t")
   }

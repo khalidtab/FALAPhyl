@@ -157,6 +157,19 @@ expect(r$status == 0 && has(readLines(r$s), "# SourceTracker2 used all reads of 
        !has(readLines(r$s), "rarefied"), paste("no rarefaction:", paste(head(readLines(r$s), 6), collapse = " | ")))
 r <- summarise_runs("sourcetracker2", des_all, c(fs1, fl1), "depth500", depth = 500)
 expect(r$status == 0 && has(readLines(r$s), "rarefied each sink and each collapsed source environment to 500 reads (rarefaction_depth)"), "the depth of the rarefaction")
+# An environment in two lines and with a double quote in its name, as Excel writes it. The design and the runs have it in one line, with the double quote as
+# it is, so the next script must read it so.
+# The runs of FEAST above get the new name here; it is the first of the three, as plaque is
+named <- function(l) gsub("\tplaque\\b", "\t6\" pocket", l); excel <- p("excel.txt"); writeLines(gsub("\tplaque\\b", "\t\"6\"\"\npocket\"", readLines(map)), excel)
+r <- design(p("design_excel.tsv"), excel); expect(r$status == 0 && identical(readLines(p("design_excel.tsv")), named(readLines(des_all))), paste("design with a double quote in an environment:", errtext(r)))
+for (f in c(fs1, fl1)) writeLines(named(readLines(f)), sub("feast", "excel", f, fixed = TRUE))
+r <- summarise_runs("feast", p("design_excel.tsv"), sub("feast", "excel", c(fs1, fl1), fixed = TRUE), "excel", map_file = excel)
+expect(r$status == 0, paste("summary with a double quote in an environment failed:", errtext(r)))
+expect(identical(readLines(r$p), gsub("plaque", "6\" pocket", readLines(p("feast_all_proportions.tsv")), fixed = TRUE)) && identical(readLines(r$l), gsub("plaque", "6\" pocket", readLines(p("feast_all_loo.tsv")), fixed = TRUE)),
+       "the summary must give the shares of plaque under the new name")
+# So it is in every column: a tab would give the design a cell too many, and a line end in a group of compare_by would cut the header of its table
+st <- new.env(); sys.source(sc("source_tracking_utils.R"), envir = st); writeLines(c("#SampleID\tEnv\tcondition", "S01\t\"6\"\"\tpocket\"\t\"B\nx\""), p("cells.txt"))
+expect(identical(unlist(st$read_map(p("cells.txt")), use.names = FALSE), c("S01", "6\" pocket", "B x")), "read_map() must give each value in one line and without tabs")
 
 # ---- 4. FEAST with id_column: two runs give _sd values; a run is reproducible with its seed -------------------------
 # The leave-one-out check ignores id (it pools all sources), so LOO run 1 from section 3 is reused here
