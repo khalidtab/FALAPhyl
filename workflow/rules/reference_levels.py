@@ -61,8 +61,8 @@ def _reference_levels(value):
             raise WorkflowError("%s: YAML read a column name as %s; write the column name in quotes, exactly as the "
                                 "mapping file has it." % (_RL_KEY, _rl_kind(col)))
         if not col.strip() or "\t" in col or "\n" in col or "\r" in col:
-            raise WorkflowError("%s: the column name %r is blank or holds a tab or a line break, which no mapping-file "
-                                "column name can." % (_RL_KEY, col))
+            raise WorkflowError("%s: the column name %r is blank or holds a tab or a line break. If it is like "
+                                "this in the mapping file, write it in one line and without tabs, there and in falaphyl.yaml." % (_RL_KEY, col))
         if (lev is None or lev == "") and ":" in col:
             a, b = col.split(":", 1)
             raise WorkflowError("%s: '%s' has no level; write a space after the colon, e.g. {%s: \"%s\"}."
@@ -83,8 +83,9 @@ def _reference_levels(value):
             raise WorkflowError("%s: YAML read the level of column '%s' as %s; write the level in quotes, exactly as the "
                                 "mapping file has it%s." % (_RL_KEY, col, _rl_kind(lev), hint))
         if not lev.strip() or "\t" in lev or "\n" in lev or "\r" in lev:
-            raise WorkflowError("%s: the level %r of column '%s' is blank or holds a tab or a line break, which no value "
-                                "of a mapping-file column can." % (_RL_KEY, lev, col))
+            raise WorkflowError("%s: the level %r of column '%s' is blank or holds a tab or a line break. If it is like "
+                                "this in the mapping file, write it in one line and without tabs, there and in falaphyl.yaml."
+                                % (_RL_KEY, lev, col))
         if lev == "NA":
             raise WorkflowError("%s: the level of column '%s' is NA, which every reader of the mapping file takes as a "
                                 "missing value, so it cannot be a reference." % (_RL_KEY, col))
@@ -155,7 +156,7 @@ def _reference_mapping_check(refs, samples):
                                    "%s values: %s" % ("their" if len(have) > 1 else "its", ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else ""))
                                    if values else "it has no values",
                                    (" Values are matched exactly, spaces and case included: did you mean '%s'?" % near[0]) if near
-                                   else " Values are matched exactly, spaces and case included." if text and values else ""))
+                                   else " Values are matched exactly, spaces, line breaks and case included." if text and values else ""))
 
 
 REFERENCE_LEVELS = _reference_levels(config.get("reference_levels"))

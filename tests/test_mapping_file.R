@@ -1,8 +1,9 @@
 # workflow/rules/mapping_file.py: the mapping files as the rules read them while Snakemake plans the jobs.
 # Part 1: mapping_table() and mapping_key(), run by Snakemake as the rule files run them; mapping_table() reads a file as
 # read_mapping() (model_utils.R) does. Part 1b: the older rules (alpha, beta, breakdown, paired_alpha, paired_beta) follow the
-# columns that their scripts read. Part 2: real runs. The filtered table and what is made from it follow the samples of
-# the mapping file, and an edit of a column that they do not use runs nothing. Part 3: so it is in a new container too.
+# columns that their scripts read. Part 1c: a double quote that is not around a whole cell stops the run. Part 2: real runs.
+# The filtered table and what is made from it follow the samples of the mapping file, and an edit of a column that they do not
+# use runs nothing. Part 3: so it is in a new container too.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
 if (!exists("run_script")) source(file.path(root, "tests", "helpers.R"))
 source(file.path(root, "workflow", "scripts", "model_utils.R"))
@@ -147,6 +148,107 @@ for (n in names(want)) {
   keys <- unlist(found[[n]]); changed <- setdiff(names(keys)[keys != keys[["before"]]], "before")
   expect(length(keys) && identical(changed, want[[n]]), paste0("1b: ", n, " must run again after an edit of ", paste(want[[n]], collapse = ", "), "; it does after ", paste(changed, collapse = ", ")))
 }
+
+# ---- 1c. Double quotes: only around a whole cell, as Excel writes them -----------------------------------------------------
+# read.csv() and read.delim() take any other one as the beginning of quoted text, up to the next one: the samples in between are gone without
+# a word. So stray_quotes() must find all of them, with line and cell, and Snakemake must stop. A sample is named after its line: S3 is in line 3
+d <- file.path(tmp, "quotes"); dir.create(file.path(d, "data", "folder.txt"), recursive = TRUE)
+sheet <- function(cells = character()) {  # the table with other cells; their names are line.column
+  m <- rbind(c("#SampleID", "site", "condition", "note"), cbind(paste0("S", 2:7), "swab", c("A", "B"), "none"))
+  for (n in names(cells)) { at <- as.integer(strsplit(n, ".", fixed = TRUE)[[1]]); m[at[1], at[2]] <- cells[[n]] }
+  m
+}
+write_sheet <- function(name, m, eol = "\n", end = eol) put(name, paste0(paste(if (is.matrix(m)) apply(m, 1, paste, collapse = "\t") else m, collapse = eol), end), "")
+as_r_reads <- function(name) { m <- suppressWarnings(read.delim(file.path(d, "data", paste0(name, ".txt")), header = FALSE, colClasses = "character", na.strings = character())); unname(as.matrix(m)) }
+cells_at <- function(at, text) setNames(rep(text, length(at)), at)
+# Cells in double quotes as a whole, and the text that they stand for, at the end and in the middle of a line
+right <- c('"deep site"' = "deep site", '"6"" tube"' = '6" tube', '"""deep"" site"' = '"deep" site', '""""' = '"', '""' = "", '"deep\n(6"")\nsite"' = 'deep\n(6")\nsite', '"deep\tsite"' = "deep\tsite", '"\tdeep site"' = "\tdeep site", '"\t0012"' = "\t0012", '"6""\ttube"' = '6"\ttube', "Crohn's" = "Crohn's")
+for (i in seq_along(right)) for (eol in c("\n", "\r\n")) write_sheet(paste0("right", i, if (eol != "\n") "_windows"), sheet(cells_at(c("3.4", "5.2", "5.4"), names(right)[i])), eol)
+# Every other double quote, once, in two lines, in two lines that follow each other, and in two cells of one line. The one without an end
+# is long: a pattern with repeats in repeats, such as (?:[^"]+|"")*, needs hours for it
+wrong <- c('6" tube', 'tube 6"', 'the "deep" site', '"deep" site', 'site "deep"', '6" x 4"', '"deep site of the second visit, left', '6""', '"', ' "deep"', '"deep" ', '"6\\" tube"')
+places <- list(once = "3.4", middle = "3.2", twice = c("3.4", "5.4"), below = c("3.4", "4.4"), beside = c("3.2", "3.3"))
+found <- list()                           # what the check must find: a line and a cell each
+for (i in seq_along(wrong)) for (p in names(places)) {
+  name <- paste0("wrong", i, "_", p); m <- sheet(cells_at(places[[p]], wrong[i])); write_sheet(name, m, if (p == "twice") "\r\n" else "\n")
+  expect(!identical(as_r_reads(name), m), paste("1c: R reads this file as it is meant, so it need not stop the run:", name))
+  found[[name]] <- lapply(places[[p]], function(at) list(as.integer(substr(at, 1, 1)), wrong[i]))
+}
+other <- function(name, m, ..., eol = "\n", end = eol) { write_sheet(name, m, eol, end); found[[name]] <<- list(...) }
+other("pieces", sheet(c("3.4" = '"deep', "5.4" = 'site"')), list(3L, '"deep'), list(5L, 'site"'))
+other("pieces_beside", sheet(c("3.2" = '"deep', "3.3" = 'site"')), list(3L, '"deep'), list(3L, 'site"'))  # with a cell more in the line, this would be one cell with a tab in it
+other("next_to_right", sheet(c("3.4" = '"6"" tube"', "5.4" = '6" tube', "6.4" = '"a, b"')), list(5L, '6" tube'))
+other("over_a_right_one", sheet(c("3.4" = '"deep site', "5.4" = '"a, b"')), list(3L, '"deep site'))
+other("header", sheet(c("1.4" = 'tube 6"')), list(1L, 'tube 6"'))
+other("sample_id", sheet(c("3.1" = 'S"3')), list(3L, 'S"3'))
+other("last_line", sheet(c("7.4" = '6" tube')), list(7L, '6" tube'), end = "")
+other("old_mac", sheet(c("5.4" = '6" tube')), list(5L, '6" tube'), eol = "\r")
+other("after_a_line_break", sheet(c("3.4" = '"deep\n\nsite"', "5.4" = '6" tube')), list(7L, '6" tube'))    # the line of a text editor
+other("short_lines", c("#SampleID\tsite\tcondition\tnote", "S2\tswab", 'S3\t"', "S4\tswab", 'S5\t"', 'S6\t"deep\tsite"'), list(3L, '"'), list(5L, '"'), list(6L, '"deep'), list(6L, 'site"'))
+other("empty_first_line", c("", apply(sheet(c("3.4" = '6" tube')), 1, paste, collapse = "\t")), list(4L, '6" tube'))
+other("header_break", sheet(c("1.2" = '"site\n(mouth)"', "3.2" = '"deep', "3.3" = 'site"')), list(4L, '"deep'), list(4L, 'site"'))
+other("after_a_tab", sheet(c("3.4" = '"deep\tsite" left')), list(3L, '"deep'), list(3L, 'site" left'))
+other("beside_a_tab", sheet(c("3.2" = '"deep\tsite"', "3.3" = '6" x 4"', "3.4" = '"deep site of the second visit, left')), list(3L, '6" x 4"'), list(3L, '"deep site of the second visit, left'))
+ditto <- apply(sheet(c("3.2" = '"', "3.3" = '"')), 1, paste, collapse = "\t")                               # no cell with a tab in it, also when the line has a cell too many
+for (more in c("", "remark")) other(paste0("long_line", more), replace(ditto, 3, paste0(ditto[3], "\t", more)), list(3L, '"'), list(3L, '"'))
+other("long_line_apart", sheet(c("3.2" = '"', "3.4" = '"\tremark')), list(3L, '"'), list(3L, '"'))
+other("rows_or_a_cell", sheet(c("3.4" = '"a\tb\nc"')), list(3L, '"a'), list(4L, 'c"'))                    # a tab and a line end in one cell: it can also be the rest of a line and the next one
+other("comment_row", append(apply(sheet(), 1, paste, collapse = "\t"), '#6" tubes from here on', 3), list(4L, '#6" tubes from here on'))   # the tables leave this row out, but R's quoted text begins in it
+other("no_id_name", sheet(c("1.1" = "", "3.2" = '"deep', "3.3" = 'site"')), list(3L, '"deep'), list(3L, 'site"'))   # the header begins with a tab, as write.table(col.names = NA) writes it
+other("windows_1252", sub("Z", "\xe9", c("#SampleID\tnote", 'S2\t6" cafZ'), fixed = TRUE, useBytes = TRUE), list(2L, '6" caf\u00e9'))
+all_quoted <- sheet(); all_quoted[] <- paste0('"', all_quoted, '"'); write_sheet("all_quoted", all_quoted, end = "")  # as R's write.table() writes it, here without the last line end
+write_sheet("all_quoted_bom", c(paste0("\xef\xbb\xbf", paste(all_quoted[1, ], collapse = "\t")), apply(all_quoted[-1, ], 1, paste, collapse = "\t")))
+# what the jobs cannot use anyway: "Unicode Text" of Excel, and a file with commas (as R's write.csv() writes it), where every line looks like one cell
+writeBin(as.raw(unlist(lapply(charToRaw(paste(apply(all_quoted, 1, paste, collapse = "\t"), collapse = "\n")), c, as.raw(0)))), file.path(d, "data", "utf16.txt")); write_sheet("commas", apply(all_quoted, 1, paste, collapse = ","))
+writeLines(c('import json, os', sprintf('include: "%s"', file.path(root, "workflow", "rules", c("config_checks.py", "mapping_file.py"))),
+             'names = [f[:-4] for f in sorted(os.listdir("data"))] + ["missing"]', 'json.dump({n: stray_quotes(n) for n in names}, open("found.json", "w"))', 'rule all:'), file.path(d, "Snakefile"))
+r <- run_smk(d, "-n --cores 1 all")
+expect(r$status == 0, paste("1c: Snakemake failed:", show(r)))
+got <- jsonlite::fromJSON(file.path(d, "found.json"), simplifyVector = FALSE)
+as_shown <- function(x) paste(vapply(x, function(l) paste0("line ", l[[1]], ": ", encodeString(l[[2]])), ""), collapse = "; ")
+for (name in names(found)) expect(identical(lapply(got[[name]], function(l) list(l[[1]], enc2utf8(l[[2]]))), lapply(found[[name]], function(l) list(l[[1]], enc2utf8(l[[2]])))), paste0("1c: ", name, ": must find ", as_shown(found[[name]]), "; it found ", as_shown(got[[name]])))
+passed <- setdiff(names(got), names(found)); expect(length(passed) == 2 * length(right) + 6, paste("1c: the files that must pass:", paste(passed, collapse = ", ")))
+for (name in passed) expect(!length(got[[name]]), paste0("1c: ", name, " is right, but the check found ", as_shown(got[[name]])))
+for (i in seq_along(right)) for (name in paste0("right", i, c("", "_windows"))) expect(identical(as_r_reads(name), sheet(cells_at(c("3.4", "5.2", "5.4"), right[[i]]))), paste("1c: R must read this cell as it is meant:", names(right)[i]))
+# the whole workflow: it stops before any job, also for a column that no setting names
+d <- file.path(tmp, "stop"); dir.create(file.path(d, "data"), recursive = TRUE)
+invisible(file.symlink(file.path(root, "workflow"), file.path(d, "workflow"))); invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), file.path(d, "data")))
+with_note <- function(name, note, lines) { writeLines(paste0(full, "\t", replace(rep("standard", length(full)), c(1, lines), c("note", rep_len(note, length(lines))))), file.path(d, "data", paste0(name, ".txt"))); file.create(file.path(d, "data", paste0(name, ".biom"))) }
+invisible(c(with_note("plain", "standard", 11), with_note("2024", '"6"" tube"', c(11, 15)), with_note("inch", '50% in a 6" tube', c(11, 15)), with_note("many", '"', 21:27), with_note("plain_decontam", '6" tube', 12),
+            with_note("long", vapply(list(c(rep("a", 100), 'the "deep" site', rep("z", 100)), c('6" tube', rep("z", 100))), paste, "", collapse = " "), 8:9)))
+stops <- function(samples, more = "") run_smk(d, sprintf("-s workflow/snakefile --configfile data/falaphyl.yaml --cores 1 --config 'mysample=[%s]' %s -- alpha", samples, more))
+names_cell <- function(r, file, line, cell) any(grepl(paste0("data/", file, ".txt"), r$out, fixed = TRUE)) && any(grepl(paste0("line ", line, "\\b.*", cell), r$out))
+before <- list.files(d, recursive = TRUE, include.dirs = TRUE); r <- stops("plain, inch")
+expect(r$status != 0 && names_cell(r, "inch", 11, '6" tube') && names_cell(r, "inch", 15, '6" tube') && !any(grepl(" more, ", r$out, fixed = TRUE)) && identical(list.files(d, recursive = TRUE, include.dirs = TRUE), before), paste("1c: a stray double quote must stop the run before any job, with file, line and cell:", show(r)))
+r <- stops("many", "'reference_levels={condition: \"C\"}'"); expect(r$status != 0 && names_cell(r, "many", 21, '"') && names_cell(r, "many", 25, '"') && !any(grepl("line 26", r$out)) && any(grepl("and 2 more, the last one in line 27", r$out, fixed = TRUE)), paste("1c: the message names five cells, and how many more there are (R would only say that the level C is not in the file):", show(r)))
+r <- stops("long", "-n"); expect(r$status != 0 && names_cell(r, "long", 8, ' \\.\\.\\.[a ]+ the "deep" site [z ]+\\.\\.\\.$') && names_cell(r, "long", 9, ' 6" tube z [z ]+\\.\\.\\.$') && all(nchar(grep("line [89]:", r$out, value = TRUE)) < 120), paste("1c: of a long cell, the message shows what is around the double quote:", show(r)))
+for (s in c("2024", "[plain, 2024]")) { r <- run_smk(d, sprintf("-s workflow/snakefile --configfile data/falaphyl.yaml --cores 1 -n --config 'mysample=%s' -- alpha", s))   # without [ ], 2024 is a number
+  expect(r$status == 0 && any(grepl(paste0("^filter_biom +", if (s == "2024") 1 else 2, "$"), r$out)), paste("1c: cells that Excel quotes must not stop the run, nor a file that is not in mysample:", s, show(r))) }
+for (s in c("inch_decontam", "plain_batchcorrected, inch_decontam_batchcorrected")) { r <- stops(s, "'decontam={enabled: true}' -n"); expect(r$status != 0 && names_cell(r, "inch", 11, '6" tube'), paste("1c: a mapping file that is made in the same run is as good as the one it is made from:", s, show(r))) }
+for (s in c("plain_decontam", "plain_decontam_batchcorrected")) { r <- stops(s, "-n"); expect(r$status != 0 && names_cell(r, "plain_decontam", 12, '6" tube'), paste("1c: and it counts itself, also when the file it is made from is right:", s, show(r))) }
+for (block in c("{inch}", "{inch: }")) { r <- run_smk(d, sprintf("-s workflow/snakefile --configfile data/falaphyl.yaml --cores 1 -n --config 'mysample=%s' -- alpha", block)); expect(r$status != 0 && names_cell(r, "inch", 11, '6" tube'), paste("1c: mysample as a block has the names as its keys:", block, show(r))) }
+# How to make the results again, for they can lack samples, and Snakemake does not see it: from the user's own files, as a table that decontam or the batch correction made can lack them too
+# There, FALAPhyl makes such a table again only while decontam (or the batch correction) is switched on, and README has the user switch the batch correction off for the runs on it
+again <- function(r, own = "inch", made = "", on = "") sum(endsWith(r$out, sprintf("samples can be missing from them%s. To make them again, copy %s.biom, the corrected %s.txt and falaphyl.yaml into a new folder and start there%s.", made, own, own, on)))
+switched <- function(switches, copies) sprintf(", with %s in falaphyl.yaml (otherwise FALAPhyl does not make %s again)", switches, copies)
+alone <- function(r, copy, on) sum(r$out == sprintf("If FALAPhyl made data/%s.txt, do not correct it, as samples can be missing from %s.biom. Instead, start in a new folder from the biom file and the mapping file that it was made from%s. The rest of this message is for a file that you made yourself.", copy, copy, on))
+r <- stops("inch", "-n"); expect(!any(grepl("make them again|has no stray double quotes|start there", r$out)), paste("1c: a folder without results and copies needs no advice on them:", show(r)))
+expect(any(r$out == "Write each value in one line and without double quotes, for example 6 inch tube. Where a \" stands for the value above, write that value. Use a text editor, or correct your own spreadsheet and save it as a text file again: a spreadsheet program that opens this file can hide the samples between two of these quotes in one cell."), paste("1c: the message must say what to write, and where to correct the file, as such a program loses the hidden samples when it saves the file:", show(r)))
+invisible(c(with_note("inch_decontam", '6" tube', 11), with_note("soil_decontam", '6" tube', 11), with_note("sand_decontam_batchcorrected", '6" tube', 11)))
+r <- stops("inch_decontam", "-n"); expect(names_cell(r, "inch", 15, '6" tube') && again(r, made = " and from inch_decontam.biom", on = switched("enabled: true under decontam", "inch_decontam.biom")) == 1, paste("1c: with files that an earlier version made, the message must start from the user's own:", show(r)))
+r <- stops("soil_decontam", "-n"); expect(names_cell(r, "soil_decontam", 11, '6" tube') && !any(grepl("make them again", r$out)) && alone(r, "soil_decontam", switched("enabled: true under decontam", "soil_decontam.biom")) == 1, paste("1c: without the file that it was made from, a file with such a name can be an old copy or the user's own:", show(r)))
+r <- stops("sand_decontam_batchcorrected", "-n"); expect(alone(r, "sand_decontam_batchcorrected", switched("enabled: true under decontam and correct: true under batch", "sand_decontam_batchcorrected.biom")) == 1, paste("1c: a copy that went through both steps needs both switches:", show(r)))
+invisible(c(with_note("plain_decontam_batchcorrected", "standard", 11), with_note("2024_decontam", "standard", 11), with_note("2024_decontam_batchcorrected", '6" tube', 11)))
+for (s in c("plain_decontam", "plain_decontam_batchcorrected", "2024_decontam_batchcorrected")) { r <- stops(s, "-n"); dir.create(file.path(d, "data", "tsv"), showWarnings = FALSE)   # the first one without results, and the others with them
+  own <- sub("_.*", "", s); copy <- sub("^plain_.*", "plain_decontam", s)
+  expect(!any(grepl("the corrected", r$out)) && any(grepl(sprintf("data/%s.txt has no stray double quotes. So if FALAPhyl made data/%s.txt from it, do not correct this copy, as samples can be missing from %s.biom.", own, copy, copy), r$out, fixed = TRUE)) &&
+  any(endsWith(r$out, sprintf("Instead, copy %s.biom, %s.txt and falaphyl.yaml into a new folder and start there%s.", own, own, switched(paste0("enabled: true under decontam", if (s != "plain_decontam") " and correct: true under batch"), paste0(s, ".biom"))))) &&
+  any(startsWith(r$out, sprintf("If you made data/%s.txt yourself: Write each value in one line", copy))), paste("1c: an old copy of a file that is right by now can lack samples, so the message must not have the user correct the copy:", s, show(r))) }
+for (s in c("inch", "soil_decontam")) { r <- stops(paste0(s, ", plain_decontam"), "-n"); expect(again(r, s) == 1, paste("1c: in a folder with results, the message says how to make them again, whatever else is in mysample:", s, show(r))) }
+r <- stops("inch, inch_decontam, inch_batchcorrected, inch_decontam_genus", "-n"); expect(again(r, on = switched("enabled: true under decontam and correct: true under batch", "inch_decontam.biom and inch_batchcorrected.biom")) == 1, paste("1c: so it does when tables that FALAPhyl makes come after the user's own file in mysample, and it names these, not one that the user made:", show(r)))
+r <- stops("soil_decontam_batchcorrected", "-n"); expect(again(r, "soil_decontam", on = switched("correct: true under batch", "soil_decontam_batchcorrected.biom")) == 1 &&
+  alone(r, "soil_decontam", switched("enabled: true under decontam and correct: true under batch", "soil_decontam.biom and soil_decontam_batchcorrected.biom")) == 1, paste("1c: only the copies of the user's own file need a switch, whatever its name:", show(r)))
+r <- stops("missing", "-n"); expect(r$status != 0 && any(grepl("Missing input files", r$out)), paste("1c: a file that is not there is for Snakemake to report:", show(r)))
 
 # ---- 2. Real runs (local R and biom, no conda) -----------------------------------------------------------------------
 # Two samples: `test` is the fixture, and `big` its table six times, so that data/tsv/big.tsv is over 100 kB: Snakemake

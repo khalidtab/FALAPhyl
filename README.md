@@ -36,6 +36,10 @@ Before executing the code, ensure the following:
 
    Sample IDs are text in every target, so they stay as you write them: `001` keeps its zeros, `1.1` and `1.10` are two samples, and IDs such as `S-01` or `1A` are fine. Write an ID in the same way in the biom file and in the mapping file. Give each sample one row in the mapping file: when a sample of the biom file has two, the run stops and names the sample. It also stops when IDs have double quotes in both files, and when an ID in the mapping file has a space before or after it, or an accent in a file that is not in UTF-8. Excel can save a text file this way: when your file has accents, save it as UTF-8 in a text editor. Otherwise accents in the names of groups or columns make targets stop, and some tables lose comparisons. Rows below the header that start with `#`, such as QIIME 2's `#q2:types`, are left out, and so are columns without a name.
 
+   Write each value in one line and without double quotes, also in columns that you do not use: `6 inch tube`, not `6" tube`. Where a `"` stands for the value above, write that value. FALAPhyl stops at the start when it finds such a double quote, and names the file, the line and the value. Correct it in a text editor, or correct your own spreadsheet and save it as a text file again: a spreadsheet program that opens the damaged file can hide the rows between two such double quotes in one cell. FALAPhyl does not stop at a value that Excel put in double quotes when it saved the file (`"6"" tube"`, or a value in two lines), because it reads this right. But in such a file, a `"` alone counts as a value, so its samples get a group called `"`. And a group with a line break in its name is missing from the results of `diff`, `paired_diff`, `breakdown` and `network`, without a message, and the Dunn heatmap of `beta` is wrong for it.
+
+   Versions without this check left samples out of many results, without a clear message: those between two such double quotes, or all below a single one. Their results of `diff`, `paired_diff`, `clinical` and `source_tracking`, and their Dunn heatmap of `beta`, can also be wrong or incomplete when the file comes from Excel and has a value with a double quote or a line break in it. So make the results of such a file again in a new folder, from your own biom file: a `_decontam` or `_batchcorrected` file that an earlier version made can lack samples too. In the new folder, FALAPhyl makes such a file again only with `enabled: true` under `decontam`, or `correct: true` under `batch`, in `falaphyl.yaml`.
+
 3. `falaphyl.yaml`: the file with the input parameters. The `filename` must be listed in there.
 
 To run the pipeline. Run the following command
@@ -56,6 +60,7 @@ Every run of `alpha`, `breakdown`, `diff`, `paired_diff` and `network` starts so
 - a column that `abc2` adjusts for (`covariates` in the config key `abc2`): `diff` and `paired_diff`, when they list `abc2` or `abc2r`
 - a sample that you add, remove, rename or move to another row: everything
 - any edit, also of other columns: `network`, the violin plots of `alpha`, and the analysis modules (entries 9 to 20)
+- a double quote that you take out: not every result that it changes, so start in a new folder instead (see the mapping file above)
 
 Files named after a group that you renamed or removed stay in `data/`. They are results of the old mapping file, so delete them. Do not add `--rerun-triggers mtime` to the command: with it, Snakemake does not see most of these edits. Keep the hidden folder `.snakemake` in your folder. It holds Snakemake's records of how each result was made, and which results were not finished when a container was closed. Without it, Snakemake does not see most of these edits either.
 

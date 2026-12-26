@@ -13,7 +13,7 @@ for _key in ("mysample", "group", "color", "distances", "alpha", "subjectID", "w
     if not isinstance(config.get(_key), (dict, type(None))):
         config[_key] = config_list(config[_key])
 
-include: "rules/mapping_file.py"   # mapping_table() and mapping_key(): the mapping files while Snakemake plans the jobs
+include: "rules/mapping_file.py"   # mapping_table() and mapping_key(): the mapping files while Snakemake plans the jobs. Stops at a stray double quote in them
 include: "rules/formula_scan.py"   # parse-time checks of the model formulas (beta_models, alpha_models, clinical_association)
 include: "rules/reference_levels.py"   # config key reference_levels: checked at parse time; reference_arg() for the rules
 include: "rules/alpha_diversity.smk"

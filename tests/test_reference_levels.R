@@ -472,9 +472,12 @@ if (nzchar(smk)) {
               c("reference_levels: {condition: [A, B]}", "the level of column 'condition' is a list; give one level, the reference"),
               c("reference_levels: {yes: \"no\"}", "YAML read a column name as the boolean true"),
               c("reference_levels: {condition: NA}", "the level of column 'condition' is NA"),
+              c("reference_levels: {condition: \"A\\nb\"}", "the level 'A\\nb' of column 'condition' is blank or holds a tab or a line break. If it is like this in the mapping file, write it in one line and without tabs, there and in falaphyl.yaml."),
+              c("reference_levels: {\"a\\nb\": x}", "the column name 'a\\nb' is blank or holds a tab or a line break. If it is like this in the mapping file, write it in one line and without tabs, there and in falaphyl.yaml."),
               c("reference_levels: condition", "must be a mapping of mapping-file columns to their reference level"),
               c("reference_levels: {Condition: B}", "names column 'Condition', which is not in the mapping file data/test.txt (did you mean 'condition'?)"),
               c("reference_levels: {condition: b}", "column 'condition' has no value 'b' in the mapping file data/test.txt (its values: A, B, C). Values are matched exactly, spaces and case included: did you mean 'B'?"),
+              c("reference_levels: {condition: severe}", "column 'condition' has no value 'severe' in the mapping file data/test.txt (its values: A, B, C). Values are matched exactly, spaces, line breaks and case included."),
               c("reference_levels: {visit: \"7\"}", "column 'visit' has no value '7' in the mapping file data/test.txt (its values: 1, 2, 3)."))
   for (b in bad) {
     s <- smk_run("--list", b[1])
