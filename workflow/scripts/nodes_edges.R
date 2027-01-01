@@ -31,26 +31,26 @@ pvaluethreshold = as.numeric(pvaluethreshold)
 nodesOutput = opt$nodes
 edgesOutput = opt$edges
 
-# Unpack/Melt the correlation matrix table
-myInput = suppressMessages(read_tsv(input))
+# Unpack/Melt the correlation matrix table. The names of the features are text, also when they are numbers
+myInput = suppressMessages(read_tsv(input, col_types = cols(`#OTU ID` = "c")))
 myInput =  as.data.frame(myInput)
 row.names(myInput) = myInput[,1]
 myInput$`#OTU ID` = NULL # by now, row names and column names are the feature ID
 
 myInput = as.matrix(myInput)
 myInput = replace(myInput, lower.tri(myInput, TRUE), NA)
-myInput = reshape2::melt(myInput, na.rm = TRUE)
+myInput = reshape2::melt(myInput, na.rm = TRUE, as.is = TRUE)
 colnames(myInput) = c("Source","Target","corrWeight")
 
 # Unpack/Melt the pvalue matrix table
-mypvalue = suppressMessages(read_tsv(pvalue))
+mypvalue = suppressMessages(read_tsv(pvalue, col_types = cols(`#OTU ID` = "c")))
 mypvalue =  as.data.frame(mypvalue)
 row.names(mypvalue) = mypvalue[,1]
 mypvalue$`#OTU ID` = NULL # by now, row names and column names are the feature ID
 
 mypvalue = as.matrix(mypvalue)
 mypvalue = replace(mypvalue, lower.tri(mypvalue, TRUE), NA)
-mypvalue = reshape2::melt(mypvalue, na.rm = TRUE)
+mypvalue = reshape2::melt(mypvalue, na.rm = TRUE, as.is = TRUE)
 colnames(mypvalue) = c("Source","Target","pvalue")
 
 myTable = merge(myInput,mypvalue)
@@ -71,26 +71,21 @@ row.names(myTable) = NULL # At this point, you have a pairwise table that was fi
 
 tableForModularity = myTable
 tableForModularity = subset(tableForModularity, tableForModularity$weight != 0) # Subset to only correlations that are positive
-tableForModularity = subset(tableForModularity, tableForModularity$Source != "Others") # Remove others so it doesn't mess up the Louvain algorithm
+tableForModularity = subset(tableForModularity, Source != "Others" & Target != "Others") # Remove others so it doesn't mess up the Louvain algorithm. It is the last row of the table, so it stands in Target
+if (nrow(tableForModularity) == 0) stop("In this group, no two features rise and fall together with a correlation of at least ", threshold, " and p < ", pvaluethreshold,
+                                         ", so there is no network to draw. Lower sparcc_corr, or raise sparcc_pvalue, in the config file, or take the group column out of `group` for this target.", call. = FALSE)
 
 myigraph = graph.data.frame(tableForModularity, directed = FALSE)
+set.seed(1234) # newer versions of igraph go through the features in a random order
 myModularity = cluster_louvain(myigraph) #Same method as Gephi
 
 nodesList = cbind(myModularity$names,myModularity$membership)
 colnames(nodesList) = c("Id","Community")
 nodesList = as.data.frame(nodesList)
 
-# To make it easier to do the Zi-Pi calculations for each OTU, copy myTable to another, and append it with the "Target" OTU being the "Source"
+# Each link stands once in the table. The calculations below look for a feature in Source and in Target
 myTable$weight = NULL
-newTable = myTable
-colnames(newTable) = c("Target","Source","corrWeight","pvalue","Type")
-newTable = cbind(newTable$Source,newTable$Target,
-                 newTable$corrWeight,newTable$pvalue,
-                 as.character(newTable$Type))
-colnames(newTable) = c("Source","Target","corrWeight","pvalue","Type")
-newTable = as.data.frame(newTable, stringsAsFactors=FALSE)
-
-myTable2 = rbind(newTable,myTable)
+myTable2 = myTable
 
 #Combine nodesList to the myTable2 to make it easier subset the table
 Source = nodesList %>% as.data.frame()
@@ -103,7 +98,7 @@ colnames(myTable2) = c("Target","Source","Weight","pvalue",
                        "Type","SourceCommunity","TargetCommunity")
 myTable = myTable2
 # Before Zi-Pi plot calculations, a little variable clean up
-rm(myTable2,Source, Target, newTable,myigraph,
+rm(myTable2,Source, Target,myigraph,
    Type,mypvalue,myInput,weight,input,pvalue)
 
 # Create Zi-Pi table
@@ -125,7 +120,7 @@ currentComm = subset(currentComm, TargetCommunity==myComm)
 if (dim(currentComm)[1] == 0){next} #Break out if the current Community has only negative edges to other nodes, or if the node doesn't have any edges to nodes within the same community. These communities don't get reported through this method.
 
 
-uniq_comm_ids = c(unique(currentComm$Source),unique(currentComm$Target))
+uniq_comm_ids = unique(c(currentComm$Source,currentComm$Target)) # each feature once: one that stands in both columns is not two features
 comm_zi = matrix(NA, ncol = 7, nrow = length(uniq_comm_ids)) %>% as.data.frame(.,stringsAsFactors=FALSE)
 colnames(comm_zi) = c("Id","NumOfSourceConnections","NumOfTargetConnections","NumOfConnections","average","STDev","Zi")
 comm_zi$Id = uniq_comm_ids

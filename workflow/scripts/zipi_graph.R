@@ -35,7 +35,7 @@ colnames(zipiTableLabels) = c("Id","Pi","Zi","Community","Label")
 
 PiLabels = filter(zipiTableLabels,Pi>=0.62)
 ZiLabels = filter(zipiTableLabels,Zi>=2.5)
-labeledPoints = rbind(PiLabels,ZiLabels)
+labeledPoints = unique(rbind(PiLabels,ZiLabels)) # a network hub is in both
 unlabeledPoints = subset(zipiTableLabels, !(Id %in% labeledPoints$Id))
 unlabeledPoints$Label = ""
 
@@ -54,7 +54,7 @@ annotations <- data.frame(
 zipiPlot =  ggplot(zipiTableLabels, aes(x = Pi, y = Zi, label = Label)) +
   geom_point(color = "dark blue", position = "jitter") + geom_hline(yintercept = 2.5, color = "dark green", size = 1) + 
   geom_vline(xintercept = 0.62, color = "orange", size = 1) + 
-  labs(x = "Among modules connectivity (Pi)", y = "Within module connectivity (Zi") +
+  labs(x = "Among modules connectivity (Pi)", y = "Within module connectivity (Zi)") +
   geom_text(data=annotations,aes(x=xpos,y=ypos,hjust=hjustvar,vjust=vjustvar,label=annotateText)) +
   geom_label_repel(max.overlaps = 50) +
   labs(title = paste0("ZiPi plot. # of nodes = ", length(zipiTable$Id),", Core = " ,(core*100),"%, Threshold = ",threshold, ", p-value < ",pvalue)) +

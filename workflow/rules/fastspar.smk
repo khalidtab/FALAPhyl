@@ -96,7 +96,8 @@ rule nodes_and_edges: #This script returns nodes and edges that pass the desired
          "Grouping category": "{group}"})
    params:
       pvalue=config["sparcc_pvalue"][0],
-      threshold=config["sparcc_corr"][0]
+      threshold=config["sparcc_corr"][0],
+      corrected="Zi, without Others"   # in nodes_edges.R. For the files of earlier versions, see dunns_ in beta_diversity.smk
    message: "Creating nodes and edges for the calculated SparCC for {wildcards.sample} {wildcards.group} {wildcards.groupcategory}"
    shell:
       "Rscript --vanilla ./workflow/scripts/nodes_edges.R -i {input.corr} -p {input.pvalues} -n {output.nodes} -e {output.edges} -a {params.threshold} -b {params.pvalue} >/dev/null"
