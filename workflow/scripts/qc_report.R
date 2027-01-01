@@ -7,7 +7,7 @@ suppressWarnings(suppressMessages(library(optparse)))
 suppressWarnings(suppressMessages(library(vegan)))
 suppressWarnings(suppressMessages(library(ggplot2)))
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
-source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "qc_utils.R"))
+for (f in c("model_utils.R", "qc_utils.R")) source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", f))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Feature table tsv (features x samples, data/tsv/{sample}.tsv)"),

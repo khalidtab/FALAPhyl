@@ -167,8 +167,15 @@ r <- summarise_runs("feast", p("design_excel.tsv"), sub("feast", "excel", c(fs1,
 expect(r$status == 0, paste("summary with a double quote in an environment failed:", errtext(r)))
 expect(identical(readLines(r$p), gsub("plaque", "6\" pocket", readLines(p("feast_all_proportions.tsv")), fixed = TRUE)) && identical(readLines(r$l), gsub("plaque", "6\" pocket", readLines(p("feast_all_loo.tsv")), fixed = TRUE)),
        "the summary must give the shares of plaque under the new name")
+# A text file from Excel on Windows (Windows-1252) gives what the same file in UTF-8 gives, also with an accent in a column that no setting names, and the log says how it was read
+rows <- sub("$", "\tCrohn\u2019s disease", sub("\tplaque\\b", "\tl\u00e8vre", readLines(map)))
+for (enc in c("UTF-8", "CP1252")) {
+  writeLines(iconv(rows, "UTF-8", enc), p(enc, ".txt"), useBytes = TRUE); r <- design(p(enc, ".tsv"), p(enc, ".txt"))
+  expect(r$status == 0 && sum(grepl("^NOTE: .* is not in UTF-8, so it was read as Windows-1252", r$stderr)) == (enc == "CP1252"), paste("design from a file in", enc, ":", errtext(r)))
+}
+expect(identical(readLines(p("CP1252.tsv")), readLines(p("UTF-8.tsv"))) && any(grepl("l\u00e8vre", readLines(p("UTF-8.tsv"), encoding = "UTF-8"), fixed = TRUE)), "design from a file in Windows-1252")
 # So it is in every column: a tab would give the design a cell too many, and a line end in a group of compare_by would cut the header of its table
-st <- new.env(); sys.source(sc("source_tracking_utils.R"), envir = st); writeLines(c("#SampleID\tEnv\tcondition", "S01\t\"6\"\"\tpocket\"\t\"B\nx\""), p("cells.txt"))
+st <- new.env(); for (f in c("model_utils.R", "source_tracking_utils.R")) sys.source(sc(f), envir = st); writeLines(c("#SampleID\tEnv\tcondition", "S01\t\"6\"\"\tpocket\"\t\"B\nx\""), p("cells.txt"))
 expect(identical(unlist(st$read_map(p("cells.txt")), use.names = FALSE), c("S01", "6\" pocket", "B x")), "read_map() must give each value in one line and without tabs")
 
 # ---- 4. FEAST with id_column: two runs give _sd values; a run is reproducible with its seed -------------------------

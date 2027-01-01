@@ -257,6 +257,37 @@ r <- run_dc("prevalence", mapping = cellm, tag = "cells")
 expect(r$status == 0, paste("decontam.R failed on cells with line ends:", err_of(r)))
 expect(identical(readLines(r$files[3]), unlist(strsplit(paste(rows, notes, sep = "\t")[!id %in% blanks], "\n"))), "the cleaned mapping file must lose the whole rows of the blanks, and keep the others whole")
 
+#      The same file as Excel on Windows saves it (Windows-1252), with accents in the names and the values of the columns in use, in a column that no setting names, and in the ID of a
+#      sample that is not in the table: the results are those of the file in UTF-8, the cleaned mapping file is in UTF-8, as the targets after it need it, and the log has a NOTE
+saved_as <- function(enc, lines) { f <- file.path(tmp, paste0(enc, ".txt")); writeLines(iconv(lines, "UTF-8", enc), f, useBytes = TRUE); f }
+noted <- function(r, enc) sum(grepl("^NOTE: .* is not in UTF-8, so it was read as Windows-1252", r$stderr)) == (enc != "UTF-8")
+accented <- c(gsub("\tno\t", "\tno \u2013 r\u00e9plicat\t", gsub("standard", "Crohn\u2019s", readLines(cellm), fixed = TRUE), fixed = TRUE), "Contr\u00f4le\tA")
+accented[1] <- sub("dna_conc", "DNA (ng/\u00b5l)", sub("neg_control", "contr\u00f4le", accented[1], fixed = TRUE), fixed = TRUE)
+got <- lapply(c("UTF-8", "CP1252"), function(enc) {
+  w <- run_dc("combined", mapping = saved_as(enc, accented), neg = "contr\u00f4le", conc = "DNA (ng/\u00b5l)", tag = enc)
+  expect(w$status == 0 && noted(w, enc), paste("decontam.R on a file with accents in", enc, "failed:", err_of(w)))
+  lapply(w$files, readLines)
+})
+expect(identical(got[[1]][1:2], lapply(ref$files[1:2], readLines)) && all(iconv(c("Contr\u00f4le\tA", "(free text)\""), "UTF-8", "UTF-8", mark = FALSE) %in% got[[1]][[3]]), "accents in the mapping file must not change the results of decontam")
+expect(identical(got[[2]], got[[1]]), "decontam.R on a file in Windows-1252 must give the results of the file in UTF-8")
+#      Another encoding gives wrong letters, so neg_value is not found. The blanks must not stay in the cleaned files then, also when their value is the only one of the column. (Mac Roman's
+#      \u00e8 is a byte that Windows-1252 does not use.) A value without accents is right in every encoding: when it is the only one, there are no blanks, and the log has a WARNING
+m <- read.delim(dmap, check.names = FALSE, colClasses = "character"); is_blank <- m$neg_control == "yes"; m$note <- c("Crohn\u2019s", rep("standard", nrow(m) - 1))
+for (enc in c("UTF-8", "CP1252", "macintosh")) for (value in c("t\u00e9moin", "premi\u00e8re", "no")) {
+  m$neg_control <- if (value == "no") "no" else ifelse(is_blank, value, "")
+  w <- run_dc("frequency", mapping = saved_as(enc, c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t")))), value = if (value == "no") "yes" else value, tag = "only"); err <- err_of(w)
+  expect(noted(w, enc) && if (enc == "macintosh" && value != "no") w$status != 0 && !any(file.exists(w$files)) && grepl("No sample has neg_control = ", err) && grepl("is not in UTF-8, so its letters can be wrong: save it as UTF-8 in a text editor first.", err, fixed = TRUE)
+         else w$status == 0 && ncol(read_counts(w$files[2])) == (if (value == "no") length(is_blank) else 60) && grepl("WARNING: No sample has neg_control = 'yes'", err, fixed = TRUE) == (value == "no"),
+         paste("frequency with", value, "as the only value of neg_column, from a file in", enc, ":", err))
+}
+#      The QC report draws the names of the groups
+stages <- sub("\tA\t", "\t\u00c9tape 1\t", readLines(map), fixed = TRUE)
+got <- lapply(c("UTF-8", "CP1252"), function(enc) {
+  r <- run_qc(mapping = saved_as(enc, stages)); expect(r$status == 0 && noted(r, enc), paste("qc_report.R on a file with accents in", enc, "failed:", err_of(r)))
+  lapply(qc_files, readLines)
+})
+expect(identical(got[[2]], got[[1]]), "qc_report.R on a file in Windows-1252 must give the results of the file in UTF-8")
+
 # 11e. a sample that is not in the mapping file stops the QC report; it would be drawn in a group called NA
 short <- file.path(tmp, "short.txt"); writeLines(readLines(map)[-6], short)
 r <- run_qc(mapping = short)

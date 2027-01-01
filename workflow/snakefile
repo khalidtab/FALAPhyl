@@ -1,5 +1,12 @@
 report: "report/workflow.rst"
 
+try:   # Snakemake itself would name the snakefile and a byte, not the file that has to be saved again
+   open("data/falaphyl.yaml", encoding="utf-8").read()
+except UnicodeDecodeError:
+   raise WorkflowError("The configuration file data/falaphyl.yaml is not in UTF-8. Save it as UTF-8 in a text editor, and check its accents and signs there.")
+except OSError:
+   pass   # there is none: Snakemake says so
+
 configfile: "data/falaphyl.yaml"
 include: "rules/records.py"   # Snakemake's records of the results, and its marks of unfinished files
 include: "rules/config_checks.py"   # config_list(), config_flag() and config_block(): the shape of config values
@@ -13,7 +20,7 @@ for _key in ("mysample", "group", "color", "distances", "alpha", "subjectID", "w
     if not isinstance(config.get(_key), (dict, type(None))):
         config[_key] = config_list(config[_key])
 
-include: "rules/mapping_file.py"   # mapping_table() and mapping_key(): the mapping files while Snakemake plans the jobs. Stops at a stray double quote in them
+include: "rules/mapping_file.py"   # mapping_table() and mapping_key(): the mapping files while Snakemake plans the jobs. Stops at a stray double quote in them, and has a NOTE on one that is not in UTF-8
 include: "rules/formula_scan.py"   # parse-time checks of the model formulas (beta_models, alpha_models, clinical_association)
 include: "rules/reference_levels.py"   # config key reference_levels: checked at parse time; reference_arg() for the rules
 include: "rules/alpha_diversity.smk"
@@ -34,6 +41,15 @@ include: "rules/siamcat.smk"
 include: "rules/source_tracking.smk"
 include: "rules/netcomi.smk"
 include: "rules/ancombc2.smk"
+
+import atexit, os
+def closing_note(folder):   # the run folder, opened at the start: with --directory, Snakemake is in another folder by then, and the run folder can have another name
+   os.chdir(folder)
+   note_not_utf8()
+onstart:   # the last lines of a run that stops are the ones that a user reads. onerror does not run when Snakemake itself stops, as it does on Linux at a file name with a letter that is not in UTF-8
+   atexit.register(closing_note, os.open(".", os.O_RDONLY))
+onsuccess:
+   atexit.unregister(closing_note)
 
 rule all:
    input:

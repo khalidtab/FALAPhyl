@@ -6,7 +6,7 @@ set.seed(1234)
 suppressWarnings(suppressMessages(library(optparse)))
 suppressWarnings(suppressMessages(library(decontam)))
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
-source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "qc_utils.R"))
+for (f in c("model_utils.R", "qc_utils.R")) source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", f))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Feature table tsv (features x samples, data/tsv/{sample}.tsv)"),
@@ -52,7 +52,11 @@ if (has_neg) {
     found = unique(v[!is.na(v) & nzchar(v) & !grepl("^#", map[[1]])])   # not the row of QIIME 2's #q2:types
     text = paste0("No sample has ", opt$negcolumn, " = '", opt$negvalue, "' (config keys decontam: neg_column, neg_value); the column ",
                   if (length(found)) paste0("has: ", paste(c(head(found, 5), if (length(found) > 5) "..."), collapse=", ")) else "is empty", ".")
-    if (length(found) > 1) stop(text, " Set neg_value to the value of the negative controls, or neg_column to \"\" if there are none.", call.=FALSE)
+    # One value with an accent, from a file that is not in UTF-8: it can be neg_value with wrong letters (<8f> is one that Windows-1252 does not have)
+    wrong = any(grepl("[^ -~]|<[0-9a-f]{2}>", found, perl=TRUE)) && !all(validUTF8(readLines(opt$mapping, warn=FALSE)))
+    if (length(found) > 1 || wrong)
+      stop(text, if (wrong) " The mapping file is not in UTF-8, so its letters can be wrong: save it as UTF-8 in a text editor first.",
+           " Set neg_value to the value of the negative controls, or neg_column to \"\" if there are none.", call.=FALSE)
     message("WARNING: ", text, " No sample is left out as a negative control.")
   }
 }

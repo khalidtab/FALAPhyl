@@ -18,7 +18,7 @@ read_counts <- function(file) {
 # two lines, as Excel writes it, gets a space there: the tables made from it have one line for each row.
 # Rows below the header whose first cell begins with # (QIIME 2's #q2:types) and columns without a name are not read.
 read_map <- function(file) {
-  m <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
+  m <- mapping_utf8(read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", "")), file)   # model_utils.R
   names(m)[1] <- "SampleID"
   m <- m[!startsWith(m$SampleID, "#") %in% TRUE, c(TRUE, nzchar(trimws(names(m)))[-1]), drop = FALSE]
   m[-1] <- lapply(m[-1], function(x) { x <- gsub("[\t\r\n]+", " ", trimws(x)); x[x %in% c("", "NA")] <- NA; x })

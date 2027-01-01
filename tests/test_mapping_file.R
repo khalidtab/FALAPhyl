@@ -1,7 +1,8 @@
 # workflow/rules/mapping_file.py: the mapping files as the rules read them while Snakemake plans the jobs.
 # Part 1: mapping_table() and mapping_key(), run by Snakemake as the rule files run them; mapping_table() reads a file as
 # read_mapping() (model_utils.R) does. Part 1b: the older rules (alpha, beta, breakdown, paired_alpha, paired_beta) follow the
-# columns that their scripts read. Part 1c: a double quote that is not around a whole cell stops the run. Part 2: real runs.
+# columns that their scripts read. Part 1c: a double quote that is not around a whole cell stops the run. Part 1d: a file that is
+# not in UTF-8 gets a NOTE. Part 2: real runs.
 # The filtered table and what is made from it follow the samples of the mapping file, and an edit of a column that they do not
 # use runs nothing. Part 3: so it is in a new container too.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
@@ -250,6 +251,41 @@ r <- stops("soil_decontam_batchcorrected", "-n"); expect(again(r, "soil_decontam
   alone(r, "soil_decontam", switched("enabled: true under decontam and correct: true under batch", "soil_decontam.biom and soil_decontam_batchcorrected.biom")) == 1, paste("1c: only the copies of the user's own file need a switch, whatever its name:", show(r)))
 r <- stops("missing", "-n"); expect(r$status != 0 && any(grepl("Missing input files", r$out)), paste("1c: a file that is not there is for Snakemake to report:", show(r)))
 
+# ---- 1d. A mapping file that is not in UTF-8 -------------------------------------------------------------------------
+# Excel saves such files. Several targets stop at their accents and signs without a clear message, also in a column that no setting names. So the run says at its start which file it is and
+# what to do, and says it again as its last words when it stops. No NOTE for a file in UTF-8, nor for one in UTF-16: there filter_biom.R stops and says the same
+as_read <- function(x) iconv(enc2utf8(x), "UTF-8", "UTF-8", mark = FALSE)   # as readLines() gives it in every locale
+put_map <- function(name, enc, sign = "5 \u00b5g", lines = 11:12, start = "") {
+  l <- paste0(full, "\t", replace(rep("standard", length(full)), c(1, lines), c("note", rep(sign, length(lines))))); f <- file.path(d, "data", paste0(name, c(".txt", ".biom")))
+  file.create(f); con <- file(f[1], "wb"); on.exit(close(con)); invisible(writeBin(unlist(iconv(paste0(start, enc2utf8(paste(l, collapse = "\n")), "\n"), "UTF-8", enc, toRaw = TRUE)), con))
+}
+note_at <- function(r) which(startsWith(r$out, "NOTE: the mapping file "))
+note_on <- function(r, name, line, cell) sum(startsWith(r$out, as_read(sprintf("NOTE: the mapping file data/%s.txt is not in UTF-8 (line %d: %s). Excel can save a text file this way.", name, line, cell))))
+put_map("excel", "CP1252"); put_map("mac", "macintosh", "\u2264 3 mm", 9); put_map("name", "CP1252", "Gr\u00f6\u00dfe", 1); put_map("wide", "CP1252", paste(strrep("a ", 60), "\u2013", strrep(" z", 60)), 11)
+put_map("utf8", "UTF-8"); put_map("bom", "UTF-8", start = "\ufeff"); put_map("utf16", "UTF-16LE", start = "\ufeff")
+r <- stops("plain, utf8, bom, utf16", "-n"); expect(r$status == 0 && !length(note_at(r)), paste("1d: no NOTE for these files:", show(r)))
+r <- stops("utf16", "'reference_levels={condition: C}' -n"); expect(r$status != 0 && any(startsWith(r$out, "The mapping file data/utf16.txt is not in UTF-8 (Excel's \"Unicode Text\" is UTF-16). Save the file as UTF-8 in a text editor.")),
+                                                                      paste("1d: reference_levels and netcomi read the file before filter_biom.R does, so they must say what it says:", show(r)))
+r <- stops("excel, plain, name", "-n"); expect(r$status == 0 && length(note_at(r)) == 2 && note_on(r, "excel", 11, "5 \u00b5g") == 1 && note_on(r, "name", 1, "Gr\u00f6\u00dfe") == 1, paste("1d: a NOTE names the file, the line and the cell, and the run goes on:", show(r)))
+expect(all(endsWith(r$out[note_at(r)], "Save the file as UTF-8 in a text editor, and check its accents and signs there.")), "1d: the NOTE says what to do")
+r <- stops("mac, wide", "-n"); expect(r$status == 0 && length(note_at(r)) == 2 && any(grepl("data/mac.txt is not in UTF-8 (line 9: ", r$out, fixed = TRUE)) && any(grepl("data/wide.txt is not in UTF-8 \\(line 11: \\.\\.\\.[a ]+ .+ [z ]+\\.\\.\\.\\)", r$out, useBytes = TRUE)),
+  paste("1d: so it is with other encodings; of a long cell, the NOTE shows what is around the sign:", show(r)))
+r <- stops("excel_decontam", "'decontam={enabled: true}' -n"); expect(note_on(r, "excel", 11, "5 \u00b5g") == 1, paste("1d: the file that a cleaned one is made from counts too:", show(r)))
+r <- stops("excel"); at <- note_at(r); failed <- grep("^Error in rule ", r$out)   # its biom file is empty
+expect(r$status != 0 && length(at) == 2 && length(failed) && at[1] < min(failed) && at[2] == length(r$out), paste("1d: a run that stops must end with the NOTE:", show(r)))
+# Snakemake itself can stop too: on Linux it does so at a file name with a letter that is not in UTF-8, which a script made from the name of a group. macOS does not allow such a name
+writeLines(c('include: "workflow/snakefile"', 'rule fine:', '    shell: "true"'), file.path(d, "fine.smk"))
+writeLines(c('include: "workflow/snakefile"', 'import snakemake.scheduler', 'def _stop(self): raise UnicodeEncodeError("utf-8", "\\udcf4", 0, 1, "surrogates not allowed")', 'snakemake.scheduler.JobScheduler.schedule = _stop'), file.path(d, "stop.smk"))
+own <- function(file, target) run_smk(d, sprintf("-s %s --configfile data/falaphyl.yaml --cores 1 --config 'mysample=[excel]' -- %s", file, target))
+r <- own("stop.smk", "alpha"); at <- note_at(r); expect(r$status != 0 && any(grepl("surrogates not allowed", r$out)) && length(at) == 2 && at[2] == length(r$out), paste("1d: so must a run in which Snakemake itself stops:", show(r)))
+r <- own("fine.smk", "fine"); expect(r$status == 0 && length(note_at(r)) == 1, paste("1d: a run that ends well has the NOTE once:", show(r)))
+# The folder can get another name while the run goes on
+writeLines(c('include: "workflow/snakefile"', 'rule moved:', '    shell: "mv \\"$PWD\\" \\"$PWD-new\\"; false"'), file.path(d, "moved.smk"))
+r <- own("moved.smk", "moved"); invisible(file.rename(paste0(d, "-new"), d)); at <- note_at(r); expect(r$status != 0 && length(at) == 2 && at[2] == length(r$out), paste("1d: so must a run whose folder gets another name:", show(r)))
+elsewhere <- file.path(tmp, "elsewhere"); dir.create(elsewhere)   # Snakemake goes back to the folder where it was started before its last words
+r <- run_smk(elsewhere, sprintf("--directory %s -s %s --configfile %s --cores 1 --config 'mysample=[excel]' -- alpha", shQuote(d), shQuote(file.path(d, "stop.smk")), shQuote(file.path(d, "data", "falaphyl.yaml"))))
+at <- note_at(r); expect(r$status != 0 && length(at) == 2 && at[2] == length(r$out), paste("1d: a run with --directory that stops must end with the NOTE too:", show(r)))
+
 # ---- 2. Real runs (local R and biom, no conda) -----------------------------------------------------------------------
 # Two samples: `test` is the fixture, and `big` its table six times, so that data/tsv/big.tsv is over 100 kB: Snakemake
 # compares such files by time only, not by their content. The alpha diversity is made from the filtered table.
@@ -339,7 +375,7 @@ cells[[row]][s03] <- as.character(as.numeric(cells[[row]][s03]) + 5)
 Sys.sleep(1.1); make_biom(vapply(cells, paste, "", collapse = "\t"), "test"); r <- both("after an edit of the biom file:")
 expect(any(grepl("^betapart_pairwise_write +2$", r$out)) && length(pair_plots()) == 6, paste("2: all plots of the pairs must be there after an edit of the biom file; there are", length(pair_plots()), "of 6:", show(r)))
 expect(!length(jobs(both())), "2: and a second run must do nothing")
-Sys.sleep(1.1); make_biom(fixture, "test"); invisible(both()); expect(length(pair_plots()) == 6, "2: and so they must be when the count is put back")
+Sys.sleep(1.1); make_biom(fixture, "test"); r <- both("after the first count again:"); expect(length(pair_plots()) == 6, paste("2: and so they must be when the count is put back; there are", length(pair_plots()), "of 6:", show(r)))
 # a mistake in the mapping file, a run, the correction and a second run: Snakemake deletes the results of the jobs that stop, and the
 # second run must bring all of them back, in the same folder as the first, as in a container that stays open
 results <- function() list.files(file.path(d, "data", c("betapart", "distance", "plots")), recursive = TRUE)

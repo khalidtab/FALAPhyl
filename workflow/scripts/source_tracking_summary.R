@@ -13,7 +13,7 @@ set.seed(1234)
 suppressWarnings(suppressMessages(library(optparse)))
 suppressWarnings(suppressMessages(library(ggplot2)))
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
-source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "source_tracking_utils.R"))
+for (f in c("model_utils.R", "source_tracking_utils.R")) source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", f))
 
 option_list = list(
   make_option(c("-e", "--engine"), type="character", default="feast", help="feast | sourcetracker2 [default %default]"),

@@ -209,10 +209,6 @@ correct = function() {
   mod = prepare(colnames(X), c(groups, batch))
   if (any(!mod$keep)) message("WARNING: ", sub("^# ", "", mod$header), "; those samples are left out of the corrected table and its mapping file.")
   l = mapping_rows(opt$mapping)       # the mapping rows of the corrected samples, copied unchanged, but in UTF-8
-  for (i in which(!validUTF8(l))) {   # cell by cell, as read_mapping() does it: the other cells of a row can be in UTF-8
-    cells = strsplit(paste0(l[i], "\tend"), "\t", fixed = TRUE, useBytes = TRUE)[[1]]; Encoding(cells) = "unknown"   # "end" keeps the empty cells before it
-    l[i] = paste(utf8_text(cells[-length(cells)]), collapse = "\t")
-  }
   rows = seq_along(l) > 1 & gsub('^"|"$', "", sub("\t.*$", "", l)) %in% mod$ids
   if (sum(rows) != length(mod$ids)) stop("The mapping file lines do not match the samples one to one (duplicated sample IDs?).", call.=FALSE)
   plan = correction_plan(mod$map)

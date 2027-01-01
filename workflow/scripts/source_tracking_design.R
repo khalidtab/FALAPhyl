@@ -9,7 +9,7 @@
 set.seed(1234)
 suppressWarnings(suppressMessages(library(optparse)))
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
-source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "source_tracking_utils.R"))
+for (f in c("model_utils.R", "source_tracking_utils.R")) source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", f))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Feature table (tsv, features x samples, from rule filter_biom)"),

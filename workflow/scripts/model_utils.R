@@ -10,16 +10,20 @@ model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 # type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T).
 read_mapping <- function(file, id = "SampleID", text = character()) {
   map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
-  if (!all(validUTF8(c(colnames(map), unlist(map, use.names = FALSE))))) {
-    message("NOTE: ", file, " is not in UTF-8, so it was read as Windows-1252, which Excel on Windows uses for Western European languages. ",
-            "If the results have wrong letters, save the file as UTF-8 in a text editor.")
-    map[] <- lapply(map, utf8_text); colnames(map) <- utf8_text(colnames(map))
-  }
+  map <- mapping_utf8(map, file)
   if (!is.null(id)) colnames(map)[1] <- id
   map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, nzchar(trimws(colnames(map)))[-1]), drop = FALSE]
   rownames(map) <- NULL
   for (v in seq_along(map)[-1]) if (!colnames(map)[v] %in% text)
     map[[v]] <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
+  map
+}
+# The columns of a mapping file (all of them text) and their names in UTF-8, with a NOTE when the file is not in UTF-8
+mapping_utf8 <- function(map, file) {
+  if (all(validUTF8(c(colnames(map), unlist(map, use.names = FALSE))))) return(map)
+  message("NOTE: ", file, " is not in UTF-8, so it was read as Windows-1252, which Excel on Windows uses for Western European languages. ",
+          "If the results have wrong letters, save the file as UTF-8 in a text editor.")
+  map[] <- lapply(map, utf8_text); colnames(map) <- utf8_text(colnames(map))
   map
 }
 # Excel on Windows saves text files in Windows-1252, and R stops on their accented letters. This turns text that is not UTF-8

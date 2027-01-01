@@ -3,6 +3,7 @@
 #   mapping_table(sample)          (header, rows), all of it text; None when the file does not exist
 #   mapping_key(sample, columns)   a short text that changes when the samples, or their values in these columns, change
 #   stray_quotes(sample)           the cells with a double quote that is not around the whole cell; for `mysample`, they stop the run here
+#   note_not_utf8()                a NOTE on every mapping file of `mysample` that is not in UTF-8, here and at the end of a run that stops
 # mapping_key() is for the params of a rule whose script reads the mapping file, so that its results follow an edit of the
 # file. The file is not an input of those rules: as an input, an edit of any column would run them again, and with them
 # everything made from their results (distances, networks, spike-ins). Snakemake compares a param by its value, which it
@@ -12,6 +13,7 @@ import csv
 import hashlib
 import os
 import re
+import sys
 
 _mapping_tables = {}   # path: ((size, time of the last change), (header, rows), the same as the bytes of the file are)
 
@@ -39,6 +41,8 @@ def mapping_table(sample, raw=False):
     if path not in _mapping_tables or _mapping_tables[path][0] != state:
         with open(path, newline="", encoding="utf-8-sig", errors="surrogateescape") as file:
             lines = [line for line in csv.reader(file, delimiter="\t") if line] or [[]]
+        if any("\0" in cell for cell in lines[0]):   # what filter_biom.R says: reference_levels and netcomi need the file before that job runs
+            raise WorkflowError("The mapping file %s is not in UTF-8 (Excel's \"Unicode Text\" is UTF-16). Save the file as UTF-8 in a text editor." % path)
         named = [i for i, name in enumerate(lines[0]) if i == 0 or name.strip()]
         header = [lines[0][i] for i in named]
         rows = [[line[i] if i < len(line) else "" for i in named] for line in lines[1:] if not line[0].startswith("#")]
@@ -98,9 +102,18 @@ def stray_quotes(sample):
     return found
 
 
-def _around_quote(cell):
-    """The cell, for a message. Of a long one, only what is around its first double quote."""
-    at = cell.index('"')
+def _with_originals(sample):
+    """The name of the sample, after those that it is made from: decontam and the batch correction copy the rows of a mapping file, so for
+    test_decontam, the file of test counts too. It comes first, as the user must correct it there. Only the ones that have a mapping file."""
+    names = [str(sample)]
+    while names[0].endswith(("_decontam", "_batchcorrected")):
+        names.insert(0, names[0].rsplit("_", 1)[0])
+    return [name for name in names if os.path.exists("data/%s.txt" % name)]
+
+
+def _around(cell, sign='"'):
+    """The cell, for a message. Of a long one, only what is around the first match of `sign`, a regular expression."""
+    at = re.search(sign, cell).start()
     return ("..." if at > 40 else "") + cell[max(0, at - 40):at + 40] + ("..." if len(cell) > at + 40 else "")
 
 
@@ -112,18 +125,14 @@ def _switched_on(tables, own):
 
 
 def _stop_at_stray_quotes(samples):
-    """WorkflowError when the mapping file of one of the samples has stray double quotes. decontam and the batch correction copy the rows
-    of a mapping file, so for test_decontam, the file of test counts too. It comes first, as the user must correct it there."""
+    """WorkflowError when the mapping file of one of the samples, or one that it is made from, has stray double quotes."""
     for sample in samples:
-        names = [str(sample)]
-        while names[0].endswith(("_decontam", "_batchcorrected")):
-            names.insert(0, names[0].rsplit("_", 1)[0])
-        names = [name for name in names if os.path.exists("data/%s.txt" % name)]
+        names = _with_originals(sample)
         for name in names:
             found = stray_quotes(name)
             if not found:
                 continue
-            lines = ["line %d: %s" % (number, _around_quote(cell)) for number, cell in found[:5]]
+            lines = ["line %d: %s" % (number, _around(cell)) for number, cell in found[:5]]
             if len(found) > 5:
                 lines.append("and %d more, the last one in line %d" % (len(found) - 5, found[-1][0]))
             message = ("Stray double quotes in the mapping file data/%s.txt:\n  %s\nThey can make samples disappear from the results, so FALAPhyl stops here.\n"
@@ -149,4 +158,22 @@ def _stop_at_stray_quotes(samples):
             raise WorkflowError(message)
 
 
+def note_not_utf8():
+    """Excel can save a text file in the encoding of the computer. Several scripts stop at an accent or a sign in such a file, and R's message does not
+    say why. The others read it as Windows-1252, so the letters can be wrong when it is another one. The snakefile calls this again when a run
+    stops, as a user reads its last lines. A file in UTF-16 is left to filter_biom.R, which stops and says so."""
+    for name in dict.fromkeys(name for sample in config.get("mysample") or [] for name in _with_originals(sample)):
+        try:
+            with open("data/%s.txt" % name, encoding="utf-8", errors="surrogateescape") as file:
+                text = file.read()
+        except OSError:
+            continue
+        cells = [(number, cell) for number, line in enumerate(text.split("\n"), 1) for cell in line.split("\t") if re.search("[\udc80-\udcff]", cell)]
+        if cells and "\0" not in text:
+            print("NOTE: the mapping file data/%s.txt is not in UTF-8 (line %d: %s). Excel can save a text file this way. With accents or signs such as \u00b5, \u00b0, \u2013 or \u2019 "
+                  "in it, also in a column that you do not use, some targets stop with an unclear message such as \"invalid multibyte string\", some tables lose "
+                  "comparisons, and some tables and plots have wrong letters or cannot be opened. Save the file as UTF-8 in a text editor, and check its accents and signs there." % (name, cells[0][0], _around(_cell_text(cells[0][1]), "[^ -~]")), file=sys.stderr)
+
+
 _stop_at_stray_quotes(config.get("mysample") or [])   # a list by now, or a block (mysample: {test}) with the names as its keys
+note_not_utf8()

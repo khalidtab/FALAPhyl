@@ -104,6 +104,18 @@ expect(r$status != 0, "2: a mysample without a value must stop the run")
 r <- run_smk(d, "-s workflow/snakefile alpha beta breakdown network diff paired_alpha paired_beta paired_diff --configfile values.yaml --config subjectID=")
 expect(r$status == 0, paste("2: a subjectID without a value must not stop the other targets:", paste(tail(r$out, 5), collapse = " | ")))
 
+# ---- 2b. A config file with accents that is not in UTF-8 -------------------------------------------------------------
+# Snakemake itself only says that the byte 0xe9 in position 123 cannot be decoded in line 3 of the snakefile
+f <- file.path(d, "data", "falaphyl.yaml"); good <- readBin(f, "raw", file.size(f))
+for (accent in c("\xe9", "\xc3\xa9")) {
+  writeBin(c(good, charToRaw(paste0("\n# l'", accent, "tat\n"))), f)
+  r <- run_smk(d, "-s workflow/snakefile alpha --config mysample=test")
+  if (nchar(accent, "bytes") == 2) expect(r$status == 0, paste("2b: a config file in UTF-8 must run:", paste(tail(r$out, 5), collapse = " | "))) else
+    expect(r$status != 0 && any(startsWith(r$out, "The configuration file data/falaphyl.yaml is not in UTF-8. Save it as UTF-8 in a text editor, and check its accents and signs there.")),
+           paste("2b: a config file in Windows-1252 must stop the run and say so:", paste(tail(r$out, 5), collapse = " | ")))
+}
+writeBin(good, f)
+
 # ---- 3. The blocks of the modules ------------------------------------------------------------------------------------
 # For each block: a target that uses it, the block with one misspelt setting, and what the message must say
 blocks <- list(
