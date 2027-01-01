@@ -103,6 +103,23 @@ expect(r$status != 0, "2: a mysample without a value must stop the run")
 # all others finish: so Snakemake must be able to plan them all.
 r <- run_smk(d, "-s workflow/snakefile alpha beta breakdown network diff paired_alpha paired_beta paired_diff --configfile values.yaml --config subjectID=")
 expect(r$status == 0, paste("2: a subjectID without a value must not stop the other targets:", paste(tail(r$out, 5), collapse = " | ")))
+# The name of the subject column can have a space. Each script of paired_alpha and paired_beta must get it in one piece
+r <- run_smk(d, "-s workflow/snakefile paired_alpha paired_beta -p --configfile values.yaml --config 'subjectID=Patient ID'")
+calls <- grep("Rscript .*(subjectlevel|friedman)", r$out, value = TRUE)
+expect(r$status == 0 && length(calls) == 4 && all(grepl(" -[ps] 'Patient ID' ", calls)), paste("2: a subject column with a space in its name:", paste(calls, collapse = " | ")))
+# An update must make no finished result again. So the param stays the one that earlier versions recorded, for each name that bash reads as it is
+writeLines(c('include: "workflow/snakefile"', 'for r in (rules.patient_level_alpha_comparison, rules.patient_level_betapart, rules.friedman): print("subject:", ascii(list(r.params.subjectID)))'), file.path(d, "params.smk"))
+others <- grep("^subjectID:", readLines(file.path(d, "values.yaml")), invert = TRUE, value = TRUE)
+for (name in list(c("subject_ID", "subject_ID"), c("Num\u00e9ro", "Num\\xe9ro"), c("Subject#", "Subject#"), c("Patient-ID", "Patient-ID"))) {   # the name, and how Python shows it
+  writeLines(enc2utf8(c(others, paste0("subjectID: ['", name[1], "']"))), file.path(d, "subject.yaml"), useBytes = TRUE)
+  r <- run_smk(d, "-s params.smk --list --configfile subject.yaml")
+  expect(sum(r$out == sprintf("subject: ['%s']", name[2])) == 3, paste("2: the subject column must be the param that earlier versions recorded:", name[2], paste(grep("^subject:", r$out, value = TRUE), collapse = " | ")))
+}
+# A config without the key is like one with an empty key: the other targets run
+f <- file.path(d, "data", "falaphyl.yaml"); writeLines(enc2utf8(ship[-(grep("^subjectID:", ship) + 0:1)]), f, useBytes = TRUE); writeLines(others, file.path(d, "others.yaml"))
+r <- run_smk(d, "-s workflow/snakefile alpha beta breakdown network diff paired_alpha paired_beta paired_diff --configfile others.yaml")
+expect(r$status == 0, paste("2: a config without subjectID must not stop the other targets:", paste(tail(r$out, 5), collapse = " | ")))
+invisible(file.copy(file.path(root, "data", "falaphyl.yaml"), f, overwrite = TRUE))
 
 # ---- 2b. A config file with accents that is not in UTF-8 -------------------------------------------------------------
 # Snakemake itself only says that the byte 0xe9 in position 123 cannot be decoded in line 3 of the snakefile

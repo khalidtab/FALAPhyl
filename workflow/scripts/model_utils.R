@@ -635,6 +635,10 @@ fml_groups <- function(g) {                     # the grouping terms of a bar as
   if (fml_is_call(g, "/") && length(g) == 3) { l <- fml_groups(g[[2]]); return(c(l, paste0(l[length(l)], ":", fml_dep(g[[3]])))) }
   fml_dep(g)
 }
+grouping_parts <- function(e) {                 # the factors of a grouping a:b as expressions: split at the operator, not at the colon in the name of a column (`Patient: ID`)
+  split <- function(e) if (fml_is_call(e, ":") && length(e) == 3) c(split(e[[2]]), split(e[[3]])) else list(e)   # a part in quotes (a:'patient no') stays a text: one label for all samples
+  split(if (is.character(e)) str2lang(e) else e)
+}
 fml_terms <- function(txt) stats::terms(stats::as.formula(paste("~", txt), env = formula_env()))
 consumer_text <- function(consumer) switch(consumer,
   adonis2 = , dbrda = , rda = , cca = list(a = "a beta_models formula", fits = "adonis2 and the constrained ordinations"),
@@ -1267,8 +1271,7 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
       fml_stop(where, sprintf("'%s' removes the intercept, and MaAsLin 3 cannot fit a model without one: every feature would come back 'rank deficient'. Remove '%s' from the formula",
                               paste(pf$removed, collapse = "' and '"), paste(pf$removed, collapse = "' and '")))
   }
-  for (b in pf$bars) for (g in b$groups) for (part in strsplit(g, "(?<!:):(?!:)", perl = TRUE)[[1]]) {   # each grouping: one label per sample
-    ge <- str2lang(trimws(part))
+  for (b in pf$bars) for (g in b$groups) for (ge in grouping_parts(g)) {   # each grouping: one label per sample
     if (fml_is_call(ge, c("+", "-")))
       fml_stop(where, sprintf("'%s' groups the samples by '%s', which is not a grouping; for a random effect of each, write %s", b$text, fml_dep(ge),
                               paste(sprintf("(%s | %s)", b$lhs, vapply(fml_split(ge), function(o) fml_dep(o$e), "")), collapse = " + ")))
@@ -1382,7 +1385,7 @@ random_effect_errors <- function(expr, bars, where) tryCatch(expr, error = funct
 random_groups <- function(pf, frame) {
   env <- formula_env(); out <- list()
   for (b in pf$bars) if (b$has_int) for (g in b$groups) {
-    parts <- lapply(strsplit(g, ":", fixed = TRUE)[[1]], function(x) as.character(eval(str2lang(trimws(x)), frame, env)))
+    parts <- lapply(grouping_parts(g), function(x) as.character(eval(x, frame, env)))
     out[[length(out) + 1]] <- list(bar = b$text, group = g, codes = do.call(paste, c(parts, sep = "\r")))
   }
   out

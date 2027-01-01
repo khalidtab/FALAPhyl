@@ -458,10 +458,10 @@ r <- run_bm("condition + smoking", by = "none")
 expect(r$status == 0, "by none failed")
 expect(any(grepl("^Model", rownames(table_of(r$out)))), "omnibus table should contain a Model row")
 
-# 5. constrained ordination: dbrda, rda (CLR), cca (counts)
+# 5. constrained ordination: dbrda, rda (CLR), cca (counts). The rule puts the model's name into the names of the files, where a single % was a page number to svglite
 for (m in c("dbrda", "rda", "cca")) {
   inp <- if (m == "dbrda") dist_file else tsv
-  out <- file.path(tmp, paste0(m, ".txt")); svg <- file.path(tmp, paste0(m, ".svg"))
+  out <- file.path(tmp, paste0(m, ".txt")); svg <- file.path(tmp, paste0(m, " BOP > 50% of sites.svg"))
   r <- run_script(co, c("-t", m, "-i", shQuote(inp), "-m", shQuote(map), "-f", shQuote("condition + age + smoking"),
                         "-k", shQuote(""), "-p", "49", "-n", "main", "-o", shQuote(out), "-s", shQuote(svg), "-x", "8", "-y", "6"))
   expect(r$status == 0, paste(m, "failed:", paste(r$stderr, collapse = " ")))

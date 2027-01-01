@@ -336,7 +336,7 @@ if (nzchar(smk)) {
   s <- smk_list(test_cfg)
   expect(s$status == 0 && grepl("alpha_lmm_", s$out), paste("snakemake --list with the test config failed:", s$out))
   s <- smk_list(c(test_cfg, file.path(wd, "space.yaml")))
-  expect(s$status != 0 && grepl("alpha_models", s$out) && grepl("'main model'", s$out),
+  expect(s$status != 0 && grepl("Config key alpha_models: model name 'main model' may only contain the letters A-Z and a-z, digits, '_', '.' and '-'", s$out, fixed = TRUE),
          paste("a model name with a space must stop Snakemake at parse time, naming alpha_models and the name:", s$out))
   # so do an unknown setting (random_effect is the name that clinical_association uses) and an entry that is not a block
   known <- "The settings are: name, formula, random."
@@ -580,17 +580,25 @@ for (random in c("", "subject_ID")) {
 }
 
 # 19. a column whose name needs backticks (a space, a hyphen) gives the output of the same column with a plain name: the
-#     pairwise contrasts too, and no message about it (for lmer, emmeans lets base R say that it is not a factor)
+#     pairwise contrasts too, and no message about it (for lmer, emmeans lets base R say that it is not a factor). The
+#     columns of the groupings too: a colon in a name separates no groupings, and lme4 loses the backticks when it expands ||
 mb <- read.delim(map, check.names = FALSE, stringsAsFactors = FALSE)
-names(mb)[match(c("condition", "smoking"), names(mb))] <- c("arm-group", "smoking status")
+names(mb)[match(c("condition", "smoking", "subject_ID"), names(mb))] <- c("arm-group", "smoking status", "Patient: ID"); mb$"patient no" <- mb$"Patient: ID"
 bt_map <- write_tab(mb, file.path(tmp, "map_backticks.txt"))
-plain_names <- function(l) gsub("`?smoking status`?", "smoking", gsub("`?arm-group`?", "condition", l))
-for (cs in list(c("condition * smoking + age", "subject_ID"), c("smoking + age", ""))) {
-  f <- gsub("smoking", "`smoking status`", gsub("condition", "`arm-group`", cs[1]))
-  r1 <- run_lmm(shannon, formula = cs[1], random = cs[2]); r2 <- run_lmm(shannon, formula = f, random = cs[2], mapping = bt_map)
+plain_names <- function(l) gsub("`?(Patient: ID|patient no)`?", "subject_ID", gsub("`?smoking status`?", "smoking", gsub("`?arm-group`?", "condition", l)))
+for (cs in list(c("condition * smoking + age", "subject_ID"), c("smoking + age", ""), c("smoking + (age || subject_ID)", ""))) {
+  f <- gsub("subject_ID", "`patient no`", gsub("smoking", "`smoking status`", gsub("condition", "`arm-group`", cs[1])))
+  r1 <- run_lmm(shannon, formula = cs[1], random = cs[2]); r2 <- run_lmm(shannon, formula = f, random = sub("subject_ID", "Patient: ID", cs[2]), mapping = bt_map)
   ok(r1, cs[1]); ok(r2, f)
   expect(any(startsWith(r2$out, "## Pairwise contrasts: smoking status (")) && identical(plain_names(r2$out), r1$out),
          paste0("19: ", f, " must give the output of ", cs[1], "; only in it: ", paste(setdiff(plain_names(r2$out), r1$out), collapse = " | ")))
 }
+r1 <- run_lmm(shannon, formula = "condition + (1 | subject_ID/batch)", random = ""); r2 <- run_lmm(shannon, formula = "`arm-group` + (1 | `Patient: ID`/batch)", random = "", mapping = bt_map)
+ok(r1, "(1 | subject_ID/batch)"); ok(r2, "19: (1 | `Patient: ID`/batch)")   # lme4 writes the names of nested groupings with a colon between them, and splits them there
+expect(identical(plain_names(r2$out), r1$out), paste("19: (1 | `Patient: ID`/batch) must give the output of (1 | subject_ID/batch); only in it:", paste(setdiff(plain_names(r2$out), r1$out), collapse = " | ")))
+mb$subj_no <- mb$"Subject: no" <- match(mb$"Patient: ID", unique(mb$"Patient: ID")); no_map <- write_tab(mb, file.path(tmp, "map_numbers.txt"))
+r1 <- run_lmm(shannon, formula = "subj_no + age + (1 | subj_no)", random = "", mapping = no_map); r2 <- run_lmm(shannon, formula = "`Subject: no` + age + (1 | `Subject: no`)", random = "", mapping = no_map)
+ok(r1, "subj_no as covariate and grouping"); ok(r2, "19: `Subject: no` as covariate and grouping")   # centred as a covariate only
+expect(identical(gsub("`?Subject: no`?", "subj_no", r2$out), r1$out), paste("19: `Subject: no` as covariate and grouping must give the output of subj_no; only in it:", paste(setdiff(gsub("`?Subject: no`?", "subj_no", r2$out), r1$out), collapse = " | ")))
 
 unlink(tmp, recursive = TRUE)

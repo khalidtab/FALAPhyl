@@ -13,7 +13,7 @@ for _alpha_i, _alpha_m in enumerate(config_list(config.get("alpha_models") or []
         raise WorkflowError("Config key alpha_models: every model needs a name.")
     # The name becomes part of the output and log file names and of the shell command line
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", _alpha_name):
-        raise WorkflowError("Config key alpha_models: model name '%s' may only contain letters, digits, '_', '.' and '-', "
+        raise WorkflowError("Config key alpha_models: model name '%s' may only contain the letters A-Z and a-z, digits, '_', '.' and '-', "
                             "and must start with a letter, a digit or '_' (it becomes part of file names)." % _alpha_name)
     if _alpha_name in ALPHA_MODELS:
         raise WorkflowError("Config key alpha_models: the model name '%s' is used twice." % _alpha_name)

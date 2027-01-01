@@ -509,6 +509,17 @@ if (nzchar(smk)) {
   s <- smk_run("-n -p --cores 1 clinical", refs)   # with the test config's formula, every listed column of the formula
   expect(s$status == 0 && setequal(arg(cmds("clinical_association\\.R")), c("'condition=B&smoking=no&subject_ID=subj01&'", "'smoking=no&subject_ID=subj01&'")) &&
          sum(grepl(" --formula='age + smoking + (1 | subject_ID)' --covariates= --random_effect= ", cmds("clinical_association\\.R"), fixed = TRUE)) == 2, paste("4: clinical gets the columns of its formula:", s$out))
+  # diff and paired_diff know a column such as run-batch only by R's spelling, run.batch. They would leave its reference level out, and nothing would say so
+  writeLines(sub("\tbatch\t", "\trun-batch\t", plain, fixed = TRUE), mf)
+  s <- smk_run("--list", c("reference_levels: {run-batch: run2}", "group: run.batch"))
+  expect(s$status != 0 && grepl("names column 'run-batch', and `group` names it 'run.batch', so diff and paired_diff would not use its reference level.", s$out, fixed = TRUE), paste("4: a reference level that would not be used:", s$out))
+  expect(grepl("Give this column a name of letters, digits, . and _ that begins with a letter in the mapping file, and write this name in both keys.", s$out, fixed = TRUE), paste("4: the message must give the whole rule, which 6MWT breaks too:", s$out))
+  s <- smk_run("--list", c("reference_levels: {run-batch: run2}", "group: [condition]"))
+  expect(s$status == 0, paste("4: such a column in a formula only is right:", s$out))
+  writeLines(paste0(sub("\tbatch\t", "\trun-batch\t", plain, fixed = TRUE), "\t", c("run.batch", rep(c("a", "b"), length.out = length(plain) - 1))), mf)
+  s <- smk_run("--list", c("reference_levels: {run-batch: run2}", "group: run.batch"))
+  expect(s$status == 0, paste("4: when the file has both columns, `group` names the other one:", s$out))
+  writeLines(plain, mf)
   split <- readLines(file.path(root, "workflow", "rules", "make_tsv.smk"), encoding = "UTF-8")
   split <- split[seq(grep("^checkpoint makeBiomForDAtest:", split), length(split))]
   split <- split[seq_len(match(TRUE, grepl("^\\s*shell:", split)))]

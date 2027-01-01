@@ -65,6 +65,8 @@ colnames(noRepl) = c("v1","v2","noRepl")
 map = opt$mapping 
 map = suppressMessages(read_tsv(map))
 map[[1]] = suppressMessages(read_tsv(opt$mapping, col_types = cols(.default = "c")))[[1]]
+if (!patientID %in% colnames(map)) stop(if (nzchar(patientID)) paste0("Column '", patientID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ". Its columns are: ", paste(colnames(map), collapse = ", "), ".") else
+  "paired_beta needs the subject column: set subjectID in the config to the mapping-file column that names the subject (for example the patient).", call. = FALSE)
 
 output = opt$output 
 

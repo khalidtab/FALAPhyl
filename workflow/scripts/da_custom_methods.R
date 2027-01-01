@@ -186,6 +186,7 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
     list(keep = keep, covars = NULL, labels = character(), header = header, notes = notes, warnings = warnings)
   if (is.null(formula) || !nzchar(formula)) return(none())
   map <- read_mapping(mapping_file)
+  if (!group_col %in% colnames(map)) group_col <- colnames(map)[match(group_col, make.names(colnames(map), unique = TRUE))]   # the DA scripts know a column such as run-batch by R's spelling, run.batch
   v0 <- abc2_formula(formula, map, "abc2_covariates", where)
   if (length(v0$bars)) stop("'", v0$bars[[1]]$text, "' is a random effect, which abc2's covariates cannot hold: in paired_diff abc2 adds the subject ",
                             "random intercept itself (config key subjectID); other random effects need the ancombc2 module's rand_formula (", where, ").", call. = FALSE)

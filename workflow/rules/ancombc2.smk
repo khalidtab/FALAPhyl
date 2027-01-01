@@ -63,7 +63,8 @@ def _abc2_formula(where, key, v, example):
         _abc2_fail(where, "%s contains '#', and R ignores everything after it ('%s'). Remove the comment from the formula." % (key, v[v.index("#"):]))
     if "~" in v:
         _abc2_fail(where, "%s: give only the right-hand side of the formula, without '~' or a response, e.g. %s: \"%s\"." % (key, key, example))
-    return " ".join(v.split())
+    # one space for several and for line ends, but not in quotes: a name in backticks stays as the mapping file has it
+    return _abc2_re.sub(r"""(`[^`]*`|"[^"]*"|'[^']*')|\s+""", lambda m: m.group(1) or " ", v).strip()
 
 def _abc2_yaml(v):
     # a value as YAML reads it back: numbers with a decimal point (YAML reads 1e-05 as text), true/false, {key: value}

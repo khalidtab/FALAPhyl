@@ -159,10 +159,11 @@ fit_rhs = paste(c(if (nzchar(v$fixed)) fml_dep(swap(str2lang(v$fixed))), v$offse
 if (!nzchar(fit_rhs)) fit_rhs = "1"                       # intercept only (the random effects, if any, follow)
 if (!v$intercept) fit_rhs = paste(fit_rhs, "- 1")
 # A grouping that is not a column (factor(subj_num), age > 50) becomes a column of d (.g1., ...), as lme4 evaluates
-# groupings in its model frame, where only the formula's variables are; back() restores its text
+# groupings in its model frame, where only the formula's variables are; back() restores its text. So does a column whose
+# name lme4 cannot read
 bars = vapply(v$bars, function(b) {
   e = str2lang(b$text); fix = function(g) {
-    if (is.name(g)) return(g)
+    if (is.name(g) && (fml_dep(g) == as.character(g) || !(b$double || grepl(":", g, fixed = TRUE)))) return(g)   # lme4 loses the backticks of (x || `patient no`), and splits `Patient: ID` at its colon
     if (fml_is_call(g, c("/", ":")) && length(g) == 3) { g[[2]] = fix(g[[2]]); g[[3]] = fix(g[[3]]); return(g) }
     k = sprintf(".g%d.", length(cmp) + 1); val = eval(g, d, env); d[[k]] <<- factor(as.character(val), levels = formula_levels(val)); cmp[[k]] <<- g; as.name(k)
   }
@@ -189,7 +190,7 @@ centres = v$centres$centres
 centred = names(centres)
 for (x in centred) {
   d[[x]] = d[[x]] - centres[[x]]
-  for (k in names(cmp)) if (identical(cmp[[k]], as.name(x))) d[[k]] = d[[k]] - centres[[x]]   # its copy, for a column named like an R object
+  for (k in names(cmp)) if (startsWith(k, ".v") && identical(cmp[[k]], as.name(x))) d[[k]] = d[[k]] - centres[[x]]   # its copy, for a column named like an R object; .g1. holds groups, not numbers
 }
 
 # A numeric term of an interaction that is still not centred, e.g. log(age): the main effects of its partners are at 0 of

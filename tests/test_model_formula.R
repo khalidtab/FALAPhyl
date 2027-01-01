@@ -125,6 +125,7 @@ expect(if (nzchar(e)) startsWith(e, "The formula '(condition + smoking)^1' is no
        paste("1: (a + b)^1 is read as R reads it:", e))
 refuse("condition + Error(subject_ID/visit)", "alpha", "Error(subject_ID/visit) must hold one column of the mapping file; with one sample per subject_ID and visit, write Error(subject_ID), which is the same model")
 refuse("probing_depth + (0 + dummy(smoking, \"yes\") | subject_ID)", "alpha", "dummy() cannot be used in a model formula: only functions of base R, stats and splines can; for the same 0/1 column write as.numeric(smoking == \"yes\")")
+for (g in c("'subject_ID'", "smoking:'subject_ID'", "smoking:'patient no'")) refuse(sprintf("condition + (1 | %s)", g), "alpha", "gives 1 value for the 60 samples used; a grouping must give one label per sample")   # in quotes it is a text, not a column
 refuse("condition + (1 | subject_ID + batch)", "alpha", "'(1 | subject_ID + batch)' groups the samples by 'subject_ID + batch', which is not a grouping; for a random effect of each, write (1 | subject_ID) + (1 | batch)")
 refuse("condition + age + Condition(age)", "alpha", "age is both a term of the formula and inside Condition(); write it once: as a term to test it, or inside Condition() to adjust for it without a test")
 refuse("condition * age + Condition(age)", "maaslin3", "age is both a term of the formula and inside Condition()")

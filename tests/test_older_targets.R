@@ -27,8 +27,8 @@ distances <- function(name, AB, AC, BC) {
   for (p in list(list(1:8, 9:16, AB), list(1:8, 17:24, AC), list(9:16, 17:24, BC))) { m[cbind(p[[1]], p[[2]])] <- p[[3]]; m[cbind(p[[2]], p[[1]])] <- p[[3]] }
   write.table(m, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
 }
-friedman <- function(name, map = "map") {
-  r <- run("friedman.R", c("-i", path(name, ".tsv"), "-m", path(map, ".txt"), "-c", "condition", "-s", "subject", "-o", path(name, "_friedman.txt")))
+friedman <- function(name, map = "map", subject = "subject") {
+  r <- run("friedman.R", c("-i", path(name, ".tsv"), "-m", path(map, ".txt"), "-c", "condition", "-s", subject, "-o", path(name, "_friedman.txt")))
   structure(lines_of(path(name, "_friedman.txt")), log = r$stdout)
 }
 u <- (1:8) / 100; v <- c(1, -1) / 100         # u rises over the subjects; v changes its sign from one subject to the next
@@ -135,6 +135,13 @@ for (k in names(cells)) write_map(rbind(c("#q2:types", "categorical", cells[[k]]
 named <- "Samples without a subject are left out: S01, S02, S10\""
 want <- friedman("differ", "rows_gone")
 expect(has(want, "chi-squared") && !has(attr(want, "log"), "without a subject"), paste("2b: friedman.R with the rows deleted:", paste(want, collapse = " | ")))
+write_map(setNames(map[-away, ], c("#SampleID", "condition", "Patient-ID no", "condition_color")), "named"); got <- friedman("differ", "named", "Patient-ID no")
+expect(identical(as.vector(got), as.vector(want)), paste("2b: friedman.R must find a subject column with a space or a hyphen in its name:", paste(got, collapse = " | ")))
+# With `Patient ID` and `Patient-ID` in one file, R gives both the same name: the one that subjectID names is taken. As before, it can also be given in R's spelling
+both <- data.frame(map[-away, 1:2], `Patient ID` = rev(map$subject[-away]), `Patient-ID` = map$subject[-away], check.names = FALSE); write_map(both, "both"); write_map(both[-3], "one")
+for (x in list(c("both", "Patient-ID"), c("one", "Patient.ID"))) {
+  got <- friedman("differ", x[1], x[2]); expect(identical(as.vector(got), as.vector(want)), paste0("2b: friedman.R with the subject column ", x[2], ": ", paste(got, collapse = " | ")))
+}
 for (k in names(cells)) {
   got <- friedman("differ", k)
   expect(identical(as.vector(got), as.vector(want)), paste0("2b: friedman.R, ", k, " - the file must be the one without the rows: ", paste(got, collapse = " | ")))
@@ -159,6 +166,17 @@ for (s in names(subject_level)) {
     expect(identical(got$plots, want$plots), paste0("2b: ", s, ", ", k, " - the plots must have the numbers of those without the rows: ", paste(got$plots, collapse = " | ")))
     expect(has(got$log, named), paste0("2b: ", s, ", ", k, " - the log must name the samples: ", paste(got$log, collapse = " | ")))
   }
+}
+
+# a subject column that is not in the mapping file, or not given: the message names the config key. A column without a name is not taken for it
+nameless <- readLines(path("map.txt")); writeLines(sub("\tsubject\t", "\t\t", nameless, fixed = TRUE), path("nameless.txt"))
+subject_level[["friedman.R"]] <- c("-i", path("differ.tsv"), "-c", "condition")
+for (s in names(subject_level)) for (x in list(c("map", "Subject"), c("nameless", ""))) {
+  o <- path("no_subject", s, x[1]); if (s != "friedman.R") dir.create(o)
+  r <- run(s, c(subject_level[[s]], "-m", path(x[1], ".txt"), if (s == "friedman.R") "-s" else "-p", x[2], "-o", o), must_work = FALSE)
+  says <- if (nzchar(x[2])) paste0("Column 'Subject' (config key subjectID) is not in the mapping file ", path("map.txt"), ". Its columns are: ") else
+    paste(if (s == "alpha_div_subjectlevel_nonparam.R") "paired_alpha" else "paired_beta", "needs the subject column: set subjectID in the config to the mapping-file column that names the subject (for example the patient).")
+  expect(r$status != 0 && has(r$stderr, says), paste0("2b: ", s, " without the subject column '", x[2], "': ", paste(tail(r$stderr, 4), collapse = " | ")))
 }
 
 # a sample without a group (S02) and reference_levels: the pairs of groups are compared as without this sample's row
@@ -237,7 +255,7 @@ older <- list(                                  # each script with the mapping f
   betapart_plot_permutation.R = function(m, g) c("-i", path("permutations/"), "-m", m, "-b", "test", "-c", "_color", "-d", "bray", "-o", path("breakdown.svg"), size))
 for (s in names(older)) {
   r <- run(s, older[[s]](path("no_color.txt"), "condition"), must_work = FALSE)
-  expect(r$status != 0 && has(r$stderr, paste0("Column 'condition_color' was not found in the mapping file ", path("no_color.txt"), ".")) && has(r$stderr, "config key group") && has(r$stderr, "config key color"),
+  expect(r$status != 0 && has(r$stderr, paste0("Column 'condition_color' was not found in the mapping file ", path("no_color.txt"), ".")) && has(r$stderr, "config key group") && has(r$stderr, "config key color") && has(r$stderr, "Use only letters, digits, '.' and '_' in these names, and begin them with a letter."),
          paste0("4: ", s, " must name the column, the file and the config keys: ", paste(tail(r$stderr, 4), collapse = " | ")))
 }
 r <- run("NMDS.R", older$NMDS.R(path("map.txt"), "conditon"), must_work = FALSE)

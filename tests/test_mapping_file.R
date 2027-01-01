@@ -48,6 +48,9 @@ put("mixed", sub("None", "caf\xe9", sub("y z", "caf\u00e9", map, fixed = TRUE), 
 accent <- sub("note", "Gr\xf6\xdfe", map, fixed = TRUE, useBytes = TRUE); put("latin1_name", accent); put("latin1_name_y", sub("y z", "y", accent, fixed = TRUE, useBytes = TRUE)); put("utf8_name", sub("note", "Gr\u00f6\u00dfe", map, fixed = TRUE))
 put("utf8_id", sub("S-3", "S\u00fc3", map, fixed = TRUE)); put("latin1_id", sub("S-3", "S\xfc3", map, fixed = TRUE, useBytes = TRUE))
 all_cols <- '["condition", "age", "note"]'
+# the names of columns that read.csv() changes, and what make.names() makes of them (the last three in a UTF-8 locale)
+odd <- c("my group" = "my.group", "6MWT" = "X6MWT", "run-batch" = "run.batch", "_id" = "X_id", ".1" = "X.1", ".x" = ".x", "repeat" = "repeat.", "NA" = "NA.", "TRUE" = "TRUE.",
+         "BMI (kg/m\\u00b2)" = "BMI..kg.m..", "\\u00bd cup" = "X..cup", "Gr\\u00f6\\u00dfe" = "Gr\u00f6\u00dfe")
 code <- c(
   'import json, os',
   sprintf('include: "%s"', file.path(root, "workflow", "rules", c("config_checks.py", "mapping_file.py"))),
@@ -63,6 +66,7 @@ code <- c(
   'res["text"] = [mapping_key("plain", "age"), mapping_key("plain", ["age"])]',
   'res["spelled"] = {s: [mapping_key(s, c) for c in ("my group", "my.group", "X6MWT", ["my.group", "log", "ref"])] for s in ("spelled", "spelled_level", "spelled_note")}',
   'res["accent"] = [mapping_key(s, c) for s in ("latin1_name", "latin1_name_y", "utf8_name") for c in ("Gr\\u00f6\\u00dfe", "absent")]',
+  sprintf('res["odd"] = [r_spelling(name) for name in (%s)]', paste0('"', names(odd), '"', collapse = ", ")),
   'before = mapping_table("plain")',
   'res["cached"] = mapping_table("plain") is before',
   # the same size and another time: read again
@@ -111,6 +115,7 @@ expect(length(unique(unlist(res$same))) == 1 && identical(res$same[[1]], key("pl
 sp <- lapply(res$spelled, unlist)
 expect(identical(sp$spelled_level != sp$spelled, c(TRUE, TRUE, FALSE, TRUE)) && identical(sp$spelled_note, sp$spelled),
        "1: a column can be given in R's spelling (my.group for `my group`), and a word that is no column (log, in abc2's covariates) adds nothing")
+expect(identical(make.names(names(odd)[1:9]), unname(odd[1:9])) && identical(bytes(res$odd), bytes(odd)), paste("1: r_spelling() must give R's spelling:", paste(names(odd), unlist(res$odd), sep = " -> ", collapse = ", ")))
 expect(identical(id("missing"), res$keys[["missing:age"]]), "1: without the file the key is a fixed text")
 expect(isTRUE(res$cached) && identical(res$reread[[3]], "48"), "1: a file is read once, and again when it has changed")
 

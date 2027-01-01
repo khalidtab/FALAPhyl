@@ -152,12 +152,13 @@ expect(sum(b$Feature %in% genus(1:10) & b$qval < 0.1, na.rm = TRUE) >= 8, "featu
 
 # 4a. A level in two lines and one with a tab in it, each after a double quote, as Excel writes them: the rows of B and C, under the new names. MaAsLin 3
 #     writes a double quote as \", also before a line end or a tab, into the table that the script reads, and the second level ends in a backslash.
+#     The colon in the second level separates no terms.
 #     An accent must do no harm there in a C locale either. In our own table, each row is in one line
-odd <- file.path(tmp, "odd_levels.txt"); writeLines(gsub("\tC\t", "\t\"C\"\"\tx\\\"\t", gsub("\tB\t", "\t\"B\u00e9 6\"\"\n\"\"x\"\"\"\t", readLines(map), fixed = TRUE), fixed = TRUE), odd, useBytes = TRUE)
+odd <- file.path(tmp, "odd_levels.txt"); writeLines(gsub("\tC\t", "\t\"C: 1\"\"\tx\\\"\t", gsub("\tB\t", "\t\"B\u00e9 6\"\"\n\"\"x\"\"\"\t", readLines(map), fixed = TRUE), fixed = TRUE), odd, useBytes = TRUE)
 in_c <- function(script, args) { f <- tempfile(); list(status = system2("Rscript", c("--vanilla", shQuote(script), args), stdout = f, stderr = f, env = c(r_libs_env(), "LC_ALL=C")), stdout = character(), stderr = readLines(f, warn = FALSE)) }
 for (run in c(run_script, in_c)) {
   q <- run_ca("condition", name = "odd_levels_out", mapping = odd, run = run); expect(q$status == 0, failed("levels with double quotes", q))
-  expect(identical(q$tab$contrast, unname(c("B vs A" = "B\u00e9 6\" \"x\" vs A", "C vs A" = "C\" x\\ vs A")[r$tab$contrast])) && identical(q$tab[names(q$tab) != "contrast"], r$tab[names(r$tab) != "contrast"]),
+  expect(identical(q$tab$contrast, unname(c("B vs A" = "B\u00e9 6\" \"x\" vs A", "C vs A" = "C: 1\" x\\ vs A")[r$tab$contrast])) && identical(q$tab[names(q$tab) != "contrast"], r$tab[names(r$tab) != "contrast"]),
          paste("levels with double quotes must give the rows of B and C", if (identical(run, in_c)) "in a C locale", ";", nrow(q$tab), "rows instead of", nrow(r$tab)))
 }
 # Two levels that differ only by the line end stay two levels, next to a reference level in two lines
@@ -211,14 +212,15 @@ expect(r$status != 0 && any(grepl("fewer than 2 distinct values", r$stderr, fixe
 r <- run_ca("probing_depth", random = "#SampleID", name = "single")
 expect(r$status != 0 && any(grepl("one sample per level", r$stderr, fixed = TRUE)), "a random effect without repeated samples must stop")
 
-# 8. column names that are not valid R names (spaces, brackets) work: maaslin3 only sees renamed columns
+# 8. column names that are not valid R names (spaces, brackets) work: maaslin3 only sees renamed columns. The rule puts the variable's name into the names of
+#    the files, where a single % was a page number to svglite; and the text of a grouping was split at the colon in a column's name
 odd <- file.path(tmp, "odd_names.txt")
 l <- readLines(map)
-l[1] <- sub("smoking", "smoking status", sub("probing_depth", "probing depth (mm)", l[1], fixed = TRUE), fixed = TRUE)
+l[1] <- sub("subject_ID", "Patient: ID", sub("smoking", "smoking status", sub("probing_depth", "BOP (%)", l[1], fixed = TRUE), fixed = TRUE), fixed = TRUE)
 writeLines(l, odd)
-r <- run_ca("probing depth (mm)", covariates = "smoking status", name = "odd", mapping = odd)
-expect(r$status == 0, failed("column names with spaces", r))
-expect(nrow(r$tab) == 240 && all(grepl("^per SD", r$tab$contrast)), "renamed columns: expected 120 features x 2 models")
+odd_names <- run_ca("BOP (%)", covariates = "age,smoking status", random = "Patient: ID", name = "BOP (%)", mapping = odd)
+expect(odd_names$status == 0 && !is.null(odd_names$svg), failed("column names with spaces, a % and a colon", odd_names))
+expect(nrow(odd_names$tab) == 240 && all(grepl("^per SD", odd_names$tab$contrast)), "renamed columns: expected 120 features x 2 models")
 
 # 9. The rule itself, run by Snakemake (local R, no conda) with an empty random_effect, and for "age" (both the variable
 #    and the only covariate) empty covariates too. Snakemake's :q leaves an empty value unquoted, so a "-c {...:q}"
@@ -297,15 +299,16 @@ r2 <- run_cf("probing_depth", "age + smoking + (1 | subject_ID)", name = "frm")
 expect(r1$status == 0 && r2$status == 0, failed("10: the legacy keys and the formula", if (r1$status) r1 else r2))
 expect(identical(colnames(r2$tab), c(cols, "contrast", "error", "term")) && all(r2$tab$term == "probing_depth"), "10: 11 columns, term last")
 expect(identical(r1$tab[, 1:10], r2$tab[, 1:10]), "10: the formula age + smoking + (1 | subject_ID) must give the legacy table, to the last bit")
+expect(identical(r1$tab[, 1:10], odd_names$tab[, 1:10]), "10: and so must the columns with other names (part 8)")
 
 # 11. an interaction with the variable is a term of its own: its rows, contrasts and q-values (BH within each term). A level of the partner in two lines
-#     must not cut these rows
-two <- file.path(tmp, "partner.txt"); writeLines(gsub("\tyes\t", "\t\"yes\nnow\"\t", readLines(map), fixed = TRUE), two)
+#     must not cut these rows, and a colon in it separates no terms
+two <- file.path(tmp, "partner.txt"); writeLines(gsub("\tyes\t", "\t\"yes:\nnow\"\t", readLines(map), fixed = TRUE), two)
 r <- run_cf("probing_depth", "smoking + probing_depth:smoking + (1 | subject_ID)", name = "ix", mapping = two)
 expect(r$status == 0, failed("11: probing_depth:smoking", r))
 expect(identical(unique(r$tab$term[r$tab$model == "abundance"]), c("probing_depth", "probing_depth:smoking")), "11: the main effect first, then the interaction")
 expect(all(grepl("^per SD \\([0-9.]+\\) at smoking = no \\(reference\\)$", r$tab$contrast[r$tab$term == "probing_depth"])) &&
-       all(grepl("^per SD \\([0-9.]+\\), by smoking \\(yes now vs no\\)$", r$tab$contrast[r$tab$term == "probing_depth:smoking"])), "11: the contrasts name the reference and the partner")
+       all(grepl("^per SD \\([0-9.]+\\), by smoking \\(yes: now vs no\\)$", r$tab$contrast[r$tab$term == "probing_depth:smoking"])), "11: the contrasts name the reference and the partner")
 expect(all(vapply(unique(r$tab$term), function(t) bh_within(r$tab[r$tab$term == t, ]), logical(1))), "11: q-values are BH within each term")
 expect(any(startsWith(r$log, "probing_depth:smoking, abundance model: 120 features tested")), "11: the log counts the interaction's associations")
 

@@ -220,6 +220,8 @@ expect(identical(names(cv$covars), c("cov1_", "cov2_")) && identical(unname(cv$l
        identical(ab$SampleID[!cv$keep], c("S02", "S06")), "1d: abc2_covariates")
 expect(grepl("abc2's covariates cannot use condition, the column DAtest compares", err_of(abc2_covariates("age * condition", mapf, as.list(ab$SampleID), "condition", "A!B")), fixed = TRUE),
        "1d: a covariate built from the compared column is refused")
+ms <- file.path(tmp, "signs.txt"); writeLines(sub("\tcondition\t", "\tcon-dition\t", readLines(mapf), fixed = TRUE), ms)   # the DA scripts know this column by R's spelling, con.dition
+expect(identical(tryCatch(abc2_covariates("age + smoking", ms, as.list(ab$SampleID), "con.dition", "A!B"), error = conditionMessage), cv), "1d: the compared column in R's spelling")
 expect(refused(err_of(abc2_covariates("age + (1 | subject_ID)", mapf, as.list(ab$SampleID), "condition", "A!B")), bars[["cov"]],
                "'(1 | subject_ID)' is a random effect, which abc2's covariates cannot hold", "config key abc2: covariates"), "1d: a random effect is refused")
 expect(refused(err_of(abc2_covariates("age + offset(log(age))", mapf, as.list(ab$SampleID), "condition", "A!B")), off[["cov"]],
@@ -1639,6 +1641,12 @@ if (!nzchar(smk)) {
   fit_cmd <- grep("ancombc2_fit.R", r$out, value = TRUE, fixed = TRUE)
   expect(r$status == 0 && length(fit_cmd) == 1 && grepl("\"levels\": [\"2\", \"1.0\"]", fit_cmd, fixed = TRUE),
          paste("3c: numeric levels reach the fit as YAML gives them:", paste(c(fit_cmd, tail(r$out, 3)), collapse = " | ")))
+  # several spaces and line ends in a formula become one space, but the name of a column stays as it is: Word puts a no-break space before a question mark in French
+  nb <- rawToChar(as.raw(c(0xc2, 0xa0)))
+  r <- dry("ancombc2", paste0("ancombc2: [{name: x, fix_formula: \"condition  +\\n `Tabac", nb, "?` + `two  spaces`\"}]"))
+  fit_cmd <- grep("ancombc2_fit.R", r$out, value = TRUE, fixed = TRUE)
+  expect(r$status == 0 && length(fit_cmd) == 1 && grepl("\"fix_formula\": \"condition + `Tabac\\u00a0?` + `two  spaces`\"", fit_cmd, fixed = TRUE),
+         paste("3c: spaces in the names of a formula:", paste(c(fit_cmd, tail(r$out, 3)), collapse = " | ")))
   # a level that YAML reads as a date is the mapping file's text, in levels and in umbrella alike
   r <- dry("ancombc2", "ancombc2: [{name: x, fix_formula: visit, group: visit, levels: [2024-12-01, 2024-12-15, 2024-12-31], trend: true, trend_control: {contrasts: {p: {umbrella: 2024-12-15}}}}]")
   fit_cmd <- grep("ancombc2_fit.R", r$out, value = TRUE, fixed = TRUE)

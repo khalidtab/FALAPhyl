@@ -110,10 +110,11 @@ def _rl_matches(values, level):
     return False
 
 
-def _reference_mapping_check(refs, samples):
+def _reference_mapping_check(refs, samples, groups):
     """WorkflowError when a listed column is in none of the mapping files data/<sample>.txt that exist, or when its level
     is a value of the column in none of the files that have it (a misspelt column or level would otherwise reach the
-    jobs). A file that does not exist is skipped: data/<x>_decontam.txt, which decontam writes, is read through
+    jobs), or when `groups` (config key group) has the column in R's spelling, as diff and paired_diff know it: they would
+    leave its reference level out. A file that does not exist is skipped: data/<x>_decontam.txt, which decontam writes, is read through
     data/<x>.txt until then. Whether each job's samples have the level, the R scripts check."""
     samples = [samples] if isinstance(samples, str) else list(samples)
     files = []
@@ -138,6 +139,10 @@ def _reference_mapping_check(refs, samples):
                                 % (_RL_KEY, col, "s" if len(files) > 1 else "", ", ".join(files),
                                    " (did you mean '%s'?)" % near[0] if near else "", "their" if len(files) > 1 else "its",
                                    ", ".join(names)))
+        as_r = r_spelling(col)                      # run.batch for run-batch; when a file has both columns, group names the other one
+        if as_r != col and as_r in groups and any(as_r not in tables[f][0] for f in have):
+            raise WorkflowError("%s names column '%s', and `group` names it '%s', so diff and paired_diff would not use its reference level. Give this column a name of "
+                                "letters, digits, . and _ that begins with a letter in the mapping file, and write this name in both keys." % (_RL_KEY, col, as_r))
         values = set()
         for f in have:
             header, rows = tables[f]
@@ -160,7 +165,7 @@ def _reference_mapping_check(refs, samples):
 
 
 REFERENCE_LEVELS = _reference_levels(config.get("reference_levels"))
-_reference_mapping_check(REFERENCE_LEVELS, config.get("mysample") or [])
+_reference_mapping_check(REFERENCE_LEVELS, config.get("mysample") or [], config_list(config.get("group")))
 
 
 def reference_arg(columns=(), formulas=()):

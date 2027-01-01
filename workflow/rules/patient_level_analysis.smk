@@ -1,3 +1,10 @@
+# paired_alpha and paired_beta. The subject column (config key subjectID) is the param that earlier versions recorded, a list with the name as it is,
+# so that an update makes no finished result again. Only a name with a space, or with a sign that can mean something to bash, is in quotes instead:
+# PAIRED_SUBJECT (make_tsv.smk, which the snakefile includes first). It has quotes around an accent and the # of Subject# too, which need none.
+import re
+_subject = _paired_subject(config.get("subjectID"))
+SUBJECT_PARAM = [_subject if re.fullmatch(r"(?!#)[\w#@%+=:,./\-\x80-\U0010ffff]+", _subject, re.ASCII) else PAIRED_SUBJECT]
+
 def get_mem_mb(wildcards, attempt):
     return attempt * 1000
 
@@ -17,8 +24,8 @@ rule patient_level_alpha_comparison:
               "Method": "{alpha}",
               "Grouping category": "{group}"})
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
-      subjectID=expand("{subjectID}",subjectID=config["subjectID"]),
+      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config.get("subjectID"))),   # mapping_file.py
+      subjectID=SUBJECT_PARAM,
       reference_levels=lambda w: reference_arg([w.group])   # reference_levels.py
    log:
       "data/logs/ptlevel_alpha–{sample}–{group}–{alpha}.txt"
@@ -49,8 +56,8 @@ rule patient_level_betapart:
               "Method": "{distance}",
               "Grouping category": "{group}"})
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
-      subjectID=expand("{subjectID}",subjectID=config["subjectID"])
+      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config.get("subjectID"))),   # mapping_file.py
+      subjectID=SUBJECT_PARAM
    log:
       "data/logs/ptlevel_beta–{sample}–{distance}–{group}.txt"
    message: "Betapart {wildcards.distance} Patient-level calculations for {wildcards.sample}"
@@ -75,8 +82,8 @@ rule friedman: # Friedman's and Dunn's tests of the distances between the sample
       "data/logs/Friendman_Dunn_{sample}–{dist}–{group}.log"
    message: "Beta diversity - {wildcards.dist}: Calculating distances between groups based on Friedman's nonparametric test, then performing Dunn's multiple comaparison for variable {wildcards.group} in {wildcards.sample}"
    params:
-      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config["subjectID"])),   # mapping_file.py
-      subjectID=expand("{subjectID}",subjectID=config["subjectID"]),
+      mapping=lambda w: mapping_key(w.sample, [w.group] + config_list(config.get("subjectID"))),   # mapping_file.py
+      subjectID=SUBJECT_PARAM,
       corrected="P.adjusted"   # in friedman.R. For the files of earlier versions, see dunns_
    shell:
       "Rscript --vanilla ./workflow/scripts/friedman.R -i {input} -o {output} -m data/{wildcards.sample}.txt -c {wildcards.group} -s {params.subjectID} > {log} 2>&1 "

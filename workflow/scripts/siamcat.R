@@ -190,8 +190,10 @@ features_table = function(sc, method, case, control, names = NULL) {
   tb[order(-abs(tb$mean.rel.weight)), ]
 }
 
+open_svg = function(file, width, height) svg(gsub("%", "%%", file, fixed = TRUE), width = width, height = height, family = "sans")   # a single % is a page number to svg()
+
 plot_evaluation = function(sc, file, width, height) {
-  svg(file, width = width, height = height, family = "sans")
+  open_svg(file, width, height)
   on.exit(dev.off())
   par(mfrow = c(1, 2))   # ROC and precision-recall curves side by side
   model.evaluation.plot(sc, verbose = 0)
@@ -209,7 +211,7 @@ plot_interpretation = function(sc, file, width, height, method, names = NULL) {
     rownames(feat) = names[rownames(feat)]
     feat
   }), parent = environment(draw))
-  svg(file, width = width, height = height, family = "sans")
+  open_svg(file, width, height)
   problem = tryCatch({
     withCallingHandlers(
       draw(sc, prompt = FALSE, verbose = 0,
@@ -221,7 +223,7 @@ plot_interpretation = function(sc, file, width, height, method, names = NULL) {
   dev.off()
   if (!is.null(problem)) {
     message("WARNING: no interpretation plot: ", problem)
-    svg(file, width = width, height = height, family = "sans")
+    open_svg(file, width, height)
     plot.new()
     text(0.5, 0.5, paste("SIAMCAT could not draw the interpretation plot:", problem, sep = "\n"))
     dev.off()

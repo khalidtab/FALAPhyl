@@ -227,5 +227,5 @@ if (!is.null(opt$svg)) {
     p = p + geom_segment(data = sp, aes(x = 0, y = 0, xend = A1, yend = A2), arrow = arrow(length = unit(0.15, "cm")), colour = "grey35", inherit.aes = FALSE) +
       geom_text(data = sp, aes(A1, A2, label = lab), colour = "grey35", vjust = 1.2, size = 2.5, inherit.aes = FALSE)
   }
-  ggsave(filename = opt$svg, plot = p, width = opt$width, height = opt$height)
+  ggsave(filename = gsub("%", "%%", opt$svg, fixed = TRUE), plot = p, width = opt$width, height = opt$height)   # a single % is a page number to svglite
 }

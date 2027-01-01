@@ -71,7 +71,7 @@ alpha:
 # paired_diff pairs the samples by this column: give the column that names the
 # subject sampled in each group (usually the patient). Samples with no value
 # there are left out of paired_diff. If you have no repeated measures you can
-# leave it empty; paired_diff then stops and says so.
+# leave it empty; paired_diff, paired_alpha and paired_beta then stop and say so.
 subjectID: 
      - subject_ID
 
@@ -389,7 +389,7 @@ composition:
 
 # === Mixed-model alpha diversity ===
 # Linear (mixed) models of each alpha diversity metric listed in `alpha`. Run with the target "alpha_lmm". One run per metric x model. Empty list = off.
-#   name: letters, digits, _ . and - only, starting with a letter, a digit or _ (it becomes part of the output file name).
+#   name: the letters A-Z and a-z, digits, _ . and - only, starting with a letter, a digit or _ (it becomes part of the output file name).
 #   formula: right-hand side, in double quotes; columns of the mapping file, R's formula syntax and lme4 random effects, e.g. "condition * visit + (1 + visit | subject_ID)" (README: Model formulas). Text and TRUE/FALSE columns are factors; a numeric column on its own is centred at its mean when that cannot change the fit (so main effects in an interaction such as condition * age are tested at the mean age). Samples without reads, with a missing value in any column of the model, or with a non-finite alpha value are left out (stated in the output).
 #   random: mapping column for a random intercept (e.g. subject_ID for repeated measures), the same as adding (1 | column) to the formula; "" = none. A model with a random effect is fitted with lmerTest::lmer, one without with lm.
 #   Output: Type III ANOVA (Satterthwaite df), coefficients with 95% CI, Tukey pairwise contrasts (emmeans) for factor terms, the random-effect variance and a Shapiro-Wilk test of the residuals. Observed and Chao1 are modelled on log1p.

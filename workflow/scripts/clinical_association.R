@@ -193,7 +193,7 @@ fr_g = fr                                              # Task 11e: the groupings
 for (v in intersect(names(ord), colnames(fr_g))) if (is.factor(fr_g[[v]])) fr_g[[v]] = as_grouping(as.character(fr_g[[v]]))
 grouping = function(g) {                               # the R<k>_ factor of a grouping as written (subject_ID, subject_ID:visit, factor(visit))
   if (is.na(gsafe[g])) {
-    parts = lapply(strsplit(g, "(?<!:):(?!:)", perl = TRUE)[[1]], function(p) eval(str2lang(trimws(p)), fr_g, env))
+    parts = lapply(grouping_parts(g), function(p) eval(p, fr_g, env))
     nk[["R"]] <<- nk[["R"]] + 1; nm = sprintf("R%d_", nk[["R"]])
     meta[[nm]] <<- if (length(parts) == 1) as_grouping(parts[[1]]) else interaction(lapply(parts, as_grouping), drop = TRUE, sep = ":")
     gsafe[g] <<- nm
@@ -342,7 +342,8 @@ contrast = vapply(seq_len(nrow(res)), function(i) {
   nm = res$name[i]
   if (vkind == "group") return(sprintf("joint test of %s", paste(levels(meta$V1_), collapse = ", ")))
   if (vkind == "ordered") { lv = levels(meta$V1_); k = match(sub("^V1_", "", nm), lv); return(paste(lv[k], "vs", lv[k - 1])) }
-  ps = lapply(strsplit(nm, ":", fixed = TRUE)[[1]], piece); own = vapply(ps, function(p) p$s == "V1_", logical(1))
+  ps = lapply(strsplit(nm, ":(?=(V1|[CK][0-9]+)[a-zA-Z]?_)", perl = TRUE)[[1]], piece)   # at the columns of an interaction (V1_, C1_, K1a_), not at the colon in a level (1:40)
+  own = vapply(ps, function(p) p$s == "V1_", logical(1))
   if (length(ps) == 1) return(paste0(part_txt(ps[[1]], TRUE), at_txt))
   paste0(part_txt(ps[[which(own)[1]]], TRUE), ", by ", paste(vapply(ps[!own], part_txt, "", own = FALSE), collapse = " and "))
 }, "")
@@ -408,4 +409,4 @@ if (nrow(sig) == 0 || vkind == "group") {   # group(): a joint test of the level
     theme(panel.grid.minor = element_blank(), panel.grid.major.y = element_line(colour = "#efefef"), legend.position = "top",
           strip.background = element_rect(fill = "#efefef", colour = NA), plot.caption = element_text(colour = "#666666"))
 }
-ggsave(opt$svg, plot = p, width = opt$width, height = opt$height)
+ggsave(gsub("%", "%%", opt$svg, fixed = TRUE), plot = p, width = opt$width, height = opt$height)   # a single % is a page number to svglite

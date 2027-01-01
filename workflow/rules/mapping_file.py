@@ -2,6 +2,7 @@
 # workflow/snakefile after config_checks.py.
 #   mapping_table(sample)          (header, rows), all of it text; None when the file does not exist
 #   mapping_key(sample, columns)   a short text that changes when the samples, or their values in these columns, change
+#   r_spelling(name)               the name of a column as the scripts with read.csv() know it
 #   stray_quotes(sample)           the cells with a double quote that is not around the whole cell; for `mysample`, they stop the run here
 #   note_not_utf8()                a NOTE on every mapping file of `mysample` that is not in UTF-8, here and at the end of a run that stops
 # mapping_key() is for the params of a rule whose script reads the mapping file, so that its results follow an edit of the
@@ -14,6 +15,7 @@ import hashlib
 import os
 import re
 import sys
+import unicodedata
 
 _mapping_tables = {}   # path: ((size, time of the last change), (header, rows), the same as the bytes of the file are)
 
@@ -51,10 +53,20 @@ def mapping_table(sample, raw=False):
     return _mapping_tables[path][2 if raw else 1]
 
 
+_R_WORDS = set("if else repeat while function for next break in TRUE FALSE NULL Inf NaN NA NA_integer_ NA_real_ NA_character_ NA_complex_".split())
+
+
+def r_spelling(name):
+    """The name of a column as read.csv() changes it (make.names()): my.group for "my group", X6MWT for "6MWT", repeat. for "repeat"."""
+    name = "".join("-" if unicodedata.category(c) == "No" else c for c in name)   # \w takes signs such as ² and ½ for letters, R does not
+    name = re.sub(r"[^\w.]", ".", name if re.match(r"[^\W\d_]|\.(?!\d)", name) else "X" + name)
+    return name + "." if name in _R_WORDS else name
+
+
 def mapping_key(sample, columns):
     """The sample IDs and the names and values of `columns` (a list of names, or one name), in the order of the file, as a short hash:
     the order of the rows decides the names of the comparisons. A column can also be given in R's spelling, as the scripts take
-    it (my.group for the header "my group", X6MWT for "6MWT": make.names()). A column that is not in the file counts as absent.
+    it (r_spelling()). A column that is not in the file counts as absent.
     It never stops the run: a missing or unreadable file, or a missing column, is for the job to report."""
     try:
         table = mapping_table(sample, raw=True)   # the older scripts read Windows-1252 with wrong letters: when the file is saved as UTF-8, their results must be made again
@@ -62,7 +74,7 @@ def mapping_key(sample, columns):
             return "no mapping file"
         header, rows = table
         names = mapping_table(sample)[0]   # as text, so that a name with an accent is found
-        spelled = [re.sub(r"[^\w.]", ".", name if re.match(r"[^\W\d_]|\.(?!\d)", name) else "X" + name) for name in names]
+        spelled = [r_spelling(name) for name in names]
         key = [[row[0] for row in rows]]
         for name in sorted({str(c) for c in ([columns] if isinstance(columns, str) else columns) if c}):
             at = names.index(name) if name in names else spelled.index(name) if name in spelled else None

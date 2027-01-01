@@ -86,11 +86,12 @@ sc_env$case_sign <- real_case_sign
 used <- ft$mean.weight != 0
 expect(any(used) && all(ft_flip$direction[used] == ifelse(ft$direction[used] == "B", "A", "B")), "direction must follow the class order of the model")
 
-# 5. Command line: B vs A, lasso, blocked by subject; all four outputs
+# 5. Command line: B vs A, lasso, blocked by subject; all four outputs. The rule puts the name of the label column into the names of the files, where a
+#    single % is a page number to svg()
 out <- function(f) file.path(tmp, f)
 args <- c("-i", shQuote(tsv), "-m", shQuote(mapf), "-l", "condition", "-c", "B", "-n", "A", "-t", "lasso",
           "-k", "5", "-r", "3", "-b", "subject_ID", "-o", shQuote(out("perf.tsv")), "-f", shQuote(out("feat.tsv")),
-          "-e", shQuote(out("eval.svg")), "-p", shQuote(out("interp.svg")), "-x", "16", "-y", "8")
+          "-e", shQuote(out("BOP (%)_eval.svg")), "-p", shQuote(out("BOP (%)_interp.svg")), "-x", "16", "-y", "8")
 r <- run_script(script, args)
 expect(r$status == 0, paste("siamcat.R failed:", paste(tail(r$stderr, 15), collapse = "\n")))
 perf_lines <- readLines(out("perf.tsv"), warn = FALSE)
@@ -112,7 +113,7 @@ expect(nrow(feat) > 10 && !anyDuplicated(feat$feature) && all(feat$feature %in% 
 # features 1-10 are enriched in B: where the model uses them, the weight must point to the case
 enriched <- feat[grepl("g__Genus([1-9]|10)$", feat$feature) & feat$mean.weight != 0, ]
 expect(nrow(enriched) >= 3 && all(enriched$direction == "B"), "enriched features should have direction B (the case)")
-for (s in c("eval.svg", "interp.svg")) expect(file.exists(out(s)) && file.size(out(s)) > 20000, paste(s, "missing or too small"))
+for (s in c("BOP (%)_eval.svg", "BOP (%)_interp.svg")) expect(file.exists(out(s)) && file.size(out(s)) > 20000, paste(s, "missing or too small"))
 expect(!any(grepl("no interpretation plot", r$stderr)), "the interpretation plot should be drawn")
 
 # 6. A label column that is not in the mapping file stops the command line with the column and the key.
@@ -126,10 +127,10 @@ expect(!file.exists(out("x.tsv")), "no output on error")
 # 7. When SIAMCAT cannot draw the interpretation plot, the file says why and the log gets a warning
 sc_env$model.interpretation.plot <- function(...) stop("No features were selected for plotting!")
 msgs <- character()
-withCallingHandlers(sc_env$plot_interpretation(fit, out("fallback.svg"), 8, 6, "lasso"),
+withCallingHandlers(sc_env$plot_interpretation(fit, out("fallback % of sites.svg"), 8, 6, "lasso"),
                     message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
 rm("model.interpretation.plot", envir = sc_env)
-expect(file.exists(out("fallback.svg")) && file.size(out("fallback.svg")) > 0, "a fallback interpretation svg must be written")
+expect(file.exists(out("fallback % of sites.svg")) && file.size(out("fallback % of sites.svg")) > 0, "a fallback interpretation svg must be written")
 expect(any(grepl("WARNING: no interpretation plot: No features were selected", msgs, fixed = TRUE)), "the fallback must be logged")
 
 # 8. Command line with an empty control (all other levels) and no block; a sample with zero counts is left out
