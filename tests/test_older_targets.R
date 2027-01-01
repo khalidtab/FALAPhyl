@@ -373,6 +373,16 @@ pairs_of <- function(name, n) { set.seed(1); d <- path(name); dir.create(d); wri
 expect(grepl("p-value =7.6e-06", pairs_of("some_pairs", 18), fixed = TRUE), "6c: the p-value of 18 pairs")
 expect(grepl("p-value &lt;1e-300", pairs_of("many_pairs", 2200), fixed = TRUE), "6c: a p-value that R gives as 0")
 
+# ---- 6d. The tables of ADONIS, ANOSIM and the beta dispersion: a heading for every column --------------------------------
+# A spreadsheet put each heading one column too far to the left when the column of the names had none: pairwise_fdr_padj stood above the p-values that are not adjusted
+run("adonis_anosim_betadisper.R", older$adonis_anosim_betadisper.R(path("status.txt"), "status")); invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("status.txt"), "-g", "status", "-t", "anosim", "-o", path("anosim.txt"))))
+for (f in c("adonis.txt", "adonis.txt_pairwise.txt", "anosim_pairwise.txt", "disper.txt")) {
+  l <- strsplit(gsub("\"", "", lines_of(path(f))), "\t"); head <- l[grepl("^(|Df|pairwise_R2?|observed)$", vapply(l, `[`, "", 1))]
+  expect(length(head) == (if (f == "disper.txt") 2 else 1) && all(lengths(l) == lengths(l)[1] | f == "disper.txt") && all(vapply(head, `[`, "", 1) == ""), paste("6d:", f, "- the headings:", paste(vapply(head, paste, "", collapse = ", "), collapse = " | ")))
+}
+l <- read.delim(path("adonis.txt_pairwise.txt"), check.names = FALSE)
+expect(identical(names(l), c("", "pairwise_R2", "pairwise_p", "pairwise_fdr_padj")) && identical(l[[1]], c("Healthy_HIV", "Healthy_perio", "HIV_perio")) && max(abs(l$pairwise_fdr_padj - p.adjust(l$pairwise_p, "BH"))) < 1e-6, "6d: the columns of the pairwise table of ADONIS")
+
 unlink(tmp, recursive = TRUE)
 
 # ---- 7. breakdown: the values within a group come from all samples of the group ------------------------------------------
@@ -401,3 +411,38 @@ for (dist in c("bray", "jaccard")) {
 }
 
 unlink(tmp, recursive = TRUE)
+
+# ---- 8. network: the numbers of the Zi-Pi plot ---------------------------------------------------------------------------
+# Two modules: A with B, C and D, and B with C; E, F and G with each other. One negative link between D and E. "Others", the taxa below the core,
+# goes up with A and E, and would be a member of a module and change it. It is the last row of the table.
+# Zi = (links within the module - their mean) / their standard deviation, each feature counted once; Pi = 1 - sum((links to a module / all links)^2)
+netw <- tempfile("network"); dir.create(netw); at <- function(...) file.path(netw, paste0(...))
+links <- list(c("A", "B", 0.8), c("A", "C", 0.7), c("A", "D", 0.9), c("B", "C", 0.65), c("D", "E", -0.7), c("E", "F", 0.8), c("E", "G", 0.7), c("F", "G", 0.75), c("A", "Others", 0.9), c("E", "Others", 0.95), c("B", "G", 0.3))
+net_tables <- function(ids, name) {   # fastspar's two tables: the correlations, and p-values of 0.001
+  m <- matrix(0.01, 8, 8, dimnames = list(c(LETTERS[1:7], "Others"), c(LETTERS[1:7], "Others"))); diag(m) <- 1
+  for (l in links) m[l[1], l[2]] <- m[l[2], l[1]] <- as.numeric(l[3])
+  dimnames(m) <- list(c(ids, "Others"), c(ids, "Others")); p <- m; p[] <- 0.001
+  for (x in c("corr", "p")) { write.table(data.frame(`#OTU ID` = rownames(m), get(c(corr = "m", p = "p")[[x]]), check.names = FALSE), at(name, "_", x, ".tsv"), sep = "\t", quote = FALSE, row.names = FALSE) }
+  run_script(file.path(root, "workflow", "scripts", "nodes_edges.R"), c("-i", at(name, "_corr.tsv"), "-p", at(name, "_p.tsv"), "-n", at(name, "_nodes.tsv"), "-e", at(name, "_edges.tsv"), "-a", "0.6", "-b", "0.05"))
+}
+s3 <- sd(c(3, 2, 2, 1)); want_zi <- c(c(1, 0, 0, -1) / s3, 0, 0, 0); want_pi <- c(0, 0, 0, 1 - 1/4 - 1/4, 1 - 4/9 - 1/9, 0, 0)
+for (ids in list(LETTERS[1:7], paste0("D_0__Bacteria;D_5__", LETTERS[1:7]), c("4479944", "100000", "3", "1.10", "1.1", "5", "960"))) {
+  r <- net_tables(ids, "net"); what <- paste0("8: features named like ", ids[1], ":")
+  expect(r$status == 0, paste(what, paste(tail(r$stderr, 3), collapse = " | "))); if (r$status != 0) next
+  n <- read.delim(at("net_nodes.tsv"), colClasses = c(Id = "character")); e <- read.delim(at("net_edges.tsv"), colClasses = c(Source = "character", Target = "character")); k <- match(ids, n$Id)
+  expect(setequal(n$Id, ids) && nrow(n) == 7 && !"Others" %in% c(e$Source, e$Target), paste(what, "the nodes:", paste(n$Id, collapse = ", ")))
+  expect(nrow(e) == 8 && setequal(paste(pmin(match(e$Source, ids), match(e$Target, ids)), pmax(match(e$Source, ids), match(e$Target, ids))), c("1 2", "1 3", "1 4", "2 3", "4 5", "5 6", "5 7", "6 7")), paste(what, nrow(e), "links, each once"))
+  expect(length(unique(n$Community[k[1:4]])) == 1 && length(unique(n$Community[k[5:7]])) == 1 && length(unique(n$Community)) == 2, paste(what, "two modules:", paste(n$Community[k], collapse = " ")))
+  expect(max(abs(n$Zi[k] - want_zi)) < 1e-9, paste(what, "Zi:", paste(round(n$Zi[k], 4), collapse = " "), "instead of", paste(round(want_zi, 4), collapse = " ")))
+  expect(max(abs(n$Pi[k] - want_pi)) < 1e-9, paste(what, "Pi:", paste(round(n$Pi[k], 4), collapse = " "), "instead of", paste(round(want_pi, 4), collapse = " ")))
+}
+# no link is strong enough: a message that says so, and which config keys to change
+r <- run_script(file.path(root, "workflow", "scripts", "nodes_edges.R"), c("-i", at("net_corr.tsv"), "-p", at("net_p.tsv"), "-n", at("no_nodes.tsv"), "-e", at("no_edges.tsv"), "-a", "0.99", "-b", "0.05"))
+expect(r$status != 0 && has(r$stderr, "no two features rise and fall together") && has(r$stderr, "sparcc_corr") && has(r$stderr, "sparcc_pvalue"), paste("8: no link:", paste(tail(r$stderr, 4), collapse = " | ")))
+# the plot: a feature that is a hub of its module and of the network has one dot and one label, and the title of the axis is whole
+write.table(data.frame(Id = c("hub", "module", "connector", "plain"), Pi = c(0.7, 0.1, 0.65, 0.2), Zi = c(2.8, 2.6, 0, -0.4), Community = c(1, 1, 2, 2)), at("zipi.tsv"), sep = "\t", row.names = FALSE)
+r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", at("zipi.tsv"), "-o", at("zipi.svg"), "-t", "0.6", "-c", "0.8", "-p", "0.05"))
+l <- if (file.exists(at("zipi.svg"))) readLines(at("zipi.svg")) else character()
+expect(r$status == 0 && sum(grepl("<circle", l)) == 4 && sum(grepl(">hub<", l)) == 1 && any(grepl("Within module connectivity (Zi)", l, fixed = TRUE)),
+       paste("8: the Zi-Pi plot has", sum(grepl("<circle", l)), "dots for 4 features and", sum(grepl(">hub<", l)), "labels of the hub:", paste(tail(r$stderr, 2), collapse = " | ")))
+unlink(netw, recursive = TRUE)

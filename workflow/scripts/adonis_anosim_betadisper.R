@@ -102,13 +102,13 @@ output_betadisper_perm = paste0(output)
 suppressMessages(write.table(betadisper_perm$tab,output_betadisper_perm,
             sep="\t",append = TRUE,
             row.names = TRUE, 
-            col.names = TRUE))
+            col.names = NA))
 
 suppressMessages(write.table((betadisper_perm$pairwise %>% as.data.frame(.)),
             output_betadisper_perm,
             sep="\t",append = TRUE,
             row.names = TRUE, 
-            col.names = TRUE))
+            col.names = NA))
 
 } else if (mytest == "adonis"){
 output_adonis = paste0(output)
@@ -141,8 +141,8 @@ pairwise_R2[paste0(test1,"_",test2)]  = subset_adonis$R2[1]
 pairwise_fdr_padj = p.adjust(pairwise_p,method="fdr")
 pairwise_adonis_results = cbind(pairwise_R2,pairwise_p,pairwise_fdr_padj) %>% as.data.frame(.)
 
-write.table(myAdonis,output_adonis,sep="\t",append = FALSE,row.names = TRUE, col.names = TRUE,quote=FALSE)
-write.table(pairwise_adonis_results,output_pairwise_adonis,sep="\t",append = FALSE,row.names = TRUE, col.names = TRUE, quote=FALSE)
+write.table(myAdonis,output_adonis,sep="\t",append = FALSE,row.names = TRUE, col.names = NA,quote=FALSE) # NA: an empty heading above the names of the rows, so that each heading stands above its own column
+write.table(pairwise_adonis_results,output_pairwise_adonis,sep="\t",append = FALSE,row.names = TRUE, col.names = NA, quote=FALSE)
 
 } else if (mytest == "anosim"){
   print("ANOSIM starting…")
@@ -177,7 +177,7 @@ write.table(pairwise_adonis_results,output_pairwise_adonis,sep="\t",append = FAL
   print(myANOSIM)
   sink()
   
-  write.table(pairwise_anosim_results,output_pairwise_anosim,sep="\t",append = FALSE,row.names = TRUE, col.names = TRUE, quote=FALSE)
+  write.table(pairwise_anosim_results,output_pairwise_anosim,sep="\t",append = FALSE,row.names = TRUE, col.names = NA, quote=FALSE)
   
 }
    
