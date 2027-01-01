@@ -107,6 +107,12 @@ model_matrix <- function(rhs, map) {
   stats::model.matrix(stats::update(tt, ~ .), stats::model.frame(tt, map))
 }
 and_list <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1), collapse = ", "), "and", tail(x, 1))   # "a, b and c"
+# The NOTE on columns that repeat others, which the fits leave out
+aliased_columns_note <- function(x) {
+  many <- length(x) > 1
+  sprintf("# NOTE: %s %s a combination of other columns of the model (aliased), so %s nothing to the fit and %s no test of %s own.",
+          and_list(x), if (many) "are" else "is", if (many) "they add" else "it adds", if (many) "get" else "gets", if (many) "their" else "its")
+}
 # TRUE for a variable that is constant within every block
 constant_within <- function(map, v, b) all(tapply(as.character(map[[v]]), b, function(x) length(unique(x)) <= 1))
 
@@ -595,7 +601,10 @@ formula_constant <- function(x) exists(x, envir = baseenv(), inherits = FALSE) &
 # call: every function outside base, stats and splines is refused before anything is evaluated.
 formula_env <- function() new.env(parent = asNamespace("splines"))
 
-fml_stop <- function(where, ...) stop(paste0(..., " (", where, ")."), call. = FALSE)
+fml_stop <- function(where, ...) {
+  options(warning.length = 8170)                 # R cuts the text of a stop at 1,000 letters, and the config key is at its end
+  stop(paste0(..., " (", where, ")."), call. = FALSE)
+}
 fml_is_call <- function(e, f) is.call(e) && is.name(e[[1]]) && as.character(e[[1]]) %in% f
 fml_dep <- function(e) paste(trimws(deparse(e, width.cutoff = 500L, backtick = TRUE)), collapse = " ")
 fml_head <- function(e) {                       # the head of a call as written: "log", "splines::ns"; NA for (f)(x)
@@ -1228,7 +1237,7 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
   }
   for (ex in vexpr) check_value(ex, fixed_term = TRUE)
   for (o in pf$offsets) check_value(str2lang(o)[[2]], o)
-  for (b in pf$bars) for (ex in as.list(attr(fml_terms(b$lhs), "variables"))[-1]) check_value(ex, b$text)
+  for (b in pf$bars) for (ex in as.list(attr(fml_terms(b$lhs), "variables"))[-1]) check_value(ex, b$text, fixed_term = !is.numeric(compute(ex, b$text)))
   for (x in pf$specials) check_value(str2lang(x$inner), x$text)
   mf <- tryCatch(stats::model.frame(tt, data = frame, na.action = stats::na.pass), error = function(e) fml_stop(where, sprintf("The term '%s' could not be computed: %s", pf$fixed, conditionMessage(e))))
   mm <- tryCatch(stats::model.matrix(tt, mf), error = function(e) fml_stop(where, sprintf("The term '%s' could not be computed: %s", pf$fixed, conditionMessage(e))))
@@ -1300,8 +1309,9 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
       if (span(rep(TRUE, ncol(mm)))) {
         need_t <- labels[vapply(seq_along(labels), function(t) !span(a != t), logical(1))]
         if (!length(need_t)) need_t <- labels
-        fml_stop(where, sprintf("The random effect '%s' cannot be estimated: the fixed terms already hold every difference between the levels of %s (through %s). Remove %s from the fixed terms, or remove the random effect",
-                                r$bar, r$group, paste(need_t, collapse = ", "), r$group))
+        fml_stop(where, sprintf("The random effect '%s' cannot be estimated: the fixed terms already hold every difference between the levels of %s (through %s). %s",
+                                r$bar, r$group, paste(need_t, collapse = ", "),
+                                if (r$group %in% c(need_t, unlist(tv[need_t]))) sprintf("Remove %s from the fixed terms, or remove the random effect", r$group) else "Remove the random effect"))
       }
     }
   }
@@ -1315,9 +1325,7 @@ validate_formula <- function(rhs, map, consumer, where, extra = character(), ref
     p <- rk(cbind(if (pf$intercept || consumer %in% c("adonis2", "dbrda", "rda", "cca")) 1, mm, Z))
     if (p >= n) fml_stop(where, sprintf("The model has %d independent columns%s for the %d samples used, which leaves no residual degrees of freedom, so no term can be tested; remove terms or interactions",
                                         p, if (is.null(Z)) " (the intercept included)" else " (the intercept and the Condition() columns included)", n))
-    if (length(aliased)) pf$notes <- c(pf$notes, sprintf("# NOTE: %s %s a combination of other columns of the model (aliased), so %s nothing to the fit and %s no test of %s own.",
-                                                        and_list(aliased), if (length(aliased) > 1) "are" else "is", if (length(aliased) > 1) "they add" else "it adds",
-                                                        if (length(aliased) > 1) "get" else "gets", if (length(aliased) > 1) "their" else "its"))
+    if (length(aliased)) pf$notes <- c(pf$notes, aliased_columns_note(aliased))
   }
   out <- c(pf, list(keep = keep, header = header, frame = frame, mm = mm, terms = terms, term_vars = tv, formula = fml, Z = Z, aliased = aliased, intercept_span = int_span, references = references))
   cc <- centre_columns(out)

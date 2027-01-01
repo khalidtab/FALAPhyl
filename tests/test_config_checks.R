@@ -108,12 +108,20 @@ r <- run_smk(d, "-s workflow/snakefile paired_alpha paired_beta -p --configfile 
 calls <- grep("Rscript .*(subjectlevel|friedman)", r$out, value = TRUE)
 expect(r$status == 0 && length(calls) == 4 && all(grepl(" -[ps] 'Patient ID' ", calls)), paste("2: a subject column with a space in its name:", paste(calls, collapse = " | ")))
 # An update must make no finished result again. So the param stays the one that earlier versions recorded, for each name that bash reads as it is
-writeLines(c('include: "workflow/snakefile"', 'for r in (rules.patient_level_alpha_comparison, rules.patient_level_betapart, rules.friedman): print("subject:", ascii(list(r.params.subjectID)))'), file.path(d, "params.smk"))
+writeLines(c('include: "workflow/snakefile"', 'for r in (rules.patient_level_alpha_comparison, rules.patient_level_betapart, rules.friedman): print("subject:", ascii(list(r.params.subjectID)))',
+             'print("clinical:", "corrected" in rules.clinical_association.params.keys())'), file.path(d, "params.smk"))
 others <- grep("^subjectID:", readLines(file.path(d, "values.yaml")), invert = TRUE, value = TRUE)
 for (name in list(c("subject_ID", "subject_ID"), c("Num\u00e9ro", "Num\\xe9ro"), c("Subject#", "Subject#"), c("Patient-ID", "Patient-ID"))) {   # the name, and how Python shows it
   writeLines(enc2utf8(c(others, paste0("subjectID: ['", name[1], "']"))), file.path(d, "subject.yaml"), useBytes = TRUE)
   r <- run_smk(d, "-s params.smk --list --configfile subject.yaml")
   expect(sum(r$out == sprintf("subject: ['%s']", name[2])) == 3, paste("2: the subject column must be the param that earlier versions recorded:", name[2], paste(grep("^subject:", r$out, value = TRUE), collapse = " | ")))
+}
+# clinical: next to other terms, rows of the variable could be wrong in earlier versions. For every model but that of the variable alone, the param `corrected` makes the finished tables again
+for (x in list(c("min_prevalence: 0.2", "False"), c("covariates: [], formula: '', random_effect: ''", "False"), c("covariates: [age]", "True"), c("formula: log(probing_depth)", "True"), c("formula: condition * age", "True"),
+               c("formula: strata (subject_ID)", "True"), c("random_effect: subject_ID", "True"))) {
+  writeLines(c(others, "subjectID: subject_ID", paste0("clinical_association: {variables: [smoking], ", x[1], "}")), file.path(d, "subject.yaml"))
+  r <- run_smk(d, "-s params.smk --list --configfile subject.yaml")
+  expect(paste("clinical:", x[2]) %in% r$out, paste0("2: clinical with ", x[1], ": ", paste(tail(r$out, 4), collapse = " | ")))
 }
 # A config without the key is like one with an empty key: the other targets run
 f <- file.path(d, "data", "falaphyl.yaml"); writeLines(enc2utf8(ship[-(grep("^subjectID:", ship) + 0:1)]), f, useBytes = TRUE); writeLines(others, file.path(d, "others.yaml"))

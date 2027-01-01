@@ -113,9 +113,15 @@ refuse("age - 1", "maaslin3", "'- 1' removes the intercept, and MaAsLin 3 cannot
 refuse("strata(subject_ID) + strata(batch)", "maaslin3", "MaAsLin 3 takes one strata() term at most, and none next to random effects")
 refuse("condition + (1 | subject_ID) + (1 | subject_ID)", "alpha", "'(1 | subject_ID)' is given twice, which splits the variance of subject_ID between two random intercepts arbitrarily; keep one")
 refuse("condition + (1 | subject_ID/smoking)", "alpha", "'(1 | subject_ID/smoking)' gives random intercepts to subject_ID and subject_ID:smoking, which group the samples alike")
-refuse("condition + subject_ID + (1 | subject_ID)", "alpha", "The random effect '(1 | subject_ID)' cannot be estimated: the fixed terms already hold every difference between the levels of subject_ID (through subject_ID)")
+held <- "The random effect '(1 | %1$s)' cannot be estimated: the fixed terms already hold every difference between the levels of %1$s (through %2$s). %3$s (W)."
+for (x in list(c("condition + subject_ID + (1 | subject_ID)", "subject_ID", "subject_ID", "Remove subject_ID from the fixed terms, or remove the random effect"), c("condition + factor(visit) + (1 | visit)", "visit", "condition, factor(visit)", "Remove visit from the fixed terms, or remove the random effect"),
+               c("condition + (1 | condition_color)", "condition_color", "condition", "Remove the random effect"))) refuse(x[1], "alpha", sprintf(held, x[2], x[3], x[4]))   # it names no term that is not there
 refuse("condition + (1 | neg_control)", "alpha", "The random effect '(1 | neg_control)' cannot be estimated: neg_control has only one level ('no') among the 60 samples used")
 refuse("condition + neg_control", "adonis2", "Column 'neg_control' has only one level ('no') among the 60 samples used, so it cannot be a model term")
+for (consumer in c("alpha", "maaslin3")) {   # in a random slope too: R would stop with 'contrasts can be applied only to factors with 2 or more levels'
+  refuse("condition + (neg_control | subject_ID)", consumer, "Column 'neg_control' has only one level ('no') among the 60 samples used, so it cannot be a model term")
+  refuse("condition + (0 + single | subject_ID)", consumer, "Column 'single' has only one level ('TRUE') among the 60 samples used, so it cannot be a model term", m = transform(map, single = TRUE))
+}
 refuse("condition + log(age - 40)", "alpha", "'log(age - 40)' (column 'age') is not a finite number for")
 refuse("condition + Condition(age)", "ancombc2_fix", "Condition(age) is vegan's partial-model term")
 refuse("`\\x6cog`(age) + condition", "adonis2", "`\\x6cog`(...) names a function with an escape; write the function's name without escapes, e.g. log(age)")
@@ -354,6 +360,9 @@ expect(identical(vt$rhs, "I((age > 50)) * condition + I((visit%%2)) + log(age) +
 ex <- parse(mu, keep.source = FALSE)
 expect(all(vapply(ex, function(e) is.call(e) && as.character(e[[1]]) %in% c("<-", "=") && is.call(e[[3]]) && identical(e[[3]][[1]], as.name("function")), logical(1))),
        "5: model_utils.R holds only function definitions at the top level")
+# R cuts the text of a stop at 1,000 letters, and the config key stands at its end. So a message on a long formula must be whole
+long <- tempfile(fileext = ".R"); writeLines(c(sprintf("source(%s)", deparse(mu)), 'fml_stop("config key x: formula", strrep("long ", 400), "end")'), long); r <- run_script(long)
+expect(r$status != 0 && any(endsWith(r$stderr, "long end (config key x: formula).")), paste("5: the end of a long message on a formula is cut off:", paste(substring(r$stderr, pmax(1, nchar(r$stderr) - 60)), collapse = " | ")))
 fn <- function(f) { e <- parse(f, keep.source = FALSE)     # the names a file defines at its top level
   unlist(lapply(e, function(x) if (is.call(x) && as.character(x[[1]]) %in% c("<-", "=") && is.call(x[[3]]) && identical(x[[3]][[1]], as.name("function"))) as.character(x[[2]]))) }
 users <- Filter(function(f) any(grepl("model_utils.R", readLines(f), fixed = TRUE)), setdiff(list.files(file.path(root, "workflow", "scripts"), "\\.R$", full.names = TRUE), mu))

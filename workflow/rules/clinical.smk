@@ -29,6 +29,10 @@ if CLINICAL_FORMULA and (CLINICAL_COVS or str(CLINICAL.get("random_effect") or "
 if CLINICAL_FORMULA:
     CLINICAL_FORMULA = formula_check(CLINICAL_FORMULA, "Config key clinical_association", "clinical")
 
+# In versions from before 1 January 2027, and in the first one of that day, rows of the variable could be wrong next to other terms of the model (README). Snakemake does not see a change inside a script: this param makes
+# the finished tables of such models again. The table of a variable alone cannot have such rows, and it stays.
+CLINICAL_CORRECTED = {"corrected": "rows next to other terms"} if CLINICAL_COVS or CLINICAL_FORMULA or str(CLINICAL.get("random_effect") or "").strip() else {}
+
 rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adjusted for the terms of the formula (or the covariates and random intercept)
    conda:
       "../../workflow/envs/maaslin3.yaml"
@@ -60,7 +64,8 @@ rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adju
       min_prevalence=CLINICAL.get("min_prevalence"),
       width=config["width"][0],
       height=config["height"][0],
-      reference_levels=lambda w: reference_arg([w.variable] + list(CLINICAL_COVS), [CLINICAL_FORMULA])   # reference_levels.py
+      reference_levels=lambda w: reference_arg([w.variable] + list(CLINICAL_COVS), [CLINICAL_FORMULA]),   # reference_levels.py
+      **CLINICAL_CORRECTED
    resources:
       mem_mb=get_mem_mb
    log:

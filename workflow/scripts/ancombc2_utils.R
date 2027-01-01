@@ -16,7 +16,8 @@ suppressPackageStartupMessages(library(ggplot2))
 ABC2M_RANKS <- c(kingdom = "k|d", phylum = "p", class = "c", order = "o", family = "f", genus = "g", species = "s")
 
 abc2m_where <- function(name, key) sprintf("config key ancombc2 (analysis '%s'): %s", name, key)
-abc2m_stop <- function(name, key, ...) stop(paste0(..., " (", abc2m_where(name, key), ")."), call. = FALSE)
+# R cuts the text of a stop at 1,000 letters without the option, and what to do and the config key stand at its end
+abc2m_stop <- function(name, key, ...) { options(warning.length = 8170); stop(paste0(..., " (", abc2m_where(name, key), ")."), call. = FALSE) }
 abc2m_and <- function(x) if (length(x) <= 1) x else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
 abc2m_show <- function(x, n = 8) paste0(paste(utils::head(x, n), collapse = ", "), if (length(x) > n) sprintf(", ... (%d in all)", length(x)) else "")
 # byte order for names (levels, coefficients): the same in every locale (R's radix sort stops on native non-ASCII text)
@@ -105,6 +106,7 @@ abc2m_aliased <- function(X) {
     b <- qr.coef(qr(X[, before, drop = FALSE], tol = 1e-7, LAPACK = FALSE), x)
     b[is.na(b)] <- 0
     by <- nm[before][abs(b) > 1e-8 * max(abs(b))]
+    if (length(by) > 12) by <- c(by[1:12], paste(length(by) - 12, "more"))
     paste(nm[j], if (length(by) == 1) "is a multiple of" else "is a combination of", abc2m_and(by))
   }, "")
   paste(why, collapse = "; ")

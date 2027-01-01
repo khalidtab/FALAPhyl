@@ -1028,6 +1028,16 @@ if (!isTRUE(v216)) {
   expect(r$status != 0 && any(grepl(paste("fix_formula cannot be estimated on the 57 samples analysed: conditionC is a combination of the intercept, visit and conditionB.",
                                           "ANCOM-BC2 needs every column of fix_formula to be separable from the others; leave out the term or the samples that cause this",
                                           "(config key ancombc2 (analysis 'bad'): fix_formula)."), r$stderr, fixed = TRUE)), failed("2d: a collinear formula", r))
+  # the patients as a fixed effect next to the diagnosis: a long message, and R cuts the text of a stop at 1,000 letters. It names
+  # twelve columns of each combination, and the advice and the config key at its end are there
+  many <- data.frame(`#SampleID` = sprintf("P%03d", 1:120), patient = sprintf("patient_of_the_second_study_%03d", rep(1:60, each = 2)), diagnosis = rep(c("healthy", "gingivitis", "periodontitis"), each = 2), check.names = FALSE)
+  write.table(many, file.path(tmp, "many.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+  reads <- rbind(c("#OTU ID", many[[1]]), cbind(paste0("t", 1:20), matrix(20 + (7 * 1:2400) %% 31, 20))); write.table(reads, file.path(tmp, "many.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
+  r <- run_script(fit_script, c("-i", shQuote(file.path(tmp, "many.tsv")), "-m", shQuote(file.path(tmp, "many.txt")), "--taxonomy=", paste0("--settings=", shQuote(settings(name = "many", fix_formula = "diagnosis + patient", group = "diagnosis"))),
+                                "--threads=1", paste0("--prefix=", shQuote(file.path(tmp, "many")))), ancombc_lib)
+  e <- grep("cannot be estimated on the 120 samples", r$stderr, value = TRUE, fixed = TRUE)
+  expect(r$status != 0 && length(e) == 1 && nchar(e) > 1000 && grepl("study_026 and 10 more; patientpatient_of_the_second_study_060 is a combination of ", e, fixed = TRUE) &&
+         endsWith(e, "leave out the term or the samples that cause this (config key ancombc2 (analysis 'many'): fix_formula)."), paste("2d: a long message:", paste(c(nchar(e), substring(e, pmax(1, nchar(e) - 200)), tail(r$stderr, 2)), collapse = " | ")))
   cl <- cnt0; smk <- map$SampleID[map$smoking %in% "yes"]; cl[, smk] <- 0; cl[1, smk] <- 1
   sc <- sl(name = "lc", fix_formula = "smoking + condition", group = "condition", lib_cut = 10, prv_cut = 0)
   e <- err_of(quiet(abc2m_fit(abc2m_prepare(cl, map, notax, sc), sc, 1, quiet = TRUE)))
