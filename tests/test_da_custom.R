@@ -692,4 +692,45 @@ twins <- rbind(pr[c(1:30, which(rowSums(pr == 0) %in% 5:30)), ], t(vapply(1:6, f
 r <- falaphyl_custom_methods$ma3p(twins, pred)
 expect(length(unique(tail(r$pval, 6))) == 1 && tail(r$pval, 1) < 1 && identical(r$pval, signif(r$pval, 10)), paste("13: ma3p's p-values of taxa found in the same samples:", paste(format(tail(r$pval, 6), digits = 17), collapse = " ")))
 
+# 14. lin when samples differ in reads. LinDA puts a small number in place of every zero: 0.5 when the groups have about the same reads, else one in
+#     proportion to the sample's reads (imputation). 0.5 is a larger share of a sample with few reads, so rare taxa would seem more common in the group
+#     with fewer reads. MicrobiomeStat 1.4 prints which of the two a table needs, and then always adds 0.5. lin must do what it prints.
+no_difference <- function(taxa, reads) {   # counts of samples that differ by chance only
+  level <- rnorm(taxa, 0, 2)
+  y <- sapply(reads, function(n) rmultinom(1, n, exp(level + rnorm(taxa, 0, 1.3)) * rbinom(taxa, 1, 0.75)))
+  dimnames(y) <- list(paste0("t", 1:taxa), paste0("s", seq_along(reads)))
+  y[rowSums(y) > 0, ]
+}
+linda_itself <- function(y, g, s, ...) {   # the package's p-values, and what it prints about the zeros
+  meta <- data.frame(g = g, row.names = colnames(y)); if (!is.null(s)) meta$s <- s
+  said <- capture.output(r <- capture_run(suppressWarnings(MicrobiomeStat::linda(y, meta, if (is.null(s)) "~g" else "~g + (1|s)", ...))))
+  list(p = .min_bonferroni(sapply(r$value$output, function(o) o$pvalue)), imputes = any(grepl("^Imputation", c(said, r$messages))))
+}
+set.seed(14)
+AB <- factor(rep(c("A", "B"), each = 15)); reads <- seq(12000, 30000, length.out = 15); spread <- exp(seq(log(1000), log(50000), length.out = 15))
+own <- cbind(diag(floor(reads / 2)), matrix(0, 15, 15)); rownames(own) <- paste0("own", 1:15)
+tables <- list(
+  "the same reads in A and B" = list(no_difference(300, c(reads, reads)), AB),
+  "a third of the reads in A" = list(no_difference(300, c(reads / 3, reads)), AB),
+  "a third of the reads in C only" = list(no_difference(300, c(reads, reads, reads / 3)), factor(rep(c("A", "B", "C"), each = 15))),
+  # the subjects differ so much in reads that only the model with the subject sees the difference within them
+  "pairs, fewer reads in A" = list(no_difference(60, c(0.6 * spread, spread)), AB, factor(rep(1:15, 2))),
+  # half of the reads of each sample in A are of a taxon that only this sample has. LinDA cuts each taxon's highest 3% before it looks at the reads, so A has fewer
+  "as many reads in A, half of them cut" = list(rbind(no_difference(300, c(reads / 2, reads)), own), AB))
+for (k in names(tables)) {
+  y <- tables[[k]][[1]]; g <- tables[[k]][[2]]; s <- if (length(tables[[k]]) == 3) tables[[k]][[3]]
+  package <- linda_itself(y, g, s)
+  expect(package$imputes == (k != "the same reads in A and B"), paste0("14: ", k, ": the package says ", if (!package$imputes) "not ", "to impute, so the table does not test what it should"))
+  want <- if (package$imputes) linda_itself(y, g, s, adaptive = FALSE, zero.handling = "imputation")$p else package$p
+  r <- run_custom_DA(as.data.frame(y), g, "lin", paired = s)
+  expect(identical(r$Feature, rownames(y)) && identical(r$pval, want),
+         sprintf("14: %s: lin must give the p-values of linda() %s; %d of %d differ, by up to %.2g", k, if (package$imputes) "with imputation" else "as it is", sum(r$pval != want), nrow(y), max(abs(r$pval - want))))
+  if (k == "a third of the reads in A") {
+    half <- p.adjust(linda_itself(y, g, s, adaptive = FALSE, zero.handling = "pseudo-count")$p, "BH")
+    expect(sum(half < 0.05) >= 10 && !any(r$pval.adj < 0.05), sprintf("14: %s and no difference: %d taxa with pval.adj < 0.05 from lin, %d when 0.5 is added", k, sum(r$pval.adj < 0.05), sum(half < 0.05)))
+  }
+}
+# samples with the very same reads (here one each): the test of the reads has no p-value, and linda() itself stops
+expect(identical(suppressWarnings(.lin_zeros(.da_prep(matrix(1, 1, 4), c("A", "A", "B", "B")))), "pseudo-count"), "14: samples with the same reads need no imputation")
+
 unlink(tmp, recursive = TRUE)

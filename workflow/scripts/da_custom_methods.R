@@ -953,12 +953,26 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
 .da_abc2 <- .abc2_method(FALSE)
 
 # ---- lin: LinDA (MicrobiomeStat) -------------------------------------------------------------
+# What goes in place of the zeros: 0.5, or a number in proportion to the sample's reads (imputation) when the reads differ
+# between the groups (p <= 0.1). 0.5 is a larger share of a sample with few reads, so rare taxa would seem more common in the
+# group with fewer reads. linda() 1.4 makes this test and then always adds 0.5: it sets "Imputation" and looks for
+# "imputation" (corrected in the authors' version 1.5.1, which is not on CRAN). So the same test is made here, on the reads
+# that are left when each taxon's highest 3% are cut, as linda() does first, and linda() gets the answer by name.
+.lin_zeros <- function(x) {
+  reads <- colSums(x$counts)
+  share <- t(t(x$counts) / reads)
+  share <- pmin(share, apply(share, 1, stats::quantile, 0.97))
+  x$meta$logN <- log(colSums(round(t(t(share) * reads))))
+  fit <- if (x$paired) lmerTest::lmer(logN ~ predictor + (1 | paired), x$meta) else stats::lm(logN ~ predictor, x$meta)
+  p <- stats::coef(summary(fit))[-1, "Pr(>|t|)"]
+  if (isTRUE(any(p <= 0.1))) "imputation" else "pseudo-count"   # no p-value when all samples have the very same reads
+}
 .da_lin <- function(count_table, predictor, paired = NULL, covars = NULL) {
   x <- .da_prep(count_table, predictor, paired)
   fit <- suppressWarnings(suppressMessages(MicrobiomeStat::linda(
     feature.dat = x$counts, meta.dat = x$meta,
     formula = if (x$paired) "~predictor + (1|paired)" else "~predictor",
-    feature.dat.type = "count", prev.filter = 0, verbose = FALSE)))
+    feature.dat.type = "count", prev.filter = 0, adaptive = FALSE, zero.handling = .lin_zeros(x), verbose = FALSE)))
   outs <- fit$output
   ids <- rownames(outs[[1]])
   if (length(outs) == 1) {

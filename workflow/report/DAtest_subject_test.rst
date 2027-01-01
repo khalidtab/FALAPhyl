@@ -18,7 +18,7 @@ Methods of DAtest:
 Methods that FALAPhyl adds:
 
 - abc2: ANCOM-BC2. abc2r: the same, with p = 1 for the taxa that fail its sensitivity analysis for the pseudo-count
-- lin: LinDA, linear models on CLR with a correction for their bias
+- lin: LinDA, linear models on CLR with a correction for their bias. A zero has no logarithm, so a small number takes its place: 0.5, or, when the reads differ between the groups, a number in proportion to the sample's reads. 0.5 is a larger share of a sample with few reads, so rare taxa would seem more common in the group with fewer reads
 - ma3a: MaAsLin 3, abundance in the samples that have the taxon. ma3p: MaAsLin 3, presence or absence of the taxon
 - zic: ZicoSeq, permutation test
 - adxs: ALDEx2 with a scale model, which allows for a difference in microbial load that the reads cannot show
