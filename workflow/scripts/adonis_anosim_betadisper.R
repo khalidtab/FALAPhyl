@@ -1,6 +1,8 @@
 library("optparse")
 suppressMessages(library("vegan"))
 suppressMessages(library("tidyverse"))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="dissimilarity matrix", metavar="Input dissimilarity matrix"),
@@ -64,8 +66,7 @@ betadisper_perm = betadisper_test %>% permutest(.,permutations=999,pairwise=TRUE
 print("Beta-dispersion Tukey HSD starting…")
 pergroup        = betadisper_test %>% TukeyHSD(.,which="group",conf.level = 0.95)
 
-arrangedColors = unique(working_map[ , c("condition", "color")]) %>% arrange(condition) %>% .$color # Get the correct order of colors based on the alphabetical order of the condition
-arrangedCateg = unique(working_map[ , c("condition", "color")]) %>% arrange(condition) %>% .$condition # Get the correct order of categories based on the alphabetical order of the condition
+arrangedColors = group_colors(working_map$condition, working_map$color)[levels(betadisper_test$group)] # The colors in the order in which betadisper() has the groups
 
 
 

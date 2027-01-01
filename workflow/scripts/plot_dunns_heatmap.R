@@ -46,12 +46,12 @@ input_dir <- opt$input
 group_var <- opt$group
 output_file <- opt$output
 
-# Find all Dunn's result files for this group
-pattern <- paste0("Dunns.+", group_var, "\\.txt$")
-dunn_files <- list.files(input_dir, pattern = pattern, full.names = TRUE)
+# Find all Dunn's result files for this group: Dunns–{dist}–{group}.txt, and not those of a column with the same ending (pre_condition)
+dunn_files <- list.files(input_dir, pattern = "^Dunns.+\\.txt$", full.names = TRUE)
+dunn_files <- dunn_files[endsWith(dunn_files, paste0("–", group_var, ".txt")) | endsWith(dunn_files, paste0("-", group_var, ".txt"))]
 
 if (length(dunn_files) == 0) {
-  stop("No Dunn's test files found matching pattern '", pattern, "' in ", input_dir)
+  stop("No Dunn's test files of the column '", group_var, "' found in ", input_dir)
 }
 
 message("Found ", length(dunn_files), " Dunn's test result files.")

@@ -5,6 +5,8 @@ suppressMessages(library("dplyr"))
 suppressMessages(library("ggplot2"))
 suppressMessages(library("ggrepel"))
 suppressMessages(library("cowplot"))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="dissimilarity matrix", metavar="Input dissimilarity matrix"),
@@ -55,12 +57,9 @@ colnames(coords) = list("SampleID","NMDS1","NMDS2")
 NMDS_table=merge(coords,map, by.x = "SampleID", by.y = "X.SampleID")
 catNum = which(colnames(NMDS_table) == category)
 colnames(NMDS_table)[catNum] = "Category"
-NMDS_table = NMDS_table %>% dplyr::arrange(Category) # This makes sure that the colors are correctly mapped since the legend is in alphabetical order, and it assumes the entries are in alphabetical order too
+NMDS_table = NMDS_table %>% dplyr::arrange(Category) # The points of a group are drawn together
 
-myCat = as.vector(t(NMDS_table[catNum]))
-
-colorNum = which(colnames(NMDS_table) == color)
-myColor = unique(as.vector(t(NMDS_table[colorNum])))
+myColor = group_colors(NMDS_table$Category, NMDS_table[[color]])
 
 
 NMDS_table$NMDS1 = as.numeric(as.character(NMDS_table$NMDS1))
@@ -78,11 +77,11 @@ myplot = ggplot(NMDS_table, aes(x = NMDS1, y = NMDS2)) + geom_point(aes(color = 
 ggsave(filename=output,plot=myplot,width=mywidth,height=myheight)
 
 # Graph with no names  but with density plots
-xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = NMDS_table, aes(x = NMDS1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=unique(as.vector(t(NMDS_table[colorNum]))))
+xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = NMDS_table, aes(x = NMDS1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=myColor)
 
 ydens = axis_canvas(myplot, axis = "y", coord_flip = TRUE)+
   geom_density(data = NMDS_table, aes(x = NMDS2, fill=Category),
-               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=unique(as.vector(t(NMDS_table[colorNum]))))
+               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=myColor)
 
 p1 = insert_xaxis_grob(myplot, xdens, grid::unit(.1, "null"), position = "top")
 p2 = insert_yaxis_grob(p1, ydens, grid::unit(.1, "null"), position = "right")
@@ -105,11 +104,11 @@ ggsave(filename=paste0(output,"withnames.svg"),plot=myplot,width=mywidth,height=
 
 
 
-xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = NMDS_table, aes(x = NMDS1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=unique(as.vector(t(NMDS_table[colorNum]))))
+xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = NMDS_table, aes(x = NMDS1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=myColor)
 
 ydens = axis_canvas(myplot, axis = "y", coord_flip = TRUE)+
   geom_density(data = NMDS_table, aes(x = NMDS2, fill=Category),
-               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=unique(as.vector(t(NMDS_table[colorNum]))))
+               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=myColor)
 
 p1 = insert_xaxis_grob(myplot, xdens, grid::unit(.1, "null"), position = "top")
 p2 = insert_yaxis_grob(p1, ydens, grid::unit(.1, "null"), position = "right")

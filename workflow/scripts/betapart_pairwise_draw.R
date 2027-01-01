@@ -51,16 +51,14 @@ dist3 = dist2 %>% pivot_longer(!SampleID,names_to = "type",values_to="value")
 effectSize = rank_biserial(column1,column2, paired = TRUE) %>% interpret(., rules = "funder2019")
 pvalue = wilcox.test(column1,column2, paired = TRUE) %>% .$p.value
 
-if (pvalue == 0){ # R sets the pvalue to zero if it is below a certain level, so put it as at least 0.0001 if it is too low
-  pvalue = 0.0001
-}
+pvalue = if (pvalue == 0) "<1e-300" else paste0("=", formatC(pvalue, format = "g", digits = 2)) # R gives 0 when it is too small for a number
 
 if (dist_type == "bray"){
   myGraph = ggpubr::ggpaired(dist, cond1 = "balanced variation in abundance", cond2 = "abundance gradients", fill = "condition", palette = "jco", line.size=0.01, 
-                             title= (paste0(dist_type, " breakdown\n",myCond1," and ",myCond2, "\np-value =",formatC(pvalue, format = "g", digits = 2),  ", Rank biserial effect size=",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))))
+                             title= (paste0(dist_type, " breakdown\n",myCond1," and ",myCond2, "\np-value ",pvalue,  ", Rank biserial effect size=",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))))
 } else {
   myGraph = ggpubr::ggpaired(dist, cond1 = "Turn-over", cond2 = "Nestedness", fill = "condition", palette = "jco", line.size=0.01, 
-                             title= (paste0(dist_type, " breakdown\n",myCond1," and ",myCond2, "\np-value =",formatC(pvalue, format = "g", digits = 2),". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))))  
+                             title= (paste0(dist_type, " breakdown\n",myCond1," and ",myCond2, "\np-value ",pvalue,". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))))  
 } 
 
 

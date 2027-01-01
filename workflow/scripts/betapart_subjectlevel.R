@@ -148,14 +148,14 @@ for (myConds in comboUniq) {
   myGraph = ggpubr::ggpaired(pd, cond1 = "balanced variation in abundance", cond2 = "abundance gradients", fill = "condition", palette = "jco", line.size=0.01, 
                              title= (paste(dist_type, "breakdown \n",myCond1,"and",myCond2)),
                              subtitle = paste0("n =",numOfParticipants,
-                             ". Wilcoxon signed rank sum test\nP-value < ", formatC(pvalue, format = "e", digits = 5),
+                             ". Wilcoxon signed rank sum test\nP-value = ", formatC(pvalue, format = "e", digits = 5),
                              ". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))
                              )} else {
     colnames(pd) = c("Turn-over","Nestedness")
     myGraph = ggpubr::ggpaired(pd, cond1 = "Turn-over", cond2 = "Nestedness", fill = "condition", palette = "jco", line.size=0.01, 
                                title= (paste(dist_type, "breakdown\n",myCond1,"and",myCond2)), 
                                subtitle = paste0("n =",numOfParticipants,
-                               "\nWilcoxon signed rank sum test\nP-value < ",formatC(pvalue, format = "e", digits = 5),
+                               "\nWilcoxon signed rank sum test\nP-value = ",formatC(pvalue, format = "e", digits = 5),
                                ". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))
                                )} 
  

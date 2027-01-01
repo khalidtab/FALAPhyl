@@ -6,6 +6,8 @@ suppressMessages(library("tidyverse"))
 suppressMessages(library("ggplot2"))
 suppressMessages(library("ggpubr"))
 suppressMessages(library("cowplot"))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="alpha div output", metavar="Input alpha div output"),
@@ -49,7 +51,6 @@ colNames = test[which( colnames(test)==category)] %>% as.matrix(.) %>% as.charac
 
 colNum = which( colnames(test)==category) #for category
 condNum = which( colnames(test)==typeOfAlpha) #for alpha measurements
-colorNum = which( colnames(test)==color) #for color column
 
 if (length(colNames) == 2){
 mycomparisons = as.matrix(colNames) %>% as.character(.)
@@ -84,7 +85,7 @@ for (i in 1:length(mycomparisons1st)){
 }
 }
 
-mycolors = test[colorNum] %>% as.matrix(.) %>% as.character(.) %>% unique(.)
+mycolors = group_colors(test[[category]], test[[color]])
 
 myplot = ggviolin(test, x=category,y=typeOfAlpha,fill=category,rug=TRUE,color=category,
           alpha=0.5,palette = mycolors,

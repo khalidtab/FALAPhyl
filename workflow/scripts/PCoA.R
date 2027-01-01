@@ -6,6 +6,8 @@ suppressMessages(library("tidyverse"))
 suppressMessages(library("ggplot2"))
 suppressMessages(library("ggrepel"))
 suppressMessages(library("cowplot"))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Dissimilarity matrix", metavar="Input dissimilarity matrix"),
@@ -62,12 +64,9 @@ for (column in c(category, color)) if (!column %in% colnames(map))
 PCoA_table=merge(coordinates,map, by.x = "SampleID", by.y = "X.SampleID")
 catNum = which(colnames(PCoA_table) == category)
 colnames(PCoA_table)[catNum] = "Category"
-PCoA_table = PCoA_table %>% dplyr::arrange(Category) # This makes sure that the colors are correctly mapped since the legend is in alphabetical order, and it assumes the entries are in alphabetical order too
+PCoA_table = PCoA_table %>% dplyr::arrange(Category) # The points of a group are drawn together
 
-myCat = as.vector(t(PCoA_table[catNum]))
-
-colorNum = which(colnames(PCoA_table) == color)
-myColor = unique(as.vector(t(PCoA_table[colorNum])))
+myColor = group_colors(PCoA_table$Category, PCoA_table[[color]])
 
 PCoA_table$PCoA1 = as.numeric(as.character(PCoA_table$PCoA1))
 PCoA_table$PCoA2 = as.numeric(as.character(PCoA_table$PCoA2))
@@ -96,11 +95,11 @@ myplot = ggplot(PCoA_table, aes(x = PCoA1, y = PCoA2)) + geom_point(aes(color = 
         panel.grid.minor = element_blank(),
         panel.grid.major = element_blank())  # these last 3 lines remove the grid lines
 
-xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = PCoA_table, aes(x = PCoA1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=unique(as.vector(t(PCoA_table[colorNum]))))
+xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = PCoA_table, aes(x = PCoA1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=myColor)
 
 ydens = axis_canvas(myplot, axis = "y", coord_flip = TRUE)+
   geom_density(data = PCoA_table, aes(x = PCoA2, fill=Category),
-               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=unique(as.vector(t(PCoA_table[colorNum]))))
+               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=myColor)
 p1 = myplot + xlab(paste0("PCoA1 - variance explained: ",
                           ProportionsExplainedPCoA1,
                       "%"))
@@ -131,11 +130,11 @@ myplot = myplot + labs(x=paste0("PCoA1 - variance explained: ",ProportionsExplai
 ggsave(filename=paste0(output,"withnames.svg"),plot=myplot,width=mywidth,height=myheight)
 
 # Graph with names and probability density plots
-xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = PCoA_table, aes(x = PCoA1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=unique(as.vector(t(PCoA_table[colorNum]))))
+xdens = axis_canvas(myplot, axis = "x")+ geom_density(data = PCoA_table, aes(x = PCoA1,fill=Category), alpha = 0.5, size = 0.1)+scale_fill_manual(values=myColor)
 
 ydens = axis_canvas(myplot, axis = "y", coord_flip = TRUE)+
   geom_density(data = PCoA_table, aes(x = PCoA2, fill=Category),
-               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=unique(as.vector(t(PCoA_table[colorNum]))))
+               alpha = 0.5, size = 0.1)+coord_flip()+scale_fill_manual(values=myColor)
 p1 = myplot + xlab(paste0("PCoA1 - variance explained: ",
                           ProportionsExplainedPCoA1,
                           "%"))

@@ -217,7 +217,7 @@ for (p in c("A and B|B and A", "A and D|D and A", "B and C|C and B", "C and D|D 
 for (p in c("A_C", "B_D")) {
   g <- strsplit(p, "_")[[1]]; own <- dis[cbind(match(paste(g[1], m$subject[m$condition == g[1]]), paste(m$condition, m$subject)), match(paste(g[2], m$subject[m$condition == g[1]]), paste(m$condition, m$subject)))]
   pv <- formatC(stats::wilcox.test(own * 0.6, own * 0.4, paired = TRUE, exact = FALSE)$p.value, format = "e", digits = 5)
-  expect(has(gsub("<[^>]*>", "", lines_of(r$files[pairs == p])), paste0("P-value &lt; ", pv)), paste("2c: the plot of", p, "must have the p-value of its 8 subjects,", pv))
+  expect(has(gsub("<[^>]*>", "", lines_of(r$files[pairs == p])), paste0("P-value = ", pv)), paste("2c: the plot of", p, "must have the p-value of its 8 subjects,", pv))
 }
 r <- paired_beta("arm", "subject"); expect(!length(r$files) && any(grepl("No subject has samples in both (drug and placebo|placebo and drug), so there is no plot", r$stdout)), paste("2c: a column that is the same for all samples of a subject:", paste(r$stdout, collapse = " | ")))
 r <- paired_beta("condition", "once"); expect(!length(r$files) && has(r$stdout, "No subject has samples in two groups, so there is no plot"), paste("2c: one sample of each subject:", paste(r$stdout, collapse = " | ")))
@@ -324,6 +324,54 @@ dir.create(path("quote")); for (f in list.files(path("table"))) writeLines(gsub(
 run("plot_dunns_heatmap.R", c("-i", path("quote"), "-g", "condition", "-o", path("quote.svg")))
 drawn <- function(k) sum(lengths(regmatches(l <- readLines(path(k, ".svg")), gregexpr("<(text|rect) ", l))))
 expect(drawn("quote") == drawn("table"), paste("6: with a double quote in the name of a group, the heatmap must have as many parts as without:", drawn("quote"), "and", drawn("table")))
+# The files of another group column whose name ends like this one (pre_condition) belong to another heatmap
+dir.create(path("two")); invisible(file.copy(list.files(path("table"), full.names = TRUE), path("two")))
+for (f in list.files(path("table"))) writeLines(gsub("[ABC]([+\t]|$)", "Z\\1", readLines(path("table/", f))), path("two/", sub("–condition", "–pre_condition", f)))
+run("plot_dunns_heatmap.R", c("-i", path("two"), "-g", "condition", "-o", path("two.svg")))
+expect(identical(lines_of(path("two.svg")), lines_of(path("table.svg"))), "6: the heatmap of condition must not show the comparisons of pre_condition")
+
+# ---- 6b. The pictures: each group has its color of the mapping file, whatever its name ------------------------------------
+# dplyr sorts HIV before Healthy (capitals first), ggplot2 the other way round
+paint <- c("#FF0000", "#00AA00", "#0000FF"); svg_lines <- function(f, tag) grep(paste0("<", tag), lines_of(f), value = TRUE, fixed = TRUE)
+status <- rep(c("Healthy", "HIV", "perio"), c(10, 6, 8)); write_map(cbind(map[1], status = status, status_color = paint[match(status, unique(status))]), "status")
+for (s in c("PCoA.R", "NMDS.R")) {
+  run(s, older[[s]](path("status.txt"), "status")); l <- svg_lines(path(tolower(sub(".R", "", s, fixed = TRUE)), ".svg"), "circle")
+  n <- vapply(paint, function(x) sum(grepl(paste0("fill: ", x), l, fixed = TRUE)), 0)
+  expect(identical(unname(n), c(10, 6, 8) + 1), paste0("6b: ", s, ": points and legend in the colors of Healthy (10 samples), HIV (6) and perio (8): ", paste(n, collapse = ", ")))
+}
+# the two pictures of the dispersion: betadisper() has the groups in the order of sort()
+run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("status.txt"), "-g", "status", "-c", "_color", "-t", "betadisper", "-o", path("disper.txt"), "-b", path("disper_box.svg"), "-p", path("disper_pcoa.svg"), size))
+fills <- function(f) { x <- gsub(" ", "", unlist(regmatches(l <- lines_of(f), gregexpr('fill="rgb\\([^)]*\\)"', l))))
+  x <- lapply(regmatches(x, gregexpr("[0-9.]+", x)), function(v) round(as.numeric(v) * 2.55)); unique(Filter(function(h) h %in% paint, vapply(x, function(v) sprintf("#%02X%02X%02X", v[1], v[2], v[3]), ""))) }
+expect(identical(fills(path("disper_box.svg")), paint[match(sort(unique(status)), unique(status))]), paste("6b: the boxes of the dispersion have the colors", paste(fills(path("disper_box.svg")), collapse = ", "), "in the order", paste(sort(unique(status)), collapse = ", ")))
+# breakdown's density picture takes the groups from the names of files, where perio_treated comes before perio. The curves of perio lie left of
+# those of perio_treated, and those left of the curves of zero
+dir.create(path("density")); three <- c("perio", "perio_treated", "zero"); write_map(cbind(map[1], condition = rep(three, each = 8), condition_color = rep(paint, each = 8)), "density")
+for (i in 1:3) write.table(data.frame(x = (1:20) / 40 + i, y = (20:1) / 90 + i, z = (1:20) / 30 + i), path("density/condition+", three[i], "–permutations.txt"), sep = "\t", row.names = FALSE)
+run("betapart_plot_permutation.R", c("-i", path("density/"), "-m", path("density.txt"), "-b", "test", "-c", "_color", "-d", "bray", "-o", path("density.svg"), size))
+curves <- svg_lines(path("density.svg"), "polyline"); curves <- curves[nchar(curves) > 1000]   # not the grid
+tops <- vapply(paint, function(x) mean(vapply(strsplit(sub(".*points='([^']*)'.*", "\\1", curves[grepl(x, curves, fixed = TRUE)]), "[ ,]+"), function(v) { v <- as.numeric(v); v[c(TRUE, FALSE)][which.min(v[c(FALSE, TRUE)])] }, 0)), 0)
+expect(length(curves) == 9 && all(diff(tops) > 0), paste("6b: the density picture of breakdown has the curves of perio, perio_treated and zero at", paste(round(tops), collapse = ", ")))
+# alpha: groups that are numbers stand in the order of the numbers, and the samples here in another one
+stage <- rep(c("10", "9", "20"), c(10, 6, 8)); write_map(cbind(map[1], stage = stage, stage_color = paint[match(stage, unique(stage))]), "stage")
+run("alpha_plot.R", older$alpha_plot.R(path("stage.txt"), "stage")); violins <- svg_lines(path("alpha.svg"), "polygon"); texts <- svg_lines(path("alpha.svg"), "text x=")   # not the title of the axis, which is turned
+violins <- violins[grepl(paste0("fill: (", paste(paint, collapse = "|"), ")"), violins)]
+middle <- vapply(strsplit(sub(".*points='([^']*)'.*", "\\1", violins), "[ ,]+"), function(v) mean(range(as.numeric(v[c(TRUE, FALSE)]))), 0)
+below <- as.numeric(sub(".* y='([0-9.]+)'.*", "\\1", texts)); axis <- texts[below == max(below)]   # the names of the groups are the lowest texts
+got <- vapply(c("10", "9", "20"), function(g) { at <- as.numeric(sub(".* x='([0-9.]+)'.*", "\\1", grep(paste0(">", g, "</text>"), axis, value = TRUE, fixed = TRUE)))
+  sub(".*fill: (#[0-9A-F]{6}).*", "\\1", violins[which.min(abs(middle - at))]) }, "")
+expect(identical(unname(got), paint), paste("6b: the violins of the groups 10, 9 and 20 have the colors", paste(got, collapse = ", ")))
+# A group with a second color in one cell: the other groups keep theirs
+two_colors <- cbind(map[1], status = status, status_color = paint[match(status, unique(status))]); two_colors$status_color[3] <- "#123456"; write_map(two_colors, "two_colors")
+run("PCoA.R", older$PCoA.R(path("two_colors.txt"), "status")); l <- svg_lines(path("pcoa.svg"), "circle")
+expect(sum(grepl(paint[2], l, fixed = TRUE)) == 7 && sum(grepl(paint[3], l, fixed = TRUE)) == 9, "6b: a wrong color in one group must not move the colors of the others")
+
+# ---- 6c. The p-values in the pictures ------------------------------------------------------------------------------------
+# The number is the p-value itself, so "=" stands before it. R gives 0 for one that is too small for a number: then it is not 0.0001, which would be the largest of them
+pairs_of <- function(name, n) { set.seed(1); d <- path(name); dir.create(d); write.table(data.frame(`balanced variation in abundance` = runif(n, 0.5, 0.6), `abundance gradients` = runif(n, 0.1, 0.2), check.names = FALSE), file.path(d, "A–B.tsv"), sep = "\t", row.names = FALSE)
+  run("betapart_pairwise_draw.R", c("-i", file.path(d, "A–B.tsv"), "-d", "bray", "-m", path("map.txt"), "-c", "condition", "-o", path(name, ".svg"))); paste(svg_lines(path(name, ".svg"), "text"), collapse = " ") }
+expect(grepl("p-value =7.6e-06", pairs_of("some_pairs", 18), fixed = TRUE), "6c: the p-value of 18 pairs")
+expect(grepl("p-value &lt;1e-300", pairs_of("many_pairs", 2200), fixed = TRUE), "6c: a p-value that R gives as 0")
 
 unlink(tmp, recursive = TRUE)
 

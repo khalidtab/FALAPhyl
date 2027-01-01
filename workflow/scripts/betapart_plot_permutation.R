@@ -4,6 +4,8 @@ suppressWarnings(suppressMessages(library(optparse)))
 suppressWarnings(suppressMessages(require(tidyverse)))	
 suppressWarnings(suppressMessages(library(dplyr)))
 suppressWarnings(suppressMessages(library(ggplot2)))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="folder with tsv file(s)", metavar="Folder with output table(s) from the permutations script"),
@@ -63,16 +65,8 @@ concatLongTable = NULL
 
 # Let's now filter the files based on the groups
 for (thisGroup in myGroups) {
-
-  mappingCategory = select(mapping, paste(condition))
-  mappingColor    = select(mapping, paste0(condition,color))
-  filteredMapping = cbind(mappingCategory,mappingColor) %>% unique(.)
-  
-  currentFiles = list.files(path = myFolder, pattern = thisGroup)
- 
    currentFileTable = suppressMessages(readr::read_tsv(paste0(myFolder,condition,"+",thisGroup,"–permutations.txt"))) %>% as.data.frame(.)
    
-   currentColor = which(filteredMapping[,1] == thisGroup) %>% filteredMapping[.,2] %>% as.character(.)
    currentCategory = rep(thisGroup, times = dim(currentFileTable)[1])
    
    if (distance == "bray"){
@@ -84,11 +78,8 @@ for (thisGroup in myGroups) {
    
    longTable = tidyr::pivot_longer(cbind(currentCategory,currentFileTable),
                                    cols= -currentCategory)
-   currentColor = rep(currentColor, times = dim(longTable)[1])
-   longTable = cbind(longTable,currentColor)
    
-   
-   colnames(longTable) = c("Category","Type","Value","Color")
+   colnames(longTable) = c("Category","Type","Value")
      concatLongTable = rbind(concatLongTable,longTable)
  }
   
@@ -97,7 +88,7 @@ myPlot =  ggplot2::ggplot(concatLongTable,aes(x=Value,color=Category, linetype=T
      geom_density()+
      theme_minimal()+
      ggtitle(paste0(if (distance == "bray") "Bray-Curtis" else "Jaccard", " Breakdown for ", condition))+
-     scale_color_manual(values = unique(as.character(concatLongTable$Color)))+
+     scale_color_manual(values = group_colors(mapping[[condition]], mapping[[paste0(condition,color)]]))+
      scale_linetype_manual(values=c("twodash","solid", "dotted"))
 
 
