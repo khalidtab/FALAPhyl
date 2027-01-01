@@ -162,6 +162,28 @@ for (x in list(c("min_prevalence: 0.2", "False"), c("covariates: [], formula: ''
   r <- run_smk(d, "-s params.smk --list --configfile subject.yaml")
   expect(paste("clinical:", x[2]) %in% r$out, paste0("2: clinical with ", x[1], ": ", paste(tail(r$out, 4), collapse = " | ")))
 }
+# The models read subjects as numbers too, so 1.1 and 1.10 were one subject. Only where a model groups by such a column does the param `subjects` make the finished results again
+writeLines(c('include: "workflow/snakefile"', 'has = lambda *rs: all("subjects" in r.params.keys() for r in rs) if len({"subjects" in r.params.keys() for r in rs}) == 1 else "mixed"',
+             'print("subjects:", has(rules.alpha_lmm_), has(rules.adonis2_model, rules.constrained_ordination_), has(rules.clinical_association), has(rules.ancombc2_fit, rules.ancombc2_null, rules.ancombc2_conservative))'), file.path(d, "subjects.smk"))
+plain_models <- c("alpha_models: [{name: a, formula: age}]", "beta_models: [{name: b, formula: age}]", "clinical_association: {variables: [age]}", "ancombc2: [{name: c, fix_formula: age}]")
+grouped <- c("alpha_models: [{name: a, formula: age}, {name: a2, formula: age, random: subject_ID}]", "beta_models: [{name: b, formula: age}, {name: b2, formula: age, blocks: subject_ID}]",
+             "clinical_association: {variables: [age], random_effect: subject_ID}", "ancombc2: [{name: c, fix_formula: age, rand_formula: (1 | subject_ID)}]")
+in_formula <- c("alpha_models: [{name: a, formula: 'age + (age | batch/subject_ID)'}]", "beta_models: [{name: b, formula: age + strata(subject_ID)}]", "clinical_association: {variables: [age], formula: 'smoking + (1 | `subject_ID`)'}", grouped[4])
+tops <- "^(subjectID|alpha_models|beta_models|beta_blocks|clinical_association|ancombc2):"; others2 <- local({ v <- readLines(file.path(d, "values.yaml")); v[!grepl(tops, v)] })
+for (x in list(list("as they are", "%s", grouped, "False False False False"), list("1.1, 1.2 ...", "1.%d", grouped, "True True True True"), list("1.1, 1.2 ..., in the formulas", "1.%d", in_formula, "True True True True"),
+               list("1.1, 1.2 ..., which no model uses", "1.%d", c(plain_models, "subjectID: batch"), "False False False False"), list("1.1, 1.2 ..., by beta_blocks", "1.%d", c(plain_models, "subjectID: batch", "beta_blocks: subject_ID"), "False True False False"),
+               list("1.1, 1.2 ..., for the WARNING about free permutations", "1.%d", c(plain_models, "subjectID: subject_ID"), "False True False False"),
+               list("s1.1, s1.2 ...", "s1.%d", grouped, "False False False False"), list("p1 and p1 with a space", "p%d", grouped, "True True True True", "p1 "))) {
+  new <- if (x[[2]] == "%s") subjects else sprintf(x[[2]], match(subjects, unique(subjects))); if (length(x) > 4) new[1] <- x[[5]]
+  writeLines(c(as_it_was[1], vapply(seq_along(new), function(i) paste(replace(cells[[i + 1]], at, new[i]), collapse = "\t"), "")), mf)
+  writeLines(c(others2, if (!any(grepl("^subjectID", x[[3]]))) "subjectID: batch", x[[3]]), file.path(d, "subject.yaml"))
+  r <- run_smk(d, "-s subjects.smk --list --configfile subject.yaml")
+  expect(paste("subjects:", x[[4]]) %in% r$out, paste0("2: the models with the subjects ", x[[1]], ": ", paste(tail(r$out, 4), collapse = " | ")))
+}
+# a table that FALAPhyl itself makes (test_decontam) has no mapping file yet when the first run is planned: that of the original counts, so that the next run does not make the results again
+r <- run_smk(d, "-s subjects.smk --list --configfile subject.yaml --config mysample=test_decontam")
+expect("subjects: True True True True" %in% r$out, paste("2: the subjects of a table that is not there yet:", paste(tail(r$out, 4), collapse = " | ")))
+writeLines(as_it_was, mf)
 # A config without the key is like one with an empty key: the other targets run
 f <- file.path(d, "data", "falaphyl.yaml"); writeLines(enc2utf8(ship[-(grep("^subjectID:", ship) + 0:1)]), f, useBytes = TRUE); writeLines(others, file.path(d, "others.yaml"))
 r <- run_smk(d, "-s workflow/snakefile alpha beta breakdown network diff paired_alpha paired_beta paired_diff --configfile others.yaml")

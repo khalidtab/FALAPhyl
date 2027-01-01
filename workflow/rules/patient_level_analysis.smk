@@ -15,10 +15,8 @@ def _paired_key(wildcards, spaces=False):
         return key
     header, rows = mapping_table(wildcards.sample)
     names = header if _subject in header else [r_spelling(name) for name in header]   # as mapping_key(): subjectID can be in R's spelling
-    cells = {row[names.index(_subject)] for row in rows if row[names.index(_subject)].strip() not in ("", "NA")} if _subject in names else set()
-    subjects = {cell.strip() for cell in cells}
-    one_number = all(_RL_NUMBER.match(name) for name in subjects) and len({"%.15g" % float(name) for name in subjects}) < len(subjects)   # _RL_NUMBER: reference_levels.py
-    return key + ", subjects as text" if one_number or spaces and len(subjects) < len(cells) else key
+    one_number, by_space = mixed_subjects(row[names.index(_subject)] for row in rows) if _subject in names else (False, False)   # mapping_file.py
+    return key + ", subjects as text" if one_number or spaces and by_space else key
 
 def get_mem_mb(wildcards, attempt):
     return attempt * 1000

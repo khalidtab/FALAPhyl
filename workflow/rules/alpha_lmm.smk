@@ -47,7 +47,8 @@ rule alpha_lmm_: # Type III ANOVA, coefficients with 95% CI, Tukey contrasts, va
    params:
       formula=lambda w: ALPHA_MODELS[w.model]["formula"],
       random=lambda w: ALPHA_MODELS[w.model].get("random") or "",
-      reference_levels=lambda w: reference_arg(formulas=[ALPHA_MODELS[w.model]["formula"]])   # reference_levels.py
+      reference_levels=lambda w: reference_arg(formulas=[ALPHA_MODELS[w.model]["formula"]]),   # reference_levels.py
+      **subjects_as_text([m.get("random") for m in ALPHA_MODELS.values()], [m["formula"] for m in ALPHA_MODELS.values()])   # mapping_file.py
    log:
       "data/logs/alpha_lmm–{sample}–{alpha}–{model}.txt"
    message: "Alpha diversity - {wildcards.alpha}: Fitting the model {wildcards.model} in {wildcards.sample}"

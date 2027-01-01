@@ -1148,6 +1148,14 @@ if (!isTRUE(v216)) {
          "NOTE: 100 of 120 features have no genus name; they are summed into the taxon 'Unassigned'." %in% sm &&
          any(startsWith(sm, "NOTE: with rand_formula the global test, and so the screen of the pairwise test, is ANCOM-BC2's likelihood-ratio test")),
          paste("2f:", nrow(gm), "taxa;", paste(sm, collapse = " | ")))
+  # subjects called 1.1 and 1.10 are two subjects: as numbers they would be one. Everything is as with the names subj01 to subj20
+  x <- read.delim(mapf, check.names = FALSE, colClasses = "character"); u <- sort(unique(x$subject_ID)); dots <- file.path(tmp, "dots.txt")
+  x$subject_ID <- sort(sprintf("1.%d", seq_along(u)), method = "radix")[match(x$subject_ID, u)]; write.table(x, dots, sep = "\t", quote = FALSE, row.names = FALSE)
+  s0 <- settings(name = "gm", fix_formula = "condition", rand_formula = "(1 | subject_ID)", group = "condition", tax_level = "genus", global = TRUE)
+  r <- run_fit(s0, "gd", extra = c("-m", shQuote(dots)))
+  lines <- function(p, f) grep("^# fit: ", tryCatch(readLines(out(p, f)), error = function(e) "none"), invert = TRUE, value = TRUE)   # without the seconds that the fit took
+  other <- Filter(function(f) !identical(lines("gm", f), lines("gd", f)), c("summary.txt", "res.tsv", "samp_frac.tsv", "delta.tsv", "not_tested.tsv"))
+  expect(r$status == 0 && !length(other), paste("2f: subjects 1.1 and 1.10 are two subjects; other results in", paste(other, collapse = ", "), failed("", r)))
   # the same taxa from a taxonomy file in the rule's format (biom convert --to-tsv --header-key taxonomy), with plain feature IDs
   ids <- sprintf("ASV%03d", seq_along(fe))
   plain <- file.path(tmp, "plain.tsv"); taxf <- file.path(tmp, "taxonomy.tsv")

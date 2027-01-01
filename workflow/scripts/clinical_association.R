@@ -50,7 +50,7 @@ read_features = function(f) {  # `biom convert --to-tsv` layout: optional "# ...
 counts = read_features(opt$input)
 empty = colnames(counts)[colSums(counts) == 0]        # samples without reads: MaAsLin 3 would take every feature as absent from them
 counts = counts[, !colnames(counts) %in% empty, drop = FALSE]
-map = read_mapping(opt$mapping, id = NULL)   # the ID column keeps the file's name, which messages use
+map = read_mapping(opt$mapping, id = NULL, groups = group_columns(form, random))   # the ID column keeps the file's name, which messages use. As numbers, the subjects 1.1 and 1.10 would be one
 
 checks = list(list("variables", variable))
 if (legacy) checks = c(checks, list(list("covariates", covariates), list("random_effect", random[nzchar(random)])))

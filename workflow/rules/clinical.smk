@@ -65,7 +65,8 @@ rule clinical_association: # MaAsLin 3 (TSS, LOG) of one clinical variable, adju
       width=config["width"][0],
       height=config["height"][0],
       reference_levels=lambda w: reference_arg([w.variable] + list(CLINICAL_COVS), [CLINICAL_FORMULA]),   # reference_levels.py
-      **CLINICAL_CORRECTED
+      **CLINICAL_CORRECTED,
+      **subjects_as_text([CLINICAL.get("random_effect")], [CLINICAL_FORMULA])   # mapping_file.py
    resources:
       mem_mb=get_mem_mb
    log:

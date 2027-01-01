@@ -30,7 +30,7 @@ blocks = if (is.null(opt$blocks) || is.na(opt$blocks)) "" else trimws(opt$blocks
 
 D = read_matrix(opt$input)
 empty = intersect(rownames(D), empty_samples(opt$counts))
-map0 = read_mapping(opt$mapping)
+map0 = read_mapping(opt$mapping, groups = group_columns(opt$formula, c(blocks, opt$subject)))   # as numbers, the subjects 1.1 and 1.10 would be one
 blocks = read_model_blocks(map0, blocks, opt$name, opt$blocks_key)   # "" = free permutations
 where = paste0("config key beta_models", if (nzchar(opt$name)) paste0(" (model '", opt$name, "')"), ": formula")
 v = validate_formula(opt$formula, formula_samples(map0, rownames(D)[!rownames(D) %in% empty]), "adonis2", where, refs = reference_levels_arg(opt$reference_levels), empty = empty)   # the shared validator (model_utils.R)

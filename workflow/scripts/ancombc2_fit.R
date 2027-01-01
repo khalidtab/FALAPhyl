@@ -25,7 +25,7 @@ if (utils::packageVersion("ANCOMBC") < "2.16.0")
   stop("The ancombc2 module needs ANCOMBC 2.16.0 or later; this environment has ", utils::packageVersion("ANCOMBC"),
        ". Rebuild FALAPhyl's ancombc2 environment.", call. = FALSE)
 counts <- abc2m_read_counts(opt$input)
-map <- read_mapping(opt$mapping)
+map <- read_mapping(opt$mapping, groups = group_columns(c(s$fix_formula, s$rand_formula)))   # as numbers, the subjects 1.1 and 1.10 would be one
 tax <- abc2m_read_taxonomy(opt$taxonomy, rownames(counts))
 n_cl <- max(1L, opt$threads)    # the job's threads: n_cl, lowered by Snakemake to --cores
 s$n_cl <- n_cl

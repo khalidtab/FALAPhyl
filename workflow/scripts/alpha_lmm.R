@@ -30,7 +30,7 @@ if (is.null(opt$formula) || !nzchar(trimws(opt$formula))) fail("No model formula
 random = trimws(opt$random)
 where = paste0(key, ": formula")
 
-map = read_mapping(opt$mapping)
+map = read_mapping(opt$mapping, groups = group_columns(opt$formula, random))   # as numbers, the subjects 1.1 and 1.10 would be one
 if (nzchar(random) && !random %in% colnames(map)) fail(paste0("Column '", random, "' is not in the mapping file"), "random")
 pf = parse_formula(opt$formula, colnames(map), "alpha", where, map)   # stops on what the text alone shows is wrong
 own = setdiff(if (nzchar(pf$fixed)) attr(fml_terms(pf$fixed), "term.labels") else character(), pf$covariates)   # the tested terms

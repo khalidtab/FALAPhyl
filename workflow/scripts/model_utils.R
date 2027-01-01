@@ -7,15 +7,21 @@ model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 # Read the mapping file. The first column holds the sample IDs, which stay text as the file has them (001, 1.10, 1e5);
 # it gets the name `id` (NULL: the file's own). Rows below the header whose first cell begins with # (comments, QIIME 2's
 # #q2:types row) and other columns without a name (left behind by a spreadsheet) are not read. Every other column gets its
-# type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T).
-read_mapping <- function(file, id = "SampleID", text = character()) {
+# type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T). Those in
+# `groups` hold names, such as subjects: where the types would make one subject of two (1.1 and 1.10 are the same number), or
+# a space beside a name two of one, they have the names as text, without the spaces around them.
+read_mapping <- function(file, id = "SampleID", text = character(), groups = character()) {
   map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   map <- mapping_utf8(map, file)
   if (!is.null(id)) colnames(map)[1] <- id
   map <- map[!startsWith(map[[1]], "#") %in% TRUE, c(TRUE, nzchar(trimws(colnames(map)))[-1]), drop = FALSE]
   rownames(map) <- NULL
-  for (v in seq_along(map)[-1]) if (!colnames(map)[v] %in% text)
-    map[[v]] <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
+  named <- colnames(map) %in% groups | make.names(colnames(map)) %in% make.names(setdiff(groups, c(colnames(map), "")))   # blocks can have R's spelling of a name
+  for (v in seq_along(map)[-1]) if (!colnames(map)[v] %in% text) {
+    x <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
+    name <- trimws(map[[v]])
+    map[[v]] <- if (named[v] && !same_groups(name, as.character(x))) replace(name, !nzchar(name), NA) else x
+  }
   map
 }
 # The columns of a mapping file (all of them text) and their names in UTF-8, with a NOTE when the file is not in UTF-8
@@ -1000,6 +1006,22 @@ n_line <- function(n, dropped, miss, empty = character(), ids = TRUE) {
   out <- c(if (length(empty)) paste0(length(empty), " with zero counts", if (ids) paste0(": ", paste(empty, collapse = ", "))),
            if (dropped) sprintf("%d dropped: missing %s", dropped, paste(miss, collapse = ", ")))
   if (length(out)) sprintf("n = %d (%s)", n, paste(out, collapse = "; ")) else sprintf("n = %d", n)
+}
+# The columns that a model uses only as names of groups, for read_mapping(): `also` (permutation blocks, the column of a
+# random intercept) and the groupings in its formulas: of random effects, strata(x), Error(x) and cluster(x). A column that a
+# formula also uses in another way keeps its type: the visit in visit + (1 | subject_ID/visit) is a number. A formula that is
+# not valid R is left to parse_formula(), which says so.
+group_columns <- function(formulas, also = character()) {
+  groups <- also[nzchar(also)]; own <- character()
+  grouping <- function(e)
+    if (is.name(e)) groups <<- c(groups, as.character(e)) else
+      if (fml_is_call(e, c("/", ":", "(")) || fml_is_call(e, c("factor", "as.factor")) && length(e) == 2) for (x in as.list(e)[-1]) grouping(x) else own <<- c(own, all.vars(e))
+  for (f in formulas) for (o in tryCatch(fml_split(str2lang(f)), error = function(e) list())) {
+    if (fml_is_bar(o$e)) { own <- c(own, all.vars(o$e[[2]][[2]])); grouping(o$e[[2]][[3]]) }
+    else if (length(o$e) == 2 && !is.na(fml_special(o$e, c("strata", "Error", "cluster")))) grouping(o$e[[2]])
+    else own <- c(own, all.vars(o$e))
+  }
+  setdiff(groups, own)
 }
 # ---- config key reference_levels (Task 11e) -----------------------------------------------------------------------
 # The rules pass the key as --reference_levels='<column>=<level>&...': each column and level URL-encoded (Python's

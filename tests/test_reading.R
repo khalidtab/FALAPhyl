@@ -78,6 +78,19 @@ expect(identical(m, data.frame(SampleID = c("001", "1.10", "1e5"), age = c(64, N
 expect(identical(names(mu$read_mapping(path("messy.txt"), id = NULL))[1], "#SampleID"), "3: id = NULL keeps the file's name of the first column")
 writeLines(c("\tage", "S1\t30"), path("no_id_name.txt"))
 expect(identical(unlist(mu$read_mapping(path("no_id_name.txt"), id = NULL), use.names = FALSE), c("S1", "30")), "3: the first column holds the IDs, also without a name")
+# the names of subjects (groups): text only where the numbers would make one subject of two, without the spaces around them; otherwise the column is as before
+writeLines(c("#SampleID\tno\tsite.no\tzero\tlong\tspace\tyes\tage", "S1\t1\t1.1\t01\t12345678901234567\tp7\tT\t64", "S2\t2\t1.10\t1\t12345678901234568\tp7 \tTRUE\t64.0", "S3\t10\t \t1\t12345678901234568\tp8\tF\t65", "S4\t\t1.1\t2\t7\tp8\tNA\t66"), path("names.txt"))
+g <- mu$read_mapping(path("names.txt"), groups = c("no", "site.no", "zero", "long", "space", "yes", "not there", ""))
+expect(identical(g, data.frame(SampleID = paste0("S", 1:4), no = c(1L, 2L, 10L, NA), site.no = c("1.1", "1.10", NA, "1.1"), zero = c("01", "1", "1", "2"), long = c("12345678901234567", "12345678901234568", "12345678901234568", "7"),
+                              space = c("p7", "p7", "p8", "p8"), yes = c("T", "TRUE", "F", NA), age = c(64, 64, 65, 66), stringsAsFactors = FALSE)), paste("3: the names of subjects; got", paste(utils::capture.output(str(g)), collapse = " ")))
+expect(identical(mu$read_mapping(path("names.txt"))[-6], replace(g, 2:8, list(g$no, c(1.1, 1.1, NA, 1.1), c(1L, 1L, 1L, 2L), c(12345678901234568, 12345678901234568, 12345678901234568, 7), g$space, c(TRUE, TRUE, FALSE, NA), g$age))[-6]), "3: without groups, every column has its type")
+expect(identical(mu$read_mapping(path("names.txt"), groups = "site-no")$site.no, g$site.no), "3: blocks can have the name of the column in R's spelling")
+# the columns that a model uses as names of groups only
+for (k in list(list("condition + (1 | subject_ID)", "subject_ID"), list("age + (age | site/subject_ID) + (0 + visit || clinic)", c("site", "subject_ID", "clinic")), list("visit + (1 | subject_ID/visit)", "subject_ID"),
+               list("condition + (1 | factor(subject_ID)) + (1 | cut(age, 3)) + (1 | a:`b c`)", c("subject_ID", "a", "b c")), list("I(smoker | old) + strata(subject_ID) + Error(clinic) + factor(code)", c("subject_ID", "clinic")),
+               list(c("age + subject_ID", "(1 | subject_ID) + (1 | clinic)"), "clinic"), list("", character()), list("condition +", character())))
+  expect(identical(mu$group_columns(k[[1]]), k[[2]]), paste("3: group_columns() of", paste(k[[1]], collapse = " and "), "gave", paste(mu$group_columns(k[[1]]), collapse = ", ")))
+expect(identical(mu$group_columns("condition + visit", c("subject_ID", "", "visit")), "subject_ID"), "3: group_columns() with permutation blocks")
 writeLines("#SampleID\nS1", path("ids_only.txt"))
 expect(identical(mu$read_mapping(path("ids_only.txt")), data.frame(SampleID = "S1", stringsAsFactors = FALSE)), "3: a file with sample IDs only")
 con <- file(path("windows.txt"), "wb"); writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(paste0(messy, "\r\n", collapse = "")), charToRaw("\r\n")), con); close(con)
@@ -164,6 +177,23 @@ both("batch_effects.R", function(k) c("-t", "diagnose", "-i", path(k, "_bray.tsv
 both("batch_effects.R", function(k) c("-t", "correct", "-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-b", "batch", "-g", "condition", "-o", path(k, "_corrected.tsv"), "-a", path(k, "_corrected.txt")), "corrected.tsv")
 expect(identical(sub("\t.*", "", lines_of(path("num_corrected.txt"))), c("#SampleID", "#q2:types", ids_num)), "5: the corrected mapping file keeps every sample")
 both("clinical_association.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k, ".txt"), "-v", "probing_depth", "-c", "age", "-o", path(k, "_clinical.tsv"), "-s", path(k, "_clinical.svg")), "clinical.tsv")
+
+# 5b. subjects called 1.1 and 1.10 are two subjects: as numbers they would be one. Every result is the one with subjects p1 to p8, in every way to name them
+people <- list(named = paste0("p", 1:8), dots = c("1.1", "1.10", "1.2", "1.20", "1.3", "1.30", "1.4", "1.40"))   # both in the order that R sorts text
+for (k in names(people)) { m <- map0; m$subject_ID <- people[[k]][match(m$subject_ID, unique(m$subject_ID))]; write_map(m, path(k, ".txt")) }
+same_people <- function(what, name, args) {
+  out <- lapply(names(people), function(k) { run(name, c(args, "-m", path(k, ".txt"), "-o", path(k, "_people.txt"))); lines_of(path(k, "_people.txt")) })
+  n <- max(lengths(out)); d <- which(!mapply(identical, out[[1]][seq_len(n)], out[[2]][seq_len(n)]))[1]
+  expect(identical(out[[1]], out[[2]]), paste0("5b: subjects 1.1 and 1.10 are two subjects: ", name, ", ", what, "; with p1 to p8: '", out[[1]][d], "', with 1.1 to 1.40: '", out[[2]][d], "'"))
+}
+for (f in c("condition + (1 | subject_ID)", "condition + age + (1 | batch/subject_ID)")) same_people(f, "alpha_lmm.R", c("-i", path("plain_Observed.txt"), "-f", f))
+same_people("random", "alpha_lmm.R", c("-i", path("plain_Observed.txt"), "-f", "condition", "-r", "subject_ID"))
+for (a in list(c("-k", "subject_ID"), c("-k", "subject_ID", "-K", "beta_blocks"))) same_people(paste(a, collapse = " "), "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", "condition + smoking", "-p", "99", a))
+same_people("strata()", "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", "condition + strata(subject_ID)", "-p", "99", "-K", "unset"))
+same_people("without blocks, for the WARNING", "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", "smoking", "-p", "19", "-K", "unset", "-u", "subject_ID"))
+same_people("blocks", "constrained_ordination.R", c("-t", "dbrda", "-i", path("plain_bray.tsv"), "-f", "condition", "-k", "subject_ID", "-p", "99", "-s", path("same.svg")))
+same_people("random_effect", "clinical_association.R", c("-i", path("plain.tsv"), "-v", "probing_depth", "-r", "subject_ID", "-s", path("same.svg")))
+same_people("formula", "clinical_association.R", c("-i", path("plain.tsv"), "-v", "probing_depth", "-f", "age + (1 | subject_ID)", "-s", path("same.svg")))
 
 # ---- 6. the older scripts that read the alpha diversity files: 1.1 and 1.10 are two samples there too --------------------
 write_map(m, path("num.txt")); write_map(setNames(m, c("sample-id", names(m)[-1])), path("named.txt"))   # named: the first column holds the sample IDs, whatever its name

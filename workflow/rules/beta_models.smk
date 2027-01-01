@@ -87,6 +87,10 @@ def _subject_hint(wildcards):
     s = (s[0] if s else None) if isinstance(s, list) else s
     return shlex.quote("" if s is None else str(s).strip())
 
+# The columns that the models take their blocks or the subjects of the warning from (as they are in the config: a malformed value is for the job)
+BETA_SUBJECTS = subjects_as_text([c for v in [_m.get("blocks") for _m in BETA_MODELS.values()] + [config.get("beta_blocks"), config.get("subjectID")] for c in config_list(v)],
+                                 [_m["formula"] for _m in BETA_MODELS.values()])   # mapping_file.py
+
 # Ordination (method, dist) pairs; "dist" is the input kind for rda (CLR / PhILR_coords) and cca (counts)
 _ord = config_block(config.get("constrained_ordination") or None, "Config key constrained_ordination", ("dbrda", "rda", "cca"))
 _ord = {k: config_flag(v, "Config key constrained_ordination: %s" % k) for k, v in _ord.items()}
@@ -143,7 +147,8 @@ rule adonis2_model: # PERMANOVA with several variables in one model (adonis2); o
       blocks_key=lambda w: _blocks(w)[1],
       subject=_subject_hint,
       perms=lambda w: _permutations(_model(w)),
-      reference_levels=lambda w: reference_arg(formulas=[_model(w)["formula"]])   # reference_levels.py
+      reference_levels=lambda w: reference_arg(formulas=[_model(w)["formula"]]),   # reference_levels.py
+      **BETA_SUBJECTS
    resources:
       mem_mb=get_mem_mb
    log:
@@ -197,7 +202,8 @@ rule constrained_ordination_: # dbRDA on a distance matrix, RDA on CLR counts or
       perms=lambda w: _permutations(_model(w)),
       width=config["width"][0],
       height=config["height"][0],
-      reference_levels=lambda w: reference_arg(formulas=[_model(w)["formula"]])   # reference_levels.py
+      reference_levels=lambda w: reference_arg(formulas=[_model(w)["formula"]]),   # reference_levels.py
+      **BETA_SUBJECTS
    resources:
       mem_mb=get_mem_mb
    log:

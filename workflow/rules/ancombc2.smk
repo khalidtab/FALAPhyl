@@ -251,6 +251,8 @@ ANCOMBC2_FIT_JSON = {k: _abc2_json.dumps({kk: vv for kk, vv in v.items() if kk !
 ANCOMBC2_NULL_JSON = {k: _abc2_json.dumps({kk: vv for kk, vv in v.items() if kk not in ("n_cl", "compare_conservative")}, sort_keys=True, default=str) for k, v in ANCOMBC2.items()}
 ANCOMBC2_SAMPLES = config["mysample"] if isinstance(config["mysample"], list) else [config["mysample"]]
 
+ANCOMBC2_SUBJECTS = subjects_as_text(formulas=[v["rand_formula"] for v in ANCOMBC2.values()])   # mapping_file.py
+
 def _ancombc2_tax(w):
     return "data/ancombc2/%s/taxonomy.tsv" % w.sample if ANCOMBC2[w.analysis]["tax_level"] != "feature" else ""
 
@@ -316,7 +318,8 @@ rule ancombc2_fit: # one ancombc2() fit: the primary analysis and every table ea
       settings=lambda w: ANCOMBC2_FIT_JSON[w.analysis],
       tax=_ancombc2_tax,
       prefix="data/ancombc2/{sample}/{analysis}",
-      reference_levels=lambda w: reference_arg([ANCOMBC2[w.analysis]["group"]], [ANCOMBC2[w.analysis]["fix_formula"], ANCOMBC2[w.analysis]["rand_formula"]])   # reference_levels.py
+      reference_levels=lambda w: reference_arg([ANCOMBC2[w.analysis]["group"]], [ANCOMBC2[w.analysis]["fix_formula"], ANCOMBC2[w.analysis]["rand_formula"]]),   # reference_levels.py
+      **ANCOMBC2_SUBJECTS
    threads: lambda w: ANCOMBC2[w.analysis]["n_cl"]
    resources:
       mem_mb=get_mem_mb
@@ -412,7 +415,8 @@ rule ancombc2_null: # label-permutation null check: refits with the group (or nu
       tax=_ancombc2_tax,
       width=config["width"][0],
       height=config["height"][0],
-      reference_levels=lambda w: reference_arg([ANCOMBC2[w.analysis]["group"]], [ANCOMBC2[w.analysis]["fix_formula"], ANCOMBC2[w.analysis]["rand_formula"]])   # reference_levels.py
+      reference_levels=lambda w: reference_arg([ANCOMBC2[w.analysis]["group"]], [ANCOMBC2[w.analysis]["fix_formula"], ANCOMBC2[w.analysis]["rand_formula"]]),   # reference_levels.py
+      **ANCOMBC2_SUBJECTS
    threads: lambda w: ANCOMBC2[w.analysis]["n_cl"]
    resources:
       mem_mb=get_mem_mb
@@ -439,7 +443,8 @@ rule ancombc2_conservative: # the sensitivity analysis run with conservative fli
    params:
       settings=lambda w: ANCOMBC2_FIT_JSON[w.analysis],
       tax=_ancombc2_tax,
-      reference_levels=lambda w: reference_arg([ANCOMBC2[w.analysis]["group"]], [ANCOMBC2[w.analysis]["fix_formula"], ANCOMBC2[w.analysis]["rand_formula"]])   # reference_levels.py
+      reference_levels=lambda w: reference_arg([ANCOMBC2[w.analysis]["group"]], [ANCOMBC2[w.analysis]["fix_formula"], ANCOMBC2[w.analysis]["rand_formula"]]),   # reference_levels.py
+      **ANCOMBC2_SUBJECTS
    threads: lambda w: ANCOMBC2[w.analysis]["n_cl"]
    resources:
       mem_mb=get_mem_mb

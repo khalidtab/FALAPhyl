@@ -3,6 +3,8 @@
 #   mapping_table(sample)          (header, rows), all of it text; None when the file does not exist
 #   mapping_key(sample, columns)   a short text that changes when the samples, or their values in these columns, change
 #   r_spelling(name)               the name of a column as the scripts with read.csv() know it
+#   mixed_subjects(cells)          do a column's cells hold two subjects that are one number, or one subject with and without a space?
+#   subjects_as_text(...)          the param of the model rules that makes results with such subjects again
 #   stray_quotes(sample)           the cells with a double quote that is not around the whole cell; for `mysample`, they stop the run here
 #   note_not_utf8()                a NOTE on every mapping file of `mysample` that is not in UTF-8, here and at the end of a run that stops
 # mapping_key() is for the params of a rule whose script reads the mapping file, so that its results follow an edit of the
@@ -82,6 +84,48 @@ def mapping_key(sample, columns):
         return hashlib.sha256(repr(key).encode("utf-8", "replace")).hexdigest()[:12]
     except Exception:
         return "unreadable mapping file"
+
+
+def mixed_subjects(cells):
+    """Two answers on the cells of a column of subjects. Versions from before 2 January 2027 read them as numbers, with 15 digits, in most targets: was one subject made of two (1.1 and 1.10)?
+    And do some rows have a space before or behind a name that others have without it, so that the same subject counts as two?"""
+    cells = {cell for cell in cells if cell.strip() not in ("", "NA")}
+    names = {cell.strip() for cell in cells}
+    return all(_RL_NUMBER.match(name) for name in names) and len({"%.15g" % float(name) for name in names}) < len(names), len(names) < len(cells)   # _RL_NUMBER: reference_levels.py
+
+
+def _formula_groupings(formula):
+    """The names in the groupings of a model formula: behind the | of a random effect, and in strata(), Error() and cluster(). Others can be among them (the b of I(a | b)), which costs at most a rerun."""
+    found, grouping, before = set(), [False], ""
+    for kind, text, _ in _formula_tokens(formula):   # formula_scan.py
+        if text == "(":
+            grouping.append(grouping[-1] or before in ("strata", "Error", "cluster"))
+        elif text == ")":
+            grouping = grouping[:-1] or [False]
+        elif text in ("|", "||"):
+            grouping[-1] = True
+        elif grouping[-1] and kind in ("word", "name"):
+            found.add(text if kind == "word" else text[1:-1])
+        before = text.split(":")[-1]
+    return found
+
+
+def subjects_as_text(columns=(), formulas=()):
+    """A param for the rules of the models (**subjects_as_text(...)), whose scripts read subjects as numbers before 2 January 2027 (read_mapping() in model_utils.R). It is there only when a mapping file
+    of `mysample` has such subjects (mixed_subjects()) in a column that the models group by, one of `columns` or in a grouping of `formulas`: then the finished results are made again, and no other ones.
+    For a table that an earlier job makes (test_decontam), the file of the original table counts too, as its own one may not be there yet."""
+    wanted = {str(name) for name in columns if name} | {name for formula in formulas if formula for name in _formula_groupings(str(formula))}
+    for sample in config_list(config.get("mysample")):
+        for own in _with_originals(sample):
+            try:
+                header, rows = mapping_table(own)
+                spelled = [r_spelling(name) for name in header]
+                for at in {header.index(name) if name in header else spelled.index(name) for name in wanted if name in header or name in spelled}:
+                    if any(mixed_subjects(row[at] for row in rows)):
+                        return {"subjects": "as text"}
+            except Exception:   # the job says what is wrong with the file
+                pass
+    return {}
 
 
 # A cell in double quotes, with the ones inside it doubled. (?<![^\t\n]) is where a cell begins: after a tab or a line end, or at the start of the text
