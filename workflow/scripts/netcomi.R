@@ -44,19 +44,24 @@ if (is.na(opt$min_samples) || opt$min_samples < 3) stop("min_samples must be at 
 min_samples = opt$min_samples   # fewest samples with counts a level needs for a network
 
 # ---- mapping: the column, its levels and the subjects ------------------------------
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))   # mapping_utf8()
 map = read.delim(opt$mapping, check.names=FALSE, colClasses="character", na.strings=c("NA", ""))
+not_utf8 = if (!all(validUTF8(c(colnames(map), unlist(map))))) " The file is not in UTF-8. Save it as UTF-8 in a text editor."   # one from Excel for Mac gets wrong letters below
+map = mapping_utf8(map, opt$mapping)
 group = opt$group
-if (!group %in% colnames(map)) stop("Column '", group, "' is not in the mapping file (config key group).", call.=FALSE)
+if (!group %in% colnames(map)) stop("Column '", group, "' is not in the mapping file (config key group).", not_utf8, call.=FALSE)
 levels_wanted = c(opt$level, if (compare) opt$level2)
 if (compare && opt$level == opt$level2) stop("The two levels must differ.", call.=FALSE)
 for (l in levels_wanted)
-  if (!l %in% map[[group]]) stop("'", l, "' is not a value of column '", group, "' in the mapping file (config key group).",
-                                 if (!all(validUTF8(map[[group]]))) " This column has letters that are not in UTF-8. Save the file as UTF-8 in a text editor.", call.=FALSE)
+  if (!l %in% map[[group]]) stop("'", l, "' is not a value of column '", group, "' in the mapping file (config key group).", not_utf8, call.=FALSE)
 level_name = function(l) paste(group, "=", l)
 subject_col = opt$subject
 subject = NULL   # subject ID of each sample (names: sample IDs); NULL without a subject column
 if (nzchar(subject_col)) {
   if (subject_col %in% colnames(map)) subject = setNames(map[[subject_col]], map[[1]])
+  else if (opt$permutations > 0 && !is.null(not_utf8) && grepl("[^ -~]", subject_col, perl=TRUE))   # it can be there, with wrong letters: the tests would not be paired
+    stop("Column '", subject_col, "' (config key subjectID) is not in the mapping file.", not_utf8, call.=FALSE)
   else if (compare) message("Column '", subject_col, "' (config key subjectID) is not in the mapping file: the permutation tests cannot be paired.")
 }
 
@@ -97,7 +102,7 @@ colnames(X) = labels
 # levels matched 1:1 on the subject are paired row by row.
 usable = function(l) {
   s = rownames(X)[value == l & rowSums(X) > 0]
-  if (!is.null(subject)) s = s[order(subject[s], method="radix", na.last=TRUE)]
+  if (!is.null(subject)) { b = subject[s]; Encoding(b) = "bytes"; s = s[order(b, method="radix", na.last=TRUE)] }   # as text, R's radix sort stops at an accent in the first name
   s
 }
 samples = lapply(setNames(levels_wanted, levels_wanted), usable)

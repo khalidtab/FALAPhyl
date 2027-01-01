@@ -232,6 +232,18 @@ for (k in c("table", "core")) {
   expect(identical(in_order(got), in_order(want)), paste(k, "table with odd names: the numbers and names of the plain run"))
 }
 
+# 14c. A name of a group with an accent, the first sample's too, in a mapping file in UTF-8 and in one as Excel on Windows saves it
+#      (Windows-1252): the tables are those of the plain name
+named <- sub("\tA\t", "\t\u00c9tape 1\t", readLines(map), fixed = TRUE); written <- iconv("\u00c9tape 1", "UTF-8", "UTF-8", mark = FALSE)
+for (enc in c("UTF-8", "CP1252")) {
+  named_map <- file.path(tmp, paste0(enc, ".txt")); writeLines(iconv(named, "UTF-8", enc), named_map, useBytes = TRUE)
+  r <- run_comp(level = "feature", mapping = named_map, tag = "named"); expect(r$status == 0, paste("a group name with an accent in a file in", enc, "failed:", fail_msg(r)))
+  if (r$status == 0) for (k in c("table", "core")) {
+    got <- as_text(r$out[[k]]); expect(written %in% got$group, paste(k, "table: the name must be as in the file")); got$group[got$group == written] <- "A"
+    expect(identical(in_order(got), in_order(as_text(file.path(tmp, "feature", c(table = "stacked.tsv", core = "core.tsv")[[k]])))), paste(k, "table of a file in", enc, ": the numbers of the plain name"))
+  }
+}
+
 # 15. Snakemake (review finding, fix round 1): the target composition runs whenever it is asked for, as there is no on/off
 #     switch. The shipped block and the test block schedule jobs, a config file without the block schedules none and
 #     says so, and an `enabled` key (or any unknown setting) stops with a message naming it. Skipped without snakemake.

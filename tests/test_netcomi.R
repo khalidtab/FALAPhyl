@@ -76,13 +76,25 @@ expect(any(grepl("not_a_col", r$stderr)) && any(grepl("config key group", r$stde
        "error must name the column and the config key group")
 expect(!file.exists(bad), "no output on error")
 
-# a group that is not in the column; a text file from Excel on Windows (Windows-1252), of which the rule reads the accents but this script does not
-m <- m0; m$condition[m$condition == "A"] <- "Caf\u00e9"; f <- write_map(m0, "accent.txt")
-writeLines(iconv(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t"))), "UTF-8", "CP1252"), f, useBytes = TRUE)
-for (x in list(c(map, "FALSE"), c(f, "TRUE"))) {
-  r <- run_nc(nc, c(base(x[1]), "-a", shQuote("Caf\u00e9"), fast, "-e", shQuote(bad)))
-  expect(r$status != 0 && has(r$stderr, "is not a value of column 'condition' in the mapping file (config key group).") && has(r$stderr, "Save the file as UTF-8 in a text editor.") == as.logical(x[2]),
-         paste("a group that is not in the column:", paste(r$stderr, collapse = " ")))
+# a group that is not in the column
+r <- run_nc(nc, c(base(), "-a", shQuote("Caf\u00e9"), fast, "-e", shQuote(bad)))
+expect(r$status != 0 && has(r$stderr, "is not a value of column 'condition' in the mapping file (config key group).") && !has(r$stderr, "UTF-8"), paste("a group that is not in the column:", paste(r$stderr, collapse = " ")))
+# A mapping file from Excel on Windows (Windows-1252) gives what the same file in UTF-8 gives, with a NOTE. In one from Excel for Mac the letters are others:
+# a subject column that is not found for this reason must stop the permutation tests, which would not be paired
+m <- m0; names(m)[names(m) == "subject_ID"] <- "Num\u00e9ro patient"; m2 <- m; m2$condition[m2$condition == "A"] <- "\u00c9t\u00e9"; names(m2)[names(m2) == "condition"] <- "\u00c9tat"
+compared <- function(m, enc, group, a, o = file.path(tmp, paste0(enc, "-out.txt"))) {
+  f <- file.path(tmp, paste0(enc, ".txt")); writeLines(iconv(enc2utf8(c(paste(names(m), collapse = "\t"), do.call(paste, c(unname(m), sep = "\t")))), "UTF-8", enc), f, useBytes = TRUE)
+  r <- run_nc(nc, c("-i", shQuote(tsv), "-m", shQuote(f), "-g", shQuote(group), "-a", shQuote(a), "-b", "B", "-t", "pearson", "-n", "50", "-p", "5", "-u", shQuote("Num\u00e9ro patient"),
+                    "-o", shQuote(o), "-s", shQuote(file.path(tmp, "enc.svg"))))
+  c(r, list(text = if (file.exists(o)) readLines(o, warn = FALSE, encoding = "UTF-8")))
+}
+utf8 <- compared(m2, "UTF-8", "\u00c9tat", "\u00c9t\u00e9"); windows <- compared(m2, "CP1252", "\u00c9tat", "\u00c9t\u00e9"); mac <- compared(m, "MACINTOSH", "condition", "A", bad)
+expect(utf8$status == 0 && has(utf8$text, "paired by 'Num\u00e9ro patient'") && !has(utf8$stderr, "NOTE:"), paste("accents in a mapping file in UTF-8:", paste(utf8$stderr, collapse = " ")))
+expect(windows$status == 0 && identical(windows$text, utf8$text) && has(windows$stderr, "is not in UTF-8, so it was read as Windows-1252"), paste("a file in Windows-1252 must give the result of the file in UTF-8, with a NOTE:", paste(windows$stderr, collapse = " ")))
+expect(mac$status != 0 && has(mac$stderr, "(config key subjectID) is not in the mapping file. The file is not in UTF-8. Save it as UTF-8 in a text editor."), paste("a file from Excel for Mac:", paste(mac$stderr, collapse = " ")))
+for (x in list(c("no_such_column", "5"), c("Num\u00e9ro patient", "0"))) {   # only then: a plain name is found in every encoding, and without permutations there is nothing to pair
+  r <- run_nc(nc, c(base(file.path(tmp, "MACINTOSH.txt")), "-a", "A", "-b", "B", "-t", "pearson", "-n", "50", "-p", x[2], "-u", shQuote(x[1]), "-o", shQuote(file.path(tmp, "mac-out.txt")), "-s", shQuote(file.path(tmp, "enc.svg"))))
+  expect(r$status == 0 && has(r$stderr, "the permutation tests cannot be paired"), paste("a file from Excel for Mac, subject column", x[1], "with", x[2], "permutations:", paste(r$stderr, collapse = " ")))
 }
 
 # 5. an unknown method stops, naming the config key
@@ -138,6 +150,11 @@ r <- run_nc(nc, c(base(e3_map), "-a", "A", "-b", "E", "-t", "spieceasi", "-n", "
                   "-o", shQuote(txt_e3), "-s", shQuote(file.path(tmp, "AE3.svg"))))
 expect(r$status == 0, paste("spieceasi A vs E failed:", paste(r$stderr, collapse = " ")))
 expect(has(readLines(txt_e3, warn = FALSE), "not possible: condition = E has 3 samples"), "A vs E must be 'not possible'")
+
+# 8b. subjects with an accent in their names, the first one too: the samples keep their order, so the network is the same
+sub_map <- file.path(tmp, "subjects.txt"); writeLines(sub("\tsubj([0-9])", "\t\xc3\xa9subj\\1", readLines(map), useBytes = TRUE), sub_map, useBytes = TRUE); out <- file.path(tmp, "edges_A_subjects.tsv")
+r <- run_nc(nc, c(base(sub_map), "-a", "A", fast, "-u", "subject_ID", "-e", shQuote(out)))
+expect(r$status == 0 && identical(readLines(out), readLines(file.path(tmp, "edges_A.tsv"))), paste("subjects with an accent in their names:", paste(r$stderr, collapse = " ")))
 
 # 9. (fix round 1) SPIEC-EASI, the shipped default, gives a real network on the fixture (20 samples per level): StARS
 #    must not pick an end of the lambda path. Before, SpiecEasi's default path made StARS pick lambda.max, leaving

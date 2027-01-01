@@ -65,7 +65,9 @@ read_features = function(f) {
   as.matrix(tab)
 }
 counts = read_features(opt$input)
-map = read.delim(opt$mapping, check.names=FALSE, colClasses="character", na.strings=c("NA", ""))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))   # mapping_utf8()
+map = mapping_utf8(read.delim(opt$mapping, check.names=FALSE, colClasses="character", na.strings=c("NA", "")), opt$mapping)
 group = opt$group
 if (!group %in% colnames(map)) die("Column '", group, "' is not in the mapping file (config key group).")
 
@@ -83,7 +85,8 @@ counts = counts[, keep, drop=FALSE]
 grp = grp[keep]
 lv = unique(grp)
 num = suppressWarnings(as.numeric(lv))
-lv = if (!anyNA(num)) lv[order(num)] else sort(lv, method="radix")
+b = lv; Encoding(b) = "bytes"   # as text, R's radix sort stops at an accent in the first name
+lv = if (!anyNA(num)) lv[order(num)] else lv[order(b, method="radix")]
 grp = factor(grp, levels=lv)
 
 # ---- taxonomy: taxa at `level`, told apart by their lineage ------------------------------------------
