@@ -312,6 +312,33 @@ expect(all(grepl("^per SD \\([0-9.]+\\) at smoking = no \\(reference\\)$", r$tab
 expect(all(vapply(unique(r$tab$term), function(t) bh_within(r$tab[r$tab$term == t, ]), logical(1))), "11: q-values are BH within each term")
 expect(any(startsWith(r$log, "probing_depth:smoking, abundance model: 120 features tested")), "11: the log counts the interaction's associations")
 
+# 11b. a basis such as poly(age, 2) is one term of the formula and several columns of MaAsLin 3's model: the rows of an interaction must still be its own. The same
+#      model with the columns of the basis in the mapping file gives the same coefficients
+pm <- fixture; k <- !is.na(pm$age); pm$p1 <- pm$p2 <- NA; pm[k, c("p1", "p2")] <- poly(pm$age[k], 2)[, 1:2]; pm <- write_map(pm, "basis.txt")
+rows_of <- function(r, term, by) { x <- r$tab[r$tab$term %in% term, ]; x$at <- if (is.null(by)) x$contrast else sub(by[1], by[2], x$contrast); x[order(x$model, x$Feature, x$at), c("Feature", "model", "at", "coef", "pval")] }
+for (cs in list(list(v = "smoking", f = "smoking * condition + %s + batch", term = "smoking:condition", want = c("yes vs no, by condition (B vs A)", "yes vs no, by condition (C vs A)")),
+                list(v = "condition", f = "condition + %s + smoking + condition:smoking", term = "condition:smoking", want = c("B vs A, by smoking (yes vs no)", "C vs A, by smoking (yes vs no)")))) {
+  r1 <- run_cf(cs$v, sprintf(cs$f, "poly(age, 2)"), name = "basis", mapping = pm); r2 <- run_cf(cs$v, sprintf(cs$f, "p1 + p2"), name = "columns", mapping = pm)
+  expect(r1$status == 0 && r2$status == 0, failed(paste("11b:", cs$f), if (r1$status) r1 else r2))
+  expect(setequal(r1$tab$contrast[r1$tab$term == cs$term], cs$want), paste("11b: next to poly(age, 2),", cs$term, "has the rows of another term:", paste(unique(r1$tab$contrast[r1$tab$term == cs$term]), collapse = " | ")))
+  expect(isTRUE(all.equal(rows_of(r1, cs$term, NULL), rows_of(r2, cs$term, NULL), check.attributes = FALSE, tolerance = 1e-5)), paste("11b: next to poly(age, 2),", cs$term, "must have the coefficients of the model with its columns"))
+}
+# the interaction with the basis itself: a row for each of its columns
+r1 <- run_cf("condition", "condition * poly(age, 2) + smoking", name = "basis", mapping = pm); r2 <- run_cf("condition", "condition * (p1 + p2) + smoking", name = "columns", mapping = pm)
+expect(r1$status == 0 && r2$status == 0, failed("11b: condition * poly(age, 2)", if (r1$status) r1 else r2))
+expect(setequal(r1$tab$contrast[r1$tab$term == "condition:poly(age, 2)"], outer(c("B", "C"), 1:2, function(l, j) sprintf("%s vs A, by poly(age, 2) (basis column %d)", l, j))), paste("11b: the contrasts of condition:poly(age, 2):", paste(unique(r1$tab$contrast), collapse = " | ")))
+sd_of <- vapply(1:2, function(j) stats::sd(poly(fixture$age[k], 2)[, j]), 0)   # p1 and p2 are per SD, the columns of a basis are as computed
+a <- rows_of(r1, "condition:poly(age, 2)", c(", by .*basis column ([12])\\)$", " p\\1")); b <- rows_of(r2, c("condition:p1", "condition:p2"), c(", by (p[12]) .*$", " \\1"))
+expect(isTRUE(all.equal(a[1:3], b[1:3], check.attributes = FALSE)), "11b: the same rows for the basis and for its columns")
+expect(isTRUE(all.equal(a$coef * sd_of[as.integer(sub(".* p", "", a$at))], b$coef, tolerance = 1e-4)), "11b: condition:poly(age, 2) must have the coefficients of its columns")
+# 11c. an interaction without the partner's own term: R gives each level of the variable its own effect of the partner, so these rows compare no levels
+r1 <- run_cf("condition", "condition + condition:probing_depth", name = "within"); r2 <- run_cf("condition", "condition * probing_depth", name = "between")
+expect(r1$status == 0 && r2$status == 0, failed("11c: condition:probing_depth", if (r1$status) r1 else r2))
+by_level <- function(r, p) { x <- r$tab[r$tab$term == "condition:probing_depth" & r$tab$model == "abundance" & startsWith(r$tab$contrast, p), ]; x$coef[match(genus(1:120), x$Feature)] }
+expect(identical(sort(unique(sub("\\(per SD, .*", "", r1$tab$contrast[r1$tab$term == "condition:probing_depth"]))), paste0("within ", c("A", "B", "C"), ", by probing_depth ")),
+       paste("11c: the contrasts must say that these are the effects within a level:", paste(unique(r1$tab$contrast), collapse = " | ")))
+expect(isTRUE(all.equal(by_level(r1, "within B") - by_level(r1, "within A"), by_level(r2, "B vs A"), tolerance = 1e-3)), "11c: the difference of two of them is the row `B vs A` of condition * probing_depth")
+
 # 12. group() is MaAsLin 3's joint test of the levels (no coefficient); ordered() compares successive levels
 r <- run_cf("condition", "group(condition) + age", name = "grp")
 expect(r$status == 0 && all(r$tab$term == "group(condition)") && all(is.na(r$tab$coef)) && all(r$tab$contrast == "joint test of A, B, C") &&

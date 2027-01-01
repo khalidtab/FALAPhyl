@@ -223,9 +223,15 @@ safe_formula = paste("~", paste(c(fixed_safe, spec_safe, bar_safe), collapse = "
 fixed_formula = paste("~", paste(c(fixed_safe, spec_safe), collapse = " + "))
 
 # The reported columns: the variable's main effect and every interaction with it, matched by name (MaAsLin 3's `name`
-# is the column of the model matrix) and mapped to their term as written through `assign`
-mmS = stats::model.matrix(stats::as.formula(paste("~", if (length(fixed_safe)) paste(fixed_safe, collapse = " + ") else "1")), meta)
-asg = attr(mmS, "assign")
+# is the column of the model matrix) and mapped to their term as written through `assign`. A basis such as poly(age, 2) is
+# one term as written, but one for each of its columns here (K1a_, K1b_), so the terms are matched by their variables
+tS = stats::terms(stats::as.formula(paste("~", if (length(fixed_safe)) paste(fixed_safe, collapse = " + ") else "1"))); facS = attr(tS, "factors")
+mmS = stats::model.matrix(tS, meta)
+as_written = vapply(seq_along(attr(tS, "term.labels")), function(j) {
+  vars = vapply(rownames(facS)[facS[, j] > 0], function(n) info[[n]]$text, "")
+  which(vapply(labs, function(l) setequal(rownames(fac)[fac[, l] > 0], vars), logical(1)))
+}, integer(1))
+asg = c(0L, as_written)[attr(mmS, "assign") + 1]
 vterms = if (is.na(vrow)) integer() else which(fac[vrow, ] > 0)
 report = setNames(labs[asg[asg %in% vterms]], colnames(mmS)[asg %in% vterms])
 main_label = if (is.na(vrow)) vform else labs[vterms[1]]
@@ -326,10 +332,13 @@ for (tm in unique(res$term)) { k = res$term == tm & !is.na(res$qval_individual);
 
 # contrast: what each row compares. A main effect in a model with interactions is at the reference level (factors) or
 # the mean (centred numeric columns) of its partners; an interaction row names the variable's part, then each partner.
+# In condition + condition:age, without age as a term of its own, R gives each level its own effect of age (a 2 in facS),
+# the first level too. Such a row compares no levels: it is the effect within its level.
 partners = unique(unlist(lapply(labs[vterms[-1]], function(l) setdiff(rownames(fac)[fac[, l] > 0], vrow))))
 piece = function(p) { s = names(info)[vapply(names(info), function(n) startsWith(p, n), logical(1))]; s = s[which.max(nchar(s))]; list(s = s, level = substring(p, nchar(s) + 1)) }
-part_txt = function(p, own) {
+part_txt = function(p, own, term = 0) {
   d = info[[p$s]]
+  if (term && d$kind == "factor" && facS[p$s, term] == 2) return(if (own) paste("within", p$level) else sprintf("%s = %s", d$text, p$level))
   if (own) return(if (d$kind == "factor") paste(p$level, "vs", d$ref) else sprintf("per SD (%s)", signif(d$sd, 3)))
   if (d$kind == "factor") sprintf("%s (%s vs %s)", d$text, p$level, d$ref)
   else if (d$kind == "numeric") sprintf("%s (per SD, %s)", d$text, signif(d$sd, 3)) else sprintf("%s (basis column %d)", d$text, d$j)
@@ -345,7 +354,8 @@ contrast = vapply(seq_len(nrow(res)), function(i) {
   ps = lapply(strsplit(nm, ":(?=(V1|[CK][0-9]+)[a-zA-Z]?_)", perl = TRUE)[[1]], piece)   # at the columns of an interaction (V1_, C1_, K1a_), not at the colon in a level (1:40)
   own = vapply(ps, function(p) p$s == "V1_", logical(1))
   if (length(ps) == 1) return(paste0(part_txt(ps[[1]], TRUE), at_txt))
-  paste0(part_txt(ps[[which(own)[1]]], TRUE), ", by ", paste(vapply(ps[!own], part_txt, "", own = FALSE), collapse = " and "))
+  term = attr(mmS, "assign")[match(nm, colnames(mmS))]
+  paste0(part_txt(ps[[which(own)[1]]], TRUE, term), ", by ", paste(vapply(ps[!own], part_txt, "", own = FALSE, term = term), collapse = " and "))
 }, "")
 out = data.frame(Feature = feat[match(res$feature, fid)], model = res$model, coef = res$coef, stderr = res$stderr,
                  pval = res$pval_individual, qval = qval, N = res$N, N_not_zero = res$N_not_zero,
