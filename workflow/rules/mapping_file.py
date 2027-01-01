@@ -46,7 +46,7 @@ def mapping_table(sample, raw=False):
         if any("\0" in cell for cell in lines[0]):   # what filter_biom.R says: reference_levels and netcomi need the file before that job runs
             raise WorkflowError("The mapping file %s is not in UTF-8 (Excel's \"Unicode Text\" is UTF-16). Save the file as UTF-8 in a text editor." % path)
         named = [i for i, name in enumerate(lines[0]) if i == 0 or name.strip()]
-        header = [lines[0][i] for i in named]
+        header = [lines[0][i].strip(" ") for i in named]   # R leaves out the spaces around a name
         rows = [[line[i] if i < len(line) else "" for i in named] for line in lines[1:] if not line[0].startswith("#")]
         text = ([_cell_text(cell) for cell in header], [[_cell_text(cell) for cell in row] for row in rows])
         _mapping_tables[path] = (state, text, (header, rows))

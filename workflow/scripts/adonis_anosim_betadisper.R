@@ -42,7 +42,7 @@ colnames(map)[1] = "SampleID"
 map[,1] = read.csv(mapping_file, header=T, sep="\t", colClasses="character")[,1] # Sample IDs are text: as numbers, 1.1 and 1.10 are the same
 for (column in c(category, paste0(category,color))) if (!column %in% colnames(map))
   stop("Column '", column, "' was not found in the mapping file ", mapping_file, ". Each column in config key group needs a column with its colors, ",
-       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names, and begin them with a letter.", call. = FALSE)
+       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names, begin them with a letter, and do not take one of R's own words, such as repeat or function.", call. = FALSE)
 map = map[match(colnames(dis %>% as.matrix(.)), map$SampleID),] # Arrange your mapping file to have the same arrangement as your dissimilarity matrix
 
 

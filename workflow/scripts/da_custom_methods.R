@@ -33,6 +33,7 @@ da_reference <- function(vec, column, encoded, map_file, scripts_dir, where = "d
   refs <- reference_levels_arg(encoded)
   if (!column %in% names(refs)) return(list(vec = vec, listed = FALSE))
   full <- utils::read.csv(map_file, sep = "\t", check.names = FALSE, na.strings = c("", "NA"))   # typed as the DA scripts type them; blank cells missing
+  if (!column %in% colnames(full)) colnames(full) <- make.names(colnames(full), unique = TRUE)   # `group` can give the column in R's spelling, as the split file has it
   if (!column %in% colnames(full)) stop("Config key reference_levels names column '", column, "', which is not in the mapping file ", map_file, ".", call. = FALSE)
   ref <- reference_order(full[[column]], column, refs, where, within = paste("the mapping file", map_file))[1]
   if (ref %in% levels(vec)) vec <- factor(as.character(vec), levels = c(ref, setdiff(levels(vec), ref)))

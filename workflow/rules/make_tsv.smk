@@ -60,7 +60,16 @@ def _split_key(wildcards, codes, subject=None):
     columns = [wildcards.group, subject]
     if "abc2" in codes or "abc2r" in codes:
         columns += [text.strip("`") for kind, text, _ in _formula_tokens(ABC2["covariates"]) if kind in ("word", "name")]
-    return mapping_key(wildcards.sample, columns)
+    key = mapping_key(wildcards.sample, columns)
+    if subject and not key.endswith("mapping file"):   # else there is none, or it cannot be read: the job says so
+        header, rows = mapping_table(wildcards.sample); as_r = r_spelling(subject)
+        alike = [i for i, name in enumerate(header) if r_spelling(name) == as_r]
+        used = next((i for i in alike if header[i] == as_r), alike[0] if alike else None)   # the split file has R's names: a column with just this one keeps it, else the first one gets it
+        if any(row[i] != row[used] for i in alike if header[i] == subject for row in rows):
+            raise WorkflowError("The mapping file data/%s.txt has the columns '%s', which have the same name for paired_diff (%s), and it would use %s. "
+                                "Give each of them a name of its own in the mapping file, and write the one with the subjects in subjectID."
+                                % (wildcards.sample, "' and '".join(header[i] for i in alike), as_r, "the first" if header[used] == subject else "'%s'" % header[used]))
+    return key
 
 checkpoint makeBiomForEffectSize: # EffectSize
    conda:
@@ -116,6 +125,9 @@ def _paired_subject(value):
     return "" if value is None else str(value)
 
 PAIRED_SUBJECT = shlex.quote(_paired_subject(config.get("subjectID")))
+if len(config.get("subjectID") or []) > 1:
+    print("NOTE: config key subjectID names %d columns (%s), but a subject is one column: paired_alpha and paired_beta stop, and paired_diff and netcomi use the first. "
+          "To pair samples by all of them, add a column to the mapping file that joins them." % (len(config["subjectID"]), ", ".join(map(str, config["subjectID"]))), file=sys.stderr)
 
 checkpoint makeBiomForEffectSizePaired: # EffectSize
    conda:

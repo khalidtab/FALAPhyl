@@ -19,6 +19,8 @@ for _key in ("mysample", "group", "color", "distances", "alpha", "subjectID", "w
              "DA_effectSize", "DA_minsample", "DA_minread", "DA_minabund"):
     if not isinstance(config.get(_key), (dict, type(None))):
         config[_key] = config_list(config[_key])
+if isinstance(config.get("subjectID"), (dict, list)):   # a block (subjectID: {subject_ID}) has the names as its keys. An item without a name ("- ") is none
+    config["subjectID"] = [name for name in config["subjectID"] if name is not None]
 
 include: "rules/mapping_file.py"   # mapping_table() and mapping_key(): the mapping files while Snakemake plans the jobs. Stops at a stray double quote in them, and has a NOTE on one that is not in UTF-8
 include: "rules/formula_scan.py"   # parse-time checks of the model formulas (beta_models, alpha_models, clinical_association)

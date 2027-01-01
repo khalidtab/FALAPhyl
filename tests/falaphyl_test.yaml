@@ -64,8 +64,10 @@ alpha:
 # If you want to look at patient level analysis, such as in case you have repeated measures, there should be a column in the mapping file that has this information.
 # paired_diff pairs the samples by this column: give the column that names the
 # subject sampled in each group (usually the patient). Samples with no value
-# there are left out of paired_diff. If you have no repeated measures you can
-# leave it empty; paired_diff then stops and says so.
+# there are left out of paired_diff. Give one column only: to pair by patient and
+# tooth, add a column to the mapping file that joins them. If you have no
+# repeated measures you can leave it empty; paired_diff, paired_alpha and
+# paired_beta then stop and say so.
 subjectID: 
      - subject_ID
 

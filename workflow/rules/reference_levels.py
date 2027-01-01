@@ -139,10 +139,10 @@ def _reference_mapping_check(refs, samples, groups):
                                 % (_RL_KEY, col, "s" if len(files) > 1 else "", ", ".join(files),
                                    " (did you mean '%s'?)" % near[0] if near else "", "their" if len(files) > 1 else "its",
                                    ", ".join(names)))
-        as_r = r_spelling(col)                      # run.batch for run-batch; when a file has both columns, group names the other one
-        if as_r != col and as_r in groups and any(as_r not in tables[f][0] for f in have):
+        as_r = r_spelling(col)                      # run.batch for run-batch; when a file has both columns, or the key both names with this level, group names the other one
+        if as_r != col and as_r in groups and refs.get(as_r) != lev and any(as_r not in tables[f][0] for f in have):
             raise WorkflowError("%s names column '%s', and `group` names it '%s', so diff and paired_diff would not use its reference level. Give this column a name of "
-                                "letters, digits, . and _ that begins with a letter in the mapping file, and write this name in both keys." % (_RL_KEY, col, as_r))
+                                "letters, digits, . and _ in the mapping file, which begins with a letter and is not one of R's own words, such as repeat or function, and write this name in both keys." % (_RL_KEY, col, as_r))
         values = set()
         for f in have:
             header, rows = tables[f]

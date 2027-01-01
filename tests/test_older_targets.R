@@ -147,6 +147,11 @@ for (k in names(cells)) {
   expect(identical(as.vector(got), as.vector(want)), paste0("2b: friedman.R, ", k, " - the file must be the one without the rows: ", paste(got, collapse = " | ")))
   expect(has(attr(got, "log"), named), paste0("2b: friedman.R, ", k, " - the log must name the samples: ", paste(attr(got, "log"), collapse = " | ")))
 }
+# Subjects are text: as numbers, 1.1 and 1.10 would be one subject. Another name for each subject changes no number, and nor does a space behind one
+as_numbers <- c("1.1", "1.10", "1.2", "1.20", "1.3", "1.30", "1.4", "1.40")[match(map$subject, paste0("p", 1:8))]
+write_map(replace(map, "subject", replace(as_numbers, 1, paste0(as_numbers[1], " "))), "numbers")
+plain <- friedman("differ"); got <- friedman("differ", "numbers")
+expect(has(plain, "chi-squared") && identical(as.vector(got), as.vector(plain)), paste("2b: friedman.R with the subjects 1.1 and 1.10:", paste(got, collapse = " | ")))
 times <- function(name, x) write.table(as.matrix(read.delim(path("differ.tsv"), row.names = 1)) * x, path(name, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
 times("replaced", 0.6); times("rest", 0.4)
 write.table(data.frame(Samples = ids, Shannon = 2 + sin(1:24)), path("alpha24.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
@@ -159,22 +164,27 @@ for (s in names(subject_level)) {
     names(words) <- vapply(strsplit(sub(".svg", "", f, fixed = TRUE), "_"), function(g) paste(sort(g), collapse = "_"), "")
     list(plots = words[order(names(words))], log = r$stdout)
   }
-  want <- drawn("rows_gone")
+  want <- drawn("rows_gone"); if (startsWith(s, "betapart")) drawn_bray <- want$plots
   expect(identical(names(want$plots), c("A_B", "A_C", "B_C")) && all(grepl("^n = ?[67][ .].*P-value", want$plots)), paste0("2b: ", s, " with the rows deleted: 3 plots of 6 or 7 subjects; got ", paste(want$plots, collapse = " | ")))
   for (k in c("empty", "missing")) {
     got <- drawn(k)
     expect(identical(got$plots, want$plots), paste0("2b: ", s, ", ", k, " - the plots must have the numbers of those without the rows: ", paste(got$plots, collapse = " | ")))
     expect(has(got$log, named), paste0("2b: ", s, ", ", k, " - the log must name the samples: ", paste(got$log, collapse = " | ")))
   }
+  plain <- drawn("map"); got <- drawn("numbers")
+  expect(all(grepl("^n = ?8[ .].*P-value", plain$plots)) && identical(got$plots, plain$plots), paste0("2b: ", s, " with the subjects 1.1 and 1.10: ", paste(got$plots, collapse = " | "), " instead of ", paste(plain$plots, collapse = " | ")))
 }
 
-# a subject column that is not in the mapping file, or not given: the message names the config key. A column without a name is not taken for it
+expect(all(grepl("effect size= *1$", drawn_bray)), paste("2b: the plots of betapart_subjectlevel.R must have the effect size, which is 1 when every difference has the same sign:", paste(drawn_bray, collapse = " | ")))
+
+# a subject column that is not in the mapping file, is there twice, or is not given: the message names the config key. A column without a name is not taken for it
 nameless <- readLines(path("map.txt")); writeLines(sub("\tsubject\t", "\t\t", nameless, fixed = TRUE), path("nameless.txt"))
+write_map(data.frame(map[1:2], `Patient ID` = map$subject, `Patient ID` = map$subject, check.names = FALSE), "twice"); write_map(data.frame(map[1:2], subject = map$subject, subject = map$subject, check.names = FALSE), "double")
 subject_level[["friedman.R"]] <- c("-i", path("differ.tsv"), "-c", "condition")
-for (s in names(subject_level)) for (x in list(c("map", "Subject"), c("nameless", ""))) {
+for (s in names(subject_level)) for (x in list(c("map", "Subject"), c("twice", "Patient ID"), c("double", "subject"), c("nameless", ""))) {
   o <- path("no_subject", s, x[1]); if (s != "friedman.R") dir.create(o)
   r <- run(s, c(subject_level[[s]], "-m", path(x[1], ".txt"), if (s == "friedman.R") "-s" else "-p", x[2], "-o", o), must_work = FALSE)
-  says <- if (nzchar(x[2])) paste0("Column 'Subject' (config key subjectID) is not in the mapping file ", path("map.txt"), ". Its columns are: ") else
+  says <- if (nzchar(x[2])) paste0("Column '", x[2], "' (config key subjectID) is not in the mapping file ", path(x[1], ".txt"), ", or is there more than once. Its columns are: ") else
     paste(if (s == "alpha_div_subjectlevel_nonparam.R") "paired_alpha" else "paired_beta", "needs the subject column: set subjectID in the config to the mapping-file column that names the subject (for example the patient).")
   expect(r$status != 0 && has(r$stderr, says), paste0("2b: ", s, " without the subject column '", x[2], "': ", paste(tail(r$stderr, 4), collapse = " | ")))
 }
@@ -255,11 +265,13 @@ older <- list(                                  # each script with the mapping f
   betapart_plot_permutation.R = function(m, g) c("-i", path("permutations/"), "-m", m, "-b", "test", "-c", "_color", "-d", "bray", "-o", path("breakdown.svg"), size))
 for (s in names(older)) {
   r <- run(s, older[[s]](path("no_color.txt"), "condition"), must_work = FALSE)
-  expect(r$status != 0 && has(r$stderr, paste0("Column 'condition_color' was not found in the mapping file ", path("no_color.txt"), ".")) && has(r$stderr, "config key group") && has(r$stderr, "config key color") && has(r$stderr, "Use only letters, digits, '.' and '_' in these names, and begin them with a letter."),
+  expect(r$status != 0 && has(r$stderr, paste0("Column 'condition_color' was not found in the mapping file ", path("no_color.txt"), ".")) && has(r$stderr, "config key group") && has(r$stderr, "config key color") && has(r$stderr, "Use only letters, digits, '.' and '_' in these names, begin them with a letter, and do not take one of R's own words, such as repeat or function."),
          paste0("4: ", s, " must name the column, the file and the config keys: ", paste(tail(r$stderr, 4), collapse = " | ")))
 }
 r <- run("NMDS.R", older$NMDS.R(path("map.txt"), "conditon"), must_work = FALSE)
 expect(r$status != 0 && has(r$stderr, "Column 'conditon' was not found"), paste("4: a misspelt group column is named itself:", paste(tail(r$stderr, 4), collapse = " | ")))
+write_map(setNames(map, sub("condition", "repeat", names(map))), "own_word"); r <- run("NMDS.R", older$NMDS.R(path("own_word.txt"), "repeat"), must_work = FALSE)   # R changes this name to `repeat.`
+expect(r$status != 0 && has(r$stderr, "Column 'repeat' was not found") && has(r$stderr, "R's own words, such as repeat or function."), paste("4: a group column named repeat:", paste(tail(r$stderr, 4), collapse = " | ")))
 # ANOSIM of the two parts of breakdown gets no colors
 invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("no_color.txt"), "-g", "condition", "-t", "anosim", "-o", path("anosim.txt"))))
 expect(file.exists(path("anosim_pairwise.txt")), "4: ANOSIM without -c needs no column of colors")

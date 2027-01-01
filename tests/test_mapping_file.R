@@ -39,6 +39,7 @@ put("no_id_name", sub("#SampleID", "", map, fixed = TRUE))                      
 named <- sub("condition\tage", "my group\t6MWT", map, fixed = TRUE)                     # names that R's read.csv() changes: my.group, X6MWT
 put("spelled", named); put("spelled_level", sub("S-3\tB", "S-3\tA", named, fixed = TRUE)); put("spelled_note", sub("y z", "y", named, fixed = TRUE))
 put("age", sub("\t43\t", "\t44\t", map, fixed = TRUE))                                 # one value of a column changed
+put("wide", sub("condition\tage", "condition \t age", map, fixed = TRUE)); put("wide_age", sub("\t43\t", "\t44\t", sub("condition\tage", "condition \t age", map, fixed = TRUE), fixed = TRUE))   # spaces around the names, which R leaves out
 put("level", sub("S-3\tB", "S-3\tA", map, fixed = TRUE))
 put("removed", map[-3]); put("added", c(map, "S-5\tB\t50\tq")); put("renamed", sub("^001\t", "1\t", map)); put("reordered", map[c(1, 3, 2, 4, 5)])
 put("no_age", sub("^([^\t]*\t[^\t]*)\t[^\t]*", "\\1", map)); put("empty", "", "")
@@ -80,7 +81,7 @@ expect(r$status == 0, paste("1: Snakemake failed:", show(r)))
 res <- jsonlite::fromJSON(file.path(d, "results.json"), simplifyVector = FALSE)
 as_text <- function(t) list(header = unlist(t[[1]]), rows = lapply(t[[2]], unlist))
 plain <- list(header = strsplit(map[1], "\t")[[1]], rows = strsplit(paste0(map[-1], "\t"), "\t"))   # "\t" at the end keeps an empty last cell
-for (s in c("plain", "types", "comment", "nameless", "middle", "crlf", "bom", "blank_line", "quoted"))
+for (s in c("plain", "types", "comment", "nameless", "middle", "crlf", "bom", "blank_line", "quoted", "wide"))
   expect(identical(as_text(res$tables[[s]]), plain), paste0("1: mapping_table(\"", s, "\"): ", paste(unlist(res$tables[[s]]), collapse = " ")))
 expect(identical(as_text(res$tables$no_id_name), list(header = c("", plain$header[-1]), rows = plain$rows)), "1: the first column holds the IDs, also without a name")
 expect(isTRUE(res$none) && !length(unlist(res$tables$empty)), "1: no file gives None, and an empty file an empty table")
@@ -110,6 +111,7 @@ expect(identical(key("level", "age"), key("plain", "age")) && !identical(key("le
        !identical(key("age", "condition+age"), key("plain", "condition+age")) && identical(key("age", "condition"), key("plain", "condition")),
        "1: a key follows the columns it is given, and no other")
 expect(!identical(key("no_age", "age"), key("plain", "age")), "1: a column that is not in the file must give another key than one that is")
+expect(identical(key("wide", "age"), key("plain", "age")) && identical(key("wide_age", "age"), key("age", "age")), "1: a key follows a column whose name has spaces around it in the file")
 expect(length(unique(unlist(res$same))) == 1 && identical(res$same[[1]], key("plain", "condition+age")) && identical(res$text[[1]], res$text[[2]]),
        "1: the order of the columns, a repeated one, an empty one and a single name must not matter")
 sp <- lapply(res$spelled, unlist)

@@ -52,7 +52,7 @@ myGroups = unique(myGroups)
 condition = unlist(strsplit(myFiles[1], split=paste0("+"), fixed=TRUE))[1]
 for (column in c(condition, paste0(condition,color))) if (!column %in% colnames(mapping))
   stop("Column '", column, "' was not found in the mapping file ", opt$mapping, ". Each column in config key group needs a column with its colors, ",
-       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names, and begin them with a letter.", call. = FALSE)
+       "named after it with the ending in config key color, such as condition_color. Use only letters, digits, '.' and '_' in these names, begin them with a letter, and do not take one of R's own words, such as repeat or function.", call. = FALSE)
 
 # The folder can still hold the file of a group that was renamed or taken out of the mapping file
 gone = setdiff(myGroups, as.character(mapping[[condition]]))

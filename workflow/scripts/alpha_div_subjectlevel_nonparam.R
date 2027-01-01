@@ -28,9 +28,11 @@ output = opt$output
 patientID = opt$patientID 
 
 map = suppressMessages(read_tsv(map))
-map[[1]] = suppressMessages(read_tsv(opt$mapping, col_types = cols(.default = "c")))[[1]] # Sample IDs as text: read as numbers, 1.1 and 1.10 would be the same
-if (!patientID %in% colnames(map)) stop(if (nzchar(patientID)) paste0("Column '", patientID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ". Its columns are: ", paste(colnames(map), collapse = ", "), ".") else
+as_text = suppressMessages(read_tsv(opt$mapping, col_types = cols(.default = "c"))) # Sample IDs and subjects as text: read as numbers, 1.1 and 1.10 would be the same
+map[[1]] = as_text[[1]]
+if (!patientID %in% colnames(map)) stop(if (nzchar(patientID)) paste0("Column '", patientID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ", or is there more than once. Its columns are: ", paste(colnames(map), collapse = ", "), ".") else
   "paired_alpha needs the subject column: set subjectID in the config to the mapping-file column that names the subject (for example the patient).", call. = FALSE)
+map[[patientID]] = as_text[[patientID]]
 colnames(map)[1] = "SampleID" # The first column has the sample IDs, whatever its name
 alpha = suppressMessages(read_tsv(alpha, col_types = cols(Samples = "c")))
 alphaDivType = colnames(alpha)[2]

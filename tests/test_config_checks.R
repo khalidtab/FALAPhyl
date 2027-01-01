@@ -109,13 +109,52 @@ calls <- grep("Rscript .*(subjectlevel|friedman)", r$out, value = TRUE)
 expect(r$status == 0 && length(calls) == 4 && all(grepl(" -[ps] 'Patient ID' ", calls)), paste("2: a subject column with a space in its name:", paste(calls, collapse = " | ")))
 # An update must make no finished result again. So the param stays the one that earlier versions recorded, for each name that bash reads as it is
 writeLines(c('include: "workflow/snakefile"', 'for r in (rules.patient_level_alpha_comparison, rules.patient_level_betapart, rules.friedman): print("subject:", ascii(list(r.params.subjectID)))',
-             'print("clinical:", "corrected" in rules.clinical_association.params.keys())'), file.path(d, "params.smk"))
+             'print("same key:", [r.params.mapping(snakemake.io.Wildcards(fromdict={"sample": "test", "group": "condition"})) == mapping_key("test", ["condition"] + config["subjectID"]) for r in (rules.patient_level_alpha_comparison, rules.patient_level_betapart, rules.friedman)])',
+             'print("paired_diff:", PAIRED_SUBJECT)', 'print("clinical:", "corrected" in rules.clinical_association.params.keys())'), file.path(d, "params.smk"))
 others <- grep("^subjectID:", readLines(file.path(d, "values.yaml")), invert = TRUE, value = TRUE)
 for (name in list(c("subject_ID", "subject_ID"), c("Num\u00e9ro", "Num\\xe9ro"), c("Subject#", "Subject#"), c("Patient-ID", "Patient-ID"))) {   # the name, and how Python shows it
   writeLines(enc2utf8(c(others, paste0("subjectID: ['", name[1], "']"))), file.path(d, "subject.yaml"), useBytes = TRUE)
   r <- run_smk(d, "-s params.smk --list --configfile subject.yaml")
   expect(sum(r$out == sprintf("subject: ['%s']", name[2])) == 3, paste("2: the subject column must be the param that earlier versions recorded:", name[2], paste(grep("^subject:", r$out, value = TRUE), collapse = " | ")))
 }
+# A block (subjectID: {subject_ID}) gives its name, as before. bash takes a name that begins with # for a comment, so it is in quotes. Two names (patient and tooth) are no
+# column: paired_alpha and paired_beta stop, as before, because with the first name alone they would compare samples of different teeth. A NOTE says so. An item without a name is none
+for (cs in list(c("{subject_ID}", "['subject_ID']"), c("['#Subject']", "[\"'#Subject'\"]"), c("[subject_ID, batch]", "[\"'subject_ID, batch'\"]"), c("[null, subject_ID]", "['subject_ID']"))) {
+  writeLines(c(others, paste("subjectID:", cs[1])), file.path(d, "subject.yaml"))
+  r <- run_smk(d, "-s params.smk --list --configfile subject.yaml"); said <- grep("NOTE: config key subjectID", r$out, value = TRUE, fixed = TRUE)
+  expect(sum(r$out == paste("subject:", cs[2])) == 3, paste0("2: subjectID: ", cs[1], " must give the param ", cs[2], ": ", paste(grep("^subject:", r$out, value = TRUE), collapse = " | ")))
+  expect(any(r$out == paste("paired_diff:", if (cs[1] == "['#Subject']") "'#Subject'" else "subject_ID")), paste0("2: subjectID: ", cs[1], " - paired_diff takes the first name: ", paste(grep("^paired_diff:", r$out, value = TRUE), collapse = " | ")))
+  expect(identical(said, if (cs[1] == "[subject_ID, batch]") "NOTE: config key subjectID names 2 columns (subject_ID, batch), but a subject is one column: paired_alpha and paired_beta stop, and paired_diff and netcomi use the first. To pair samples by all of them, add a column to the mapping file that joins them." else character()),
+         paste0("2: subjectID: ", cs[1], " - the NOTE: ", paste(said, collapse = " | ")))
+}
+# Earlier versions read subjects as numbers, with 15 digits, and 1.1 and 1.10 were one subject. Friedman's test took `p7` and `p7 ` for two, and also `7` and `7 ` when the file has the row #q2:types.
+# Only with such subjects are finished results made again: their param `mapping` is then another one
+mf <- file.path(d, "data", "test.txt"); as_it_was <- readLines(mf); cells <- strsplit(as_it_was, "\t", fixed = TRUE); at <- match("subject_ID", cells[[1]]); subjects <- vapply(cells[-1], `[`, "", at)
+for (x in list(c("subject_ID as it is", "%s", "", "True, True, True"), c("1.1, 1.2 ...", "1.%d", "", "False, False, False"), c("1.1, 1.2 ... and a sample without a subject", "1.%d", "NA", "False, False, False"),
+               c("s1.1, s1.2 ...", "s1.%d", "", "True, True, True"), c("1.01, 1.02 ...", "1.%02d", "", "True, True, True"), c("of 16 digits", "20240101000000%02d", "", "False, False, False"),
+               c("p1, p2 ... with a space behind one name", "p%d", "p1 ", "True, True, False"), c("1, 2 ... with a space behind one number", "%d", "1 ", "True, True, False"),
+               c("1.1, 1.2 ... and a cell with a space only", "1.%d", " ", "False, False, False"), c("1, 2 ... and a cell with a space only", "%d", " ", "True, True, True"))) {
+  new <- if (x[2] == "%s") subjects else sprintf(x[2], match(subjects, unique(subjects))); if (nzchar(x[3])) new[1] <- x[3]
+  for (name in c("subject_ID", "subject ID")) {   # R's spelling of the second is subject.ID, and subjectID can have that one too
+    writeLines(c(sub("subject_ID", name, as_it_was[1], fixed = TRUE), vapply(seq_along(new), function(i) paste(replace(cells[[i + 1]], at, new[i]), collapse = "\t"), "")), mf)
+    r <- run_smk(d, paste0("-s params.smk --list --configfile values.yaml --config subjectID=", make.names(name)))
+    expect(paste0("same key: [", x[4], "]") %in% r$out, paste0("2: the subjects ", x[1], " in the column ", name, ": ", paste(tail(r$out, 5), collapse = " | ")))
+  }
+}
+# without the mapping file, the job says so: it does not stop the planning
+invisible(file.rename(mf, paste0(mf, ".away"))); r <- run_smk(d, "-s workflow/snakefile -n paired_alpha paired_beta paired_diff --configfile values.yaml"); invisible(file.rename(paste0(mf, ".away"), mf))
+expect(r$status == 0, paste("2: a missing mapping file must not stop the planning:", paste(tail(r$out, 5), collapse = " | ")))
+# paired_diff reads the split file, which has R's names. `Patient ID` and `Patient-ID` are both Patient.ID there: a column with just this name keeps it, else the first one gets it. So paired_diff must
+# stop when a column with the name in subjectID has other subjects than the one that it would use. The other targets read the file itself
+for (x in list(c("Patient ID", "Patient-ID", "Patient-ID", "'Patient ID'"), c("Patient ID", "Patient-ID", "Patient ID", ""), c("Patient ID", "Patient.ID", "Patient.ID", ""), c("Patient ID", "Patient.ID", "Patient ID", "'Patient.ID'"),
+               c("Patient.ID", "Patient ID", "Patient ID", "'Patient.ID'"), c("Patient.ID", "Patient ID", "Patient.ID", ""), c("Patient-ID", "Patient-ID", "Patient-ID", "the first"), c("same", "same", "same", ""))) {
+  writeLines(vapply(cells, function(y) paste(c(y, if (identical(y, cells[[1]])) x[1:2] else c(if (x[1] == "same") y[at] else "p1", y[at])), collapse = "\t"), ""), mf)
+  r <- run_smk(d, paste0("-s workflow/snakefile -n paired_diff --configfile values.yaml --config 'subjectID=", x[3], "'"))
+  says <- sprintf("The mapping file data/test.txt has the columns '%s' and '%s', which have the same name for paired_diff (Patient.ID), and it would use %s. Give each of them a name of its own in the mapping file, and write the one with the subjects in subjectID.", x[1], x[2], x[4])
+  expect(if (nzchar(x[4])) r$status != 0 && any(grepl(says, r$out, fixed = TRUE)) else r$status == 0, paste0("2: paired_diff with subjectID ", x[3], " and the columns ", x[1], " and ", x[2], ": ", paste(tail(r$out, 6), collapse = " | ")))
+  if (x[4] == "'Patient ID'") { r <- run_smk(d, paste0("-s workflow/snakefile -n paired_alpha paired_beta diff --configfile values.yaml --config 'subjectID=", x[3], "'")); expect(r$status == 0, paste("2: and the other targets run:", paste(tail(r$out, 6), collapse = " | "))) }
+}
+writeLines(as_it_was, mf)
 # clinical: next to other terms, rows of the variable could be wrong in earlier versions. For every model but that of the variable alone, the param `corrected` makes the finished tables again
 for (x in list(c("min_prevalence: 0.2", "False"), c("covariates: [], formula: '', random_effect: ''", "False"), c("covariates: [age]", "True"), c("formula: log(probing_depth)", "True"), c("formula: condition * age", "True"),
                c("formula: strata (subject_ID)", "True"), c("random_effect: subject_ID", "True"))) {

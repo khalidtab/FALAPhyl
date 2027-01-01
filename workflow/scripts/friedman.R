@@ -78,14 +78,14 @@ GiveMeDunn = function(myDis){
 # Load and format mapping file
 mymap = suppressMessages(read.csv(opt$mapping, skip=0, header=T, sep="\t"))
 colnames(mymap)[1] = "SampleID"
-as_written = read.csv(opt$mapping, header=T, sep="\t", colClasses="character", check.names=FALSE) # Sample IDs are text: as numbers, 1.1 and 1.10 are the same
+as_written = read.csv(opt$mapping, header=T, sep="\t", colClasses="character", check.names=FALSE) # Sample IDs and subjects are text: as numbers, 1.1 and 1.10 are the same
 mymap[,1] = as_written[,1]
 catNum = which(colnames(mymap) == opt$category)
 catSubject = which(colnames(as_written) == opt$subjectID) # The name as the file has it: read.csv() changes spaces and signs, so that two names can become one
-if (length(catSubject) != 1) catSubject = which(colnames(mymap) == opt$subjectID) # As R changes it, which earlier versions needed
-if (!nzchar(opt$subjectID) || length(catSubject) != 1) stop(if (nzchar(opt$subjectID)) paste0("Column '", opt$subjectID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ". Its columns are: ", paste(colnames(as_written), collapse = ", "), ".") else
+if (length(catSubject) == 0) catSubject = which(colnames(mymap) == opt$subjectID) # As R changes it, which earlier versions needed
+if (!nzchar(opt$subjectID) || length(catSubject) != 1) stop(if (nzchar(opt$subjectID)) paste0("Column '", opt$subjectID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ", or is there more than once. Its columns are: ", paste(colnames(as_written), collapse = ", "), ".") else
   "paired_beta needs the subject column: set subjectID in the config to the mapping-file column that names the subject (for example the patient).", call. = FALSE)
-mymap = cbind(mymap[,1],mymap[,catSubject],mymap[,catNum]) %>% as.data.frame(.)
+mymap = cbind(mymap[,1],trimws(as_written[,catSubject]),mymap[,catNum]) %>% as.data.frame(.)
 colnames(mymap) = c("SampleID","subjectID","condition")
 mymap$subjectID[!nzchar(trimws(mymap$subjectID))] = NA # An empty cell is not the name of a subject
 noSubject = mymap$SampleID[is.na(mymap$subjectID) & !startsWith(mymap$SampleID,"#")]

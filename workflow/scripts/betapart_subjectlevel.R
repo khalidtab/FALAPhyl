@@ -64,9 +64,11 @@ colnames(noRepl) = c("v1","v2","noRepl")
 # Load mapping file
 map = opt$mapping 
 map = suppressMessages(read_tsv(map))
-map[[1]] = suppressMessages(read_tsv(opt$mapping, col_types = cols(.default = "c")))[[1]]
-if (!patientID %in% colnames(map)) stop(if (nzchar(patientID)) paste0("Column '", patientID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ". Its columns are: ", paste(colnames(map), collapse = ", "), ".") else
+as_text = suppressMessages(read_tsv(opt$mapping, col_types = cols(.default = "c"))) # Sample IDs and subjects as text: read as numbers, 1.1 and 1.10 would be the same
+map[[1]] = as_text[[1]]
+if (!patientID %in% colnames(map)) stop(if (nzchar(patientID)) paste0("Column '", patientID, "' (config key subjectID) is not in the mapping file ", opt$mapping, ", or is there more than once. Its columns are: ", paste(colnames(map), collapse = ", "), ".") else
   "paired_beta needs the subject column: set subjectID in the config to the mapping-file column that names the subject (for example the patient).", call. = FALSE)
+map[[patientID]] = as_text[[patientID]]
 
 output = opt$output 
 
@@ -146,8 +148,8 @@ for (myConds in comboUniq) {
   myGraph = ggpubr::ggpaired(pd, cond1 = "balanced variation in abundance", cond2 = "abundance gradients", fill = "condition", palette = "jco", line.size=0.01, 
                              title= (paste(dist_type, "breakdown \n",myCond1,"and",myCond2)),
                              subtitle = paste0("n =",numOfParticipants,
-                             ". Wilcoxon signed rank sum test\nP-value < ", formatC(pvalue, format = "e", digits = 5)),
-                             ". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2)
+                             ". Wilcoxon signed rank sum test\nP-value < ", formatC(pvalue, format = "e", digits = 5),
+                             ". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))
                              )} else {
     colnames(pd) = c("Turn-over","Nestedness")
     myGraph = ggpubr::ggpaired(pd, cond1 = "Turn-over", cond2 = "Nestedness", fill = "condition", palette = "jco", line.size=0.01, 

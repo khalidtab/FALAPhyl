@@ -397,6 +397,9 @@ expect(identical(levels(g$vec), c("10", "2")) && g$listed, "3: a numeric pair wi
 g <- suppressMessages(da_reference(fac(c(1, 10, 2, 2)), "visit", "smoking=no&visit=02&", mv, scripts, "paired_diff"))
 expect(identical(levels(g$vec), c("2", "1", "10")), "3: a numeric reference is matched by value (02 is 2) and put first; the other levels keep their order; the key's other column is ignored")
 expect(!da_reference(fac(c(1, 2)), "visit", "smoking=no&", mv, scripts, "paired_diff")$listed, "3: a key without the group column changes nothing")
+hyphen <- file.path(tmp, "hyphen.txt"); writeLines(sub("visit", "run-batch", readLines(mv), fixed = TRUE), hyphen)   # another mapping file of mysample has run.batch, and `group` and the key name this one
+g <- tryCatch(suppressMessages(da_reference(fac(c(1, 2)), "run.batch", "run.batch=2&", hyphen, scripts, "diff")), error = function(e) conditionMessage(e))
+expect(is.list(g) && g$listed && identical(levels(g$vec), c("2", "1")), paste("3: the group column in R's spelling, as the split file has it:", if (is.character(g)) g else paste(levels(g$vec), collapse = ", ")))
 expect(identical(err_of(da_reference(fac(c("a", "b")), "grp", "grp=c&", mv, scripts, "paired_diff")),
                  sprintf("The reference level 'c' of column 'grp' (config key reference_levels) is not among its values in the mapping file %s: a, b (paired_diff).", mv)),
        "3: blank cells of the mapping file are missing values, not a level")
@@ -513,7 +516,13 @@ if (nzchar(smk)) {
   writeLines(sub("\tbatch\t", "\trun-batch\t", plain, fixed = TRUE), mf)
   s <- smk_run("--list", c("reference_levels: {run-batch: run2}", "group: run.batch"))
   expect(s$status != 0 && grepl("names column 'run-batch', and `group` names it 'run.batch', so diff and paired_diff would not use its reference level.", s$out, fixed = TRUE), paste("4: a reference level that would not be used:", s$out))
-  expect(grepl("Give this column a name of letters, digits, . and _ that begins with a letter in the mapping file, and write this name in both keys.", s$out, fixed = TRUE), paste("4: the message must give the whole rule, which 6MWT breaks too:", s$out))
+  expect(grepl("Give this column a name of letters, digits, . and _ in the mapping file, which begins with a letter and is not one of R's own words, such as repeat or function, and write this name in both keys.", s$out, fixed = TRUE), paste("4: the message must give the whole rule, which 6MWT breaks too:", s$out))
+  # one mapping file has run-batch and the other run.batch: with both names in the key, both columns have their level
+  writeLines(sub("\tbatch\t", "\trun.batch\t", plain, fixed = TRUE), file.path(wd, "data", "test2.txt"))
+  s <- smk_run("--list", c("reference_levels: {run-batch: run2, run.batch: run2}", "group: run.batch", "mysample: [test, test2]"))
+  expect(s$status == 0, paste("4: two mapping files with the two names of a column, both in the key:", s$out))
+  s <- smk_run("--list", c("reference_levels: {run-batch: run2, run.batch: run1}", "group: run.batch", "mysample: [test, test2]"))   # diff would use run1 in the file with run-batch too
+  expect(s$status != 0 && grepl("names column 'run-batch', and `group` names it 'run.batch', so diff and paired_diff would not use its reference level.", s$out, fixed = TRUE), paste("4: two names of a column with two levels:", s$out))
   s <- smk_run("--list", c("reference_levels: {run-batch: run2}", "group: [condition]"))
   expect(s$status == 0, paste("4: such a column in a formula only is right:", s$out))
   writeLines(paste0(sub("\tbatch\t", "\trun-batch\t", plain, fixed = TRUE), "\t", c("run.batch", rep(c("a", "b"), length.out = length(plain) - 1))), mf)
