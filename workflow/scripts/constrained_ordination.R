@@ -200,13 +200,10 @@ if (!is.null(opt$svg)) {
   sites$grp = map[[first]]
   if (first %in% names(reference_levels_arg(opt$reference_levels)) && is.factor(sites$grp))   # config key reference_levels (Task 11e): colours and legend in the usual order
     sites$grp = factor(as.character(sites$grp), levels = formula_levels(sites$grp))
-  mul = function(arr) {   # scale arrows to the site cloud; fall back to max(abs()) when an axis has no spread (e.g. one arrow)
-    if (is.null(arr) || !nrow(arr)) return(1)
-    r = c(diff(range(sites$A1)) / diff(range(arr[, 1])), diff(range(sites$A2)) / diff(range(arr[, 2])))
-    r = r[is.finite(r) & r > 0]
-    if (length(r)) return(0.8 * min(r))
-    m = max(abs(arr)); s0 = max(abs(as.matrix(sites[, c("A1", "A2")])))
-    if (is.finite(m) && m > 0) 0.8 * s0 / m else 1
+  mul = function(arr) {   # the arrows end within the cloud of points, as vegan's ordiArrowMul() does it: on each side of the center, the longest one against the farthest point
+    r = c(range(sites$A1) / range(arr[, 1]), range(sites$A2) / range(arr[, 2]))
+    r = r[is.finite(r) & r > 0]   # below 0: no arrow points to that side
+    if (length(r)) 0.8 * min(r) else 1
   }
   p = ggplot(sites, aes(A1, A2)) + geom_hline(yintercept = 0, colour = "grey85") + geom_vline(xintercept = 0, colour = "grey85") +
     geom_point(aes(colour = grp), size = 3, alpha = 0.85) + labs(x = xn, y = yn, colour = first, title = paste0(method, ": ", vegan_rhs(v))) + theme_bw()
@@ -215,7 +212,7 @@ if (!is.null(opt$svg)) {
   bp = sc$biplot
   if (!is.null(bp) && nrow(bp)) {
     bp = as.data.frame(bp[, 1:2, drop = FALSE]); colnames(bp) = c("A1", "A2"); k = mul(as.matrix(bp)); bp = bp * k
-    bp$lab = back(if (partial) partial_rows(rownames(bp), pd) else rownames(bp))
+    bp$lab = back(if (partial) partial_rows(rownames(bp), pd, columns = TRUE) else rownames(bp))
     p = p + geom_segment(data = bp, aes(x = 0, y = 0, xend = A1, yend = A2), arrow = arrow(length = unit(0.2, "cm")), colour = "firebrick", inherit.aes = FALSE) +
       geom_text(data = bp, aes(A1, A2, label = lab), colour = "firebrick", vjust = -0.5, size = 3, inherit.aes = FALSE)
   }

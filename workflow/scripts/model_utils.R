@@ -1500,10 +1500,15 @@ partial_fit <- function(method, Y, pd) {
       message(txt, appendLF = FALSE); invokeRestart("muffleMessage")
     })
 }
-# vegan's row names of the refit (T<k> by terms and margin, T<k><column> by onedf, axes) as the terms and columns as written
-partial_rows <- function(rows, pd) {
+# vegan's row names of the refit (T<k> by terms and margin, T<k><column> by onedf, axes) as the terms and columns as written.
+# columns: the rows are columns of the model (by onedf, and the arrows); that of a term with one column is T<k> too
+partial_rows <- function(rows, pd, columns = FALSE) {
   out <- rows
-  for (nm in names(pd$tlabels)) { out[rows == nm] <- pd$tlabels[[nm]]; for (cc in pd$cols[[nm]]) out[rows == paste0(nm, cc)] <- cc }
+  for (nm in names(pd$tlabels)) {
+    cc <- pd$cols[[nm]]
+    out[rows == nm] <- if (columns && length(cc) == 1) cc else pd$tlabels[[nm]]
+    for (x in cc) out[rows == paste0(nm, x)] <- x
+  }
   out
 }
 # The NOTE lines of a partial model: the conditions as fitted, the columns left out, and the terms left without a column
@@ -1526,7 +1531,7 @@ partial_adonis <- function(fit, pd, by, perms) {
        else stats::anova(fit, by = by, permutations = perms)
   s <- if (is.null(fit$adjust)) 1 else fit$adjust^2
   r <- rownames(a); tr <- r != "Residual"; tot <- s * fit$tot.chi; n <- nrow(pd$data)
-  rows <- if (is.null(by)) "Model" else partial_rows(r[tr], pd)
+  rows <- if (is.null(by)) "Model" else partial_rows(r[tr], pd, columns = by == "onedf")
   out <- data.frame(Df = c(a$Df[tr], a["Residual", "Df"], n - 1), SumOfSqs = c(s * a[tr, 2], s * a["Residual", 2], tot), check.names = FALSE)
   out$R2 <- out$SumOfSqs / tot; out$F <- c(a$F[tr], NA, NA); out[["Pr(>F)"]] <- c(a[["Pr(>F)"]][tr], NA, NA)
   rownames(out) <- c(rows, "Residual", "Total")

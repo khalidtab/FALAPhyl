@@ -560,6 +560,28 @@ for (m in c("rda", "dbrda")) {
   expect(any(grepl("smoking", readLines(svg, warn = FALSE))), paste(m, "arrow label missing from svg"))
 }
 
+# 6b. the arrows end within the cloud of points, also when all arrows of a color point to the same side (age and its square; one variable alone in
+#     cca): the longest reaches 80% of the way to the farthest point on its side, and none goes further
+picture <- function(file) {   # the points, and the tips of the arrows of each color, measured from the place where the arrows begin
+  l <- readLines(file, warn = FALSE); num <- function(x, name) as.numeric(sub(paste0(".* ", name, "='([-0-9.]+)'.*"), "\\1", x))
+  lines <- l[grepl("<line ", l) & grepl("stroke: #(B22222|595959)", l)]; x0 <- num(lines, "x1"); y0 <- num(lines, "y1"); dots <- l[grepl("<circle ", l) & grepl("cx='", l)]
+  tips <- data.frame(color = ifelse(grepl("#B22222", lines), "red", "grey"), x = num(lines, "x2") - x0, y = num(lines, "y2") - y0)
+  dots <- data.frame(x = num(dots, "cx") - x0[1], y = num(dots, "cy") - y0[1]); dots <- dots[abs(dots$x) > 0 | abs(dots$y) > 0, ]
+  list(one_origin = diff(range(x0)) < 0.1 && diff(range(y0)) < 0.1, tips = tips, dots = dots)
+}
+reach <- function(tips, dots) max(vapply(c("x", "y"), function(k) max(ifelse(tips[[k]] > 0, tips[[k]] / max(dots[[k]]), tips[[k]] / min(dots[[k]]))), 1))   # 1: as far as the farthest point on that side
+for (k in list(c("dbrda", "age + I(age^2)"), c("rda", "age + I(age^2)"), c("cca", "age + I(age^2)"), c("cca", "smoking"), c("cca", "condition"), c("dbrda", "condition + age + smoking"))) {
+  svg <- file.path(tmp, "arrows.svg"); unlink(svg); what <- paste0("6b: ", k[1], " with ", k[2], ":")
+  r <- run_script(co, c("-t", k[1], "-i", shQuote(if (k[1] == "dbrda") dist_file else tsv), "-m", shQuote(map), paste0("--formula=", shQuote(k[2])), "-p", "19", "-n", "main",
+                        "-o", shQuote(file.path(tmp, "arrows.txt")), "-s", shQuote(svg)))
+  expect(r$status == 0 && file.exists(svg), paste(what, paste(tail(r$stderr, 3), collapse = " "))); if (!file.exists(svg)) next
+  p <- picture(svg)
+  for (color in unique(p$tips$color)) {
+    far <- reach(p$tips[p$tips$color == color, ], p$dots)
+    expect(p$one_origin && abs(far - 0.8) < 0.02, paste0(what, " the longest ", color, " arrow reaches ", round(far, 2), " of the way to the farthest point on its side, instead of 0.8"))
+  }
+}
+
 # 7. samples without reads are left out of both scripts, and the header names them: the output is that of the same input
 #    without these samples. adonis2, dbrda and rda on PhILR coordinates see them in the feature table (--counts), cca and
 #    rda on CLR counts in their own input. S06 has no age either; it counts as a sample without reads. Two such samples
@@ -957,6 +979,16 @@ r <- run_bm("1")
 expect(r$status != 0 && length(r$out) == 0 && any(grepl("The formula '1' has no terms to test, e.g. condition + age (config key beta_models (model 'main'): formula)", r$stderr, fixed = TRUE)),
        "15: '1' has no terms to test")
 
+# by single columns, a variable with two groups keeps its column's name (smokingyes) next to Condition() too: under the name of the variable, the
+# relabelling of whole blocks did not find it and the script stopped
+for (k in c("", "subject_ID")) {
+  r <- run_bm("smoking + condition + Condition(age)", by = "onedf", blocks = k, perms = "19"); tb <- if (length(r$out)) table_of(r$out)
+  ad <- adonis2(Dk ~ age + smoking + condition, data = fx[ok, ], by = "onedf", permutations = 9); rows <- c("smokingyes", "conditionB", "conditionC")
+  expect(r$status == 0 && identical(rownames(tb)[1:4], c("Condition(age)", rows)) && !is.na(tb["smokingyes", "Pr(>F)"]) &&
+         tb["smokingyes", "Permutation"] == (if (nzchar(k)) "whole" else "free") && isTRUE(all.equal(tb[rows, "F"], ad[rows, "F"], tolerance = 1e-8)),
+         paste("14: by onedf next to Condition(age), blocks '", k, "': the rows ", paste(rownames(tb), collapse = ", "), paste(tail(r$stderr, 3), collapse = " ")))
+}
+
 # 16. (Task 11d) constrained ordinations: Condition() is vegan's own partial model (the same sums of squares as vegan's
 #     fit of the formula), and for cca the WZ rule makes the within-block p-values NA
 pv16 <- function(lines, row) { f <- fields(lines, row); suppressWarnings(as.numeric(f[length(f) - 1])) }   # pv(), which section 10's loop variable masks
@@ -971,6 +1003,11 @@ r <- run_script(co, c("-t", "cca", "-i", shQuote(tsv), "-m", shQuote(map), paste
 txt <- readLines(file.path(tmp, "cca_wz.txt"), warn = FALSE)
 expect(r$status == 0 && is.na(pv16(sec("## anova by margin"), "probing_depth")) && any(startsWith(txt, "# WARNING: the within-block p-values are NA: Condition(visit) varies within the blocks")),
        "16: cca with a condition that varies within blocks: NA with the WARNING")
+svg <- file.path(tmp, "dbrda_two.svg")
+r <- run_script(co, c("-t", "dbrda", "-i", shQuote(dist_file), "-m", shQuote(map), paste0("--formula=", shQuote("smoking + age + Condition(condition)")), "-p", "19", "-o", shQuote(file.path(tmp, "dbrda_two.txt")), "-s", shQuote(svg)))
+txt <- readLines(file.path(tmp, "dbrda_two.txt"), warn = FALSE); red <- grep("fill: #B22222", readLines(svg, warn = FALSE), value = TRUE)
+expect(r$status == 0 && setequal(gsub("<[^>]*>", "", red), c("smokingyes", "age")) && any(startsWith(txt, "smoking ")),
+       paste("16: next to Condition(), the arrow of a variable with two groups names the group it points to, and the table the variable:", paste(red, collapse = " ")))
 r <- co_run("1", file.path(tmp, "dbrda_one.txt"))
 expect(r$status != 0 && !file.exists(file.path(tmp, "dbrda_one.txt")) && any(grepl("The formula '1' has no terms to test, e.g. condition + age (config key", r$stderr, fixed = TRUE)),
        "16: '1' has no terms to test")
