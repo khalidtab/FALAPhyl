@@ -1080,6 +1080,7 @@ if (!isTRUE(v216)) {
     c(lc = lc, sorted = paste(sort(ntst), collapse = "|"), all = paste(tb$test[tb$permutation == "all"], collapse = "|"),
       panels = paste(as.character(lay$test[order(lay$PANEL)]), collapse = "|"))
   }
+  expect(identical(abc2m_null_plot(npv, "t")$labels$y, "p-values"), "2e: null.svg counts the p-values of all permutations together, not the taxa")
   no <- do.call(rbind, lapply(c("C", "en_US.UTF-8", "C.UTF-8"), nord))
   expect(nrow(no) >= 2 && all(no[, c("all", "panels")] == paste(ntst, collapse = "|")) && any(no[, "sorted"] != paste(ntst, collapse = "|")),
          paste("2e: the order of the tests in null.tsv's all rows and null.svg's panels:", paste(apply(no, 1, paste, collapse = " "), collapse = " ; ")))

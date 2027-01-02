@@ -1022,7 +1022,7 @@ abc2m_null_plot <- function(pv, title) {
   ggplot(h, aes(x = p)) + geom_histogram(breaks = seq(0, 1, 0.05), fill = "grey55", colour = "white") +
     geom_hline(data = data.frame(test = factor(names(pv), levels = names(pv)), y = vapply(pv, length, 1) / 20), aes(yintercept = y), linetype = "dashed") +
     facet_wrap(~ test, scales = "free_y") +
-    labs(x = "p-value with permuted labels", y = "taxa", title = title, subtitle = "dashed: the count expected per bin if the p-values were uniform") +
+    labs(x = "p-value with permuted labels", y = "p-values", title = title, subtitle = "dashed: the count expected per bin if the p-values were uniform") +
     theme_minimal()
 }
 
