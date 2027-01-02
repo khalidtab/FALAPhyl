@@ -333,6 +333,123 @@ r <- run_plot(inputK, file.path(tmp, "outL2"), c("--tests=", "--effect_sizes=2")
 expect(r$status != 0 && any(grepl("DA_tests", r$stderr, fixed = TRUE)),
        paste("an empty --tests should stop the run, naming DA_tests, got:", fail_text(r)))
 
+# N. A method that could not be scored has one row without numbers and the reason in its file (column left_out: da_custom_methods.R).
+#    The ranking goes on without it, and names it. lin and adxs are scored everywhere. lli is left out of one comparison, and adx of
+#    all. per has no score at one of the two effect sizes of a comparison: its mean there would be over fewer effect sizes than
+#    the means of the others, so it is left out there too. In the third comparison no method could be scored
+inputN <- file.path(tmp, "left_out", "AUC_FDR_Power")
+compsN <- c("baseline!healthy", "baseline!periodontitis", "healthy!periodontitis"); codesN <- c("adx", "adxs", "lin", "lli", "per")
+whyN <- c(adx = "failed in all 20 spike-in runs; first error: it's 'odd', isn't it", adxs = "failed (adxs)", lin = "failed (lin)",
+          lli = "needs at least one taxon that every sample has, and the spike-in tables have none", per = "failed (per)")
+leave_out <- function(dir, comp, code) {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  writeLines(c("Method\tAUC\tFPR\tFDR\tPower\tRun\tleft_out", paste0(code, strrep("\tNA", 5), "\t", whyN[[code]])), file.path(dir, paste0(comp, ".tsv")))
+}
+scoredN <- NULL
+for (es in effect_sizes) for (code in codesN) for (comp in compsN) {
+  dirN <- file.path(inputN, paste0("effectSize–", es, "–", code))
+  out <- comp == compsN[3] || code == "adx" || code == "lli" && comp == compsN[2] || code == "per" && comp == compsN[1] && es == 5
+  if (out) leave_out(dirN, comp, code) else scoredN <- rbind(scoredN, write_result(dirN, paste0(comp, ".tsv"), label(code), es, code))
+}
+r <- run_plot(inputN, file.path(tmp, "outN"), c(paste0("--tests=", paste(codesN, collapse = ",")), "--effect_sizes=2,5", paste0("--comparisons=", shQuote(paste(compsN, collapse = "/")))))
+expect(r$status == 0, paste("N: the ranking must go on without the methods that could not be scored:", fail_text(r)))
+expect(identical(colnames(r$table), c(out_cols, "left_out")), paste("N: columns:", paste(colnames(r$table), collapse = ",")))
+t <- r$table[!is.na(r$table$AUC), ]
+both <- merge(scoredN, t, by = c("test_type", "comparison", "effect_size", "Run"), suffixes = c(".in", ".out"))
+expect(nrow(both) == nrow(scoredN) && nrow(t) == nrow(scoredN) && isTRUE(all.equal(both$AUC.in, both$AUC.out)) && !anyNA(t$score), "N: every score must be in the table")
+t <- r$table[is.na(r$table$AUC), ]
+expect(setequal(paste(t$test_type, t$comparison, t$effect_size), c(outer(paste("adx", compsN), effect_sizes, paste), outer(paste("lli", compsN[2:3]), effect_sizes, paste), outer(paste(c("adxs", "lin", "per"), compsN[3]), effect_sizes, paste),
+                                                                   paste("per", compsN[1], 5))) && nrow(t) == 17 && all(is.na(t$score)) && identical(t$Method, t$test_type), paste("N: rows without a score:", nrow(t)))
+# the reason stands in each row of a method that is left out of a comparison, also next to the scores of the other effect sizes, and in no other row
+want <- whyN[r$table$test_type]; per1 <- r$table$test_type == "per" & r$table$comparison == compsN[1]
+want[per1] <- "at effect size 5: failed (per)"
+ranked <- r$table$comparison != compsN[3] & r$table$test_type != "adx" & !(r$table$test_type == "lli" & r$table$comparison == compsN[2]) & !per1
+want[ranked] <- NA
+expect(sum(per1) == 4 && identical(r$table$left_out, unname(want)), paste("N: the column left_out:", paste(unique(paste(r$table$test_type, r$table$comparison, r$table$left_out)), collapse = " | ")))
+linesN <- c("Left out of the ranking, because they could not be scored:",
+            paste0("  adx in ", paste(compsN, collapse = ", "), ": ", whyN[["adx"]]),
+            paste0("  adxs in ", compsN[3], ": ", whyN[["adxs"]]),
+            paste0("  lin in ", compsN[3], ": ", whyN[["lin"]]),
+            paste0("  lli in ", compsN[2], ", ", compsN[3], ": ", whyN[["lli"]]),
+            paste0("  per in ", compsN[1], ": at effect size 5: ", whyN[["per"]]),
+            paste0("  per in ", compsN[3], ": ", whyN[["per"]]))
+at <- match(paste("NOTE:", linesN[1]), r$stderr)
+expect(!is.na(at) && identical(r$stderr[at + seq_along(linesN[-1])], linesN[-1]), paste("N: the log must name the methods that are left out, with the reasons:", paste(r$stderr, collapse = " | ")))
+# The plots: one panel for each comparison with a score, the points and circles of the ranked methods only, and the black triangle (the
+# mean over the comparisons) only for the methods that are ranked in all of these panels. The names of the methods that are left out stand below
+triangles <- function(svg) length(grep('<path fill.* d="M [0-9.]+ [0-9.]+ L [0-9.]+ [0-9.]+ L [0-9.]+ [0-9.]+ Z', readLines(svg)))
+tall <- function(svg) as.numeric(sub('.* height="([0-9.]+)(pt)?".*', "\\1", grep("<svg ", readLines(svg), value = TRUE)[1]))
+# the letters in each line below the last empty line of the plot: 116 to 128 fit on the page with the letters of the Docker image, and
+# a longer line loses its first letters, so the name of the method
+note_letters <- function(svg) {
+  y <- as.numeric(sub('.* y="([-0-9.]+)".*', "\\1", grep('<use [^>]*#glyph', readLines(svg), value = TRUE)))
+  lines <- sort(unique(y)); below <- lines[lines > lines[max(which(diff(lines) > 1.5 * min(diff(tail(lines, 3)))))]]
+  vapply(below, function(l) sum(y == l), 0)
+}
+drawn <- function(svg, lines) { n <- note_letters(svg); length(n) == length(lines) && all(abs(n - nchar(lines)) <= 3) }   # some fonts draw "fi" as one letter
+noteN <- c(strwrap(linesN, width = 115, exdent = 4), "Only the methods that are ranked in every panel have a black triangle.")
+for (k in c("a", "p", "f", "s")) {
+  f <- r$paths[[k]]; points <- length(heights(f))
+  expect(points == 36 + 12, paste0("N: ", basename(f), " has ", points, " circles; 36 runs and 12 means are ranked"))
+  expect(triangles(f) == 2 * 2, paste0("N: ", basename(f), " has ", triangles(f), " black triangles; expected lin and adxs in two panels"))
+  expect(tall(f) > 2 * 720 && tall(f) < 2 * 720 + 300, paste0("N: ", basename(f), " is ", tall(f), " pt high: two panels of 720 and the lines on the methods that are left out"))
+  n <- note_letters(f)
+  expect(drawn(f, noteN) && max(n) <= 115, paste0("N: ", basename(f), ": letters in the lines on the methods that are left out: ", paste(n, collapse = ", "), "; expected ", paste(nchar(noteN), collapse = ", ")))
+}
+expect(triangles(file.path(tmp, "outA", "AUC.svg")) == 2 * 6 && tall(file.path(tmp, "outA", "AUC.svg")) == 2 * 720 && length(note_letters(file.path(tmp, "outA", "AUC.svg"))) == 5 && !file.exists(file.path(tmp, "outA", "left_out")), "N: with every method scored, each has its triangle and nothing is added below the plots")
+# Dunn's test: the ranked methods of each comparison, a line for the comparison without any, and the same names and reasons below the table
+d <- run_script(dunn_script, c("-i", shQuote(r$paths[["o"]]), "-o", shQuote(dunn_out)))
+dunn <- if (d$status == 0) readLines(dunn_out, warn = FALSE) else character()
+pairs <- regmatches(dunn, regexpr("[A-Za-z0-9._]+ - [A-Za-z0-9._]+", dunn))
+expect(d$status == 0 && setequal(pairs, c("adxs - lin", "adxs - lli", "lin - lli", "adxs - per", "lin - per")) && length(pairs) == 6, paste("N: Dunn's pairs:", paste(pairs, collapse = ", "), fail_text(d)))
+expect(any(grepl(paste0(compsN[3], ".*No method could be scored"), dunn)), paste("N: the comparison without a score in Dunn's table:", paste(dunn, collapse = " | ")))
+expect(identical(tail(dunn, length(linesN) + 1), c("", linesN)), paste("N: below Dunn's table:", paste(tail(dunn, 9), collapse = " | ")))
+
+# N2. When no method could be scored in any comparison there is nothing to rank: stop, with the reasons, and write nothing
+inputN2 <- file.path(tmp, "none_scored", "AUC_FDR_Power")
+for (code in c("lin", "lli")) leave_out(file.path(inputN2, paste0("effectSize–2–", code)), compsN[1], code)
+r <- run_plot(inputN2, file.path(tmp, "outN2"))
+expect(r$status != 0 && any(grepl("No method could be scored", r$stderr, fixed = TRUE)) && all(paste0("  ", c("lin", "lli"), " in ", compsN[1], ": ", whyN[c("lin", "lli")]) %in% r$stderr) && !file.exists(r$paths[["o"]]),
+       paste("N2: nothing scored must stop with the reasons:", fail_text(r)))
+
+# N3. Each method has a score at effect size 2 and none at 5: the texts must not say that no method could be scored
+inputN3 <- file.path(tmp, "one_size", "AUC_FDR_Power"); every <- "No method has a score at every effect size"
+for (code in c("lin", "lli")) { write_result(file.path(inputN3, paste0("effectSize–2–", code)), paste0(compsN[1], ".tsv"), label(code), 2, code); leave_out(file.path(inputN3, paste0("effectSize–5–", code)), compsN[1], code) }
+r <- run_plot(inputN3, file.path(tmp, "outN3"))
+expect(r$status != 0 && any(grepl(every, r$stderr, fixed = TRUE)) && !any(grepl("No method could be scored", r$stderr, fixed = TRUE)), paste("N3: scores at one effect size only:", fail_text(r)))
+
+# N5. A method without a score at several effect sizes: the sizes of each reason, the smallest first, in the table, the log and below the plots
+inputN5 <- file.path(tmp, "some_sizes", "AUC_FDR_Power")
+for (es in c(2, 4, 10, 16)) {
+  write_result(file.path(inputN5, paste0("effectSize–", es, "–lin")), paste0(compsN[1], ".tsv"), label("lin"), es, "lin")
+  if (es == 2) write_result(file.path(inputN5, "effectSize–2–lli"), paste0(compsN[1], ".tsv"), label("lli"), 2, "lli") else leave_out(file.path(inputN5, paste0("effectSize–", es, "–lli")), compsN[1], if (es == 10) "per" else "lli")
+}
+for (f in list.files(file.path(inputN5, "effectSize–10–lli"), full.names = TRUE)) writeLines(sub("^per\t", "lli\t", readLines(f)), f)   # another reason at this size
+r <- run_plot(inputN5, file.path(tmp, "outN5")); whyN5 <- paste0("at effect sizes 4, 16: ", whyN[["lli"]], "; at effect size 10: ", whyN[["per"]])
+expect(r$status == 0 && setequal(r$table$left_out[r$table$test_type == "lli"], whyN5) && paste0("  lli in ", compsN[1], ": ", whyN5) %in% r$stderr,
+       paste("N5: a method without a score at several effect sizes:", paste(unique(r$table$left_out), collapse = " | "), fail_text(r)))
+# lin is the only method that is ranked, and it is ranked in the only panel: nothing to say about the black triangles
+expect(drawn(r$paths[["a"]], strwrap(c(linesN[1], paste0("  lli in ", compsN[1], ": ", whyN5)), width = 115, exdent = 4)), paste("N5: letters below the plot:", paste(note_letters(r$paths[["a"]]), collapse = ", ")))
+
+# N4. The tables of real runs are long: 16 methods, 5 effect sizes and 20 runs are 1600 rows. Dunn's test must see the reasons also when
+# they stand far down. Here vli is left out of a comparison whose other methods are ranked, and both methods of the second one have only some scores
+codesN4 <- c(paste0("m", 10:23), "vli", "wil")
+long <- data.frame(Method = rep(codesN4, each = 100), AUC = 0.6, FPR = 0.05, FDR = 0.1, Power = 0.5, Run = rep(1:20, 80), comparison = compsN[1],
+                   effect_size = rep(rep(c(2, 4, 8, 16, 32), each = 20), 16), test_type = rep(codesN4, each = 100), score = round(rnorm(1600), 4), left_out = NA)
+late <- which(long$test_type == "vli"); long$left_out[late] <- "at effect size 32: failed (vli)"
+long <- long[-tail(late, 19), ]; long[tail(late, 20)[1], c("AUC", "FPR", "FDR", "Power", "Run", "score")] <- NA
+some <- long[long$test_type %in% c("vli", "wil"), ]; some$comparison <- compsN[2]; some$left_out <- "at effect size 32: failed"
+fileN4 <- file.path(tmp, "long.txt")
+for (rows in list(long, rbind(long, some))) {
+  write.table(rows, fileN4, sep = "\t", quote = FALSE, row.names = FALSE)
+  d <- run_script(dunn_script, c("-i", shQuote(fileN4), "-o", shQuote(dunn_out)))
+  dunn <- if (d$status == 0) readLines(dunn_out, warn = FALSE) else character()
+  pairs <- regmatches(dunn, regexpr("[A-Za-z0-9._]+ - [A-Za-z0-9._]+", dunn))
+  expect(d$status == 0 && length(pairs) == choose(15, 2) && !any(grepl("vli", pairs)) && paste0("  vli in ", compsN[1], ": at effect size 32: failed (vli)") %in% dunn,
+         paste("N4: a method that is left out far down in a long table:", length(pairs), "pairs,", sum(grepl("vli", pairs)), "of them with vli;", paste(tail(dunn, 3), collapse = " | "), fail_text(d)))
+}
+expect(any(grepl(paste0(compsN[2], ".*", every), dunn)) && !any(grepl("No method could be scored", dunn, fixed = TRUE)), paste("N4: a comparison whose methods have only some scores:", paste(tail(dunn, 6), collapse = " | ")))
+
 # M. The rules pass the configured codes and effect sizes, spelled as Snakemake spells them in the folder names (2.5,
 #    1e-05 for 0.00001, 4.0): DA_tests to the diff plot and paired_DA_tests to the paired_diff plot, both with
 #    DA_effectSize. Seen in the commands of a dry run.

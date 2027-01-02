@@ -1,6 +1,8 @@
-# The codes of DA_tests and paired_DA_tests. When one of them cannot run, its jobs fail and the ranking, which needs every
-# listed method, is never written. So diff and paired_diff stop while Snakemake plans them and say what to change. The check
-# is in their input functions, so that the other targets run whatever these lists hold.
+# The codes of DA_tests and paired_DA_tests. The ranking goes on without a method that cannot be scored on a table (da_scored()
+# in da_custom_methods.R). A code that does not exist, or that DAtest never ranks when two groups are compared, is a mistake in
+# the list: diff stops while Snakemake plans it and says what to change. So does paired_diff, but it leaves some of these codes
+# to its design check (ids_paired_diff() in DAtest_pair.smk). The check is in their input functions, so that the other targets
+# run whatever these lists hold.
 import difflib
 DA_CODES = ("ttt ttc ltt ltt2 ttr tta wil lia lic lli lli2 vli ds2 ds2x ere ere2 erq erq2 bay neb poi qpo znb zpo adx msf zig per sam " # DAtest
             "abc2 abc2r lin ma3a ma3p zic adxs CPLM ZICP ZSCP ZACP").split()                                       # da_custom_methods.R

@@ -12,13 +12,16 @@ tmp <- tempfile("darules"); dir.create(tmp)
 handler <- file.path(tmp, "jobs.py")
 writeLines(c("def log_handler(msg):", "    if msg['level'] == 'job_info':", "        print('Rule of a job:', msg['name'], flush=True)"), handler)
 
-run_smk <- function(d, args, first_libs = character()) {   # args: with an en dash as written, in a UTF-8 locale (helpers.R, run_script)
+in_utf8 <- function(expr) {   # an en dash reaches the shell as written only in a UTF-8 locale (helpers.R, run_script)
   if (nzchar(utf8_locale)) { old <- Sys.getlocale("LC_CTYPE"); on.exit(Sys.setlocale("LC_CTYPE", old)); Sys.setlocale("LC_CTYPE", utf8_locale) }
+  expr
+}
+run_smk <- function(d, args, first_libs = character()) in_utf8({
   cmd <- sprintf("cd %s && PATH=%s %s %s -s workflow/snakefile --log-handler-script %s --configfile run.yaml %s 2>&1", shQuote(d),
                  shQuote(paste(c(R.home("bin"), Sys.getenv("PATH"), dirname(biom)), collapse = ":")), paste(r_libs_env(first_libs), collapse = " "), shQuote(smk), shQuote(handler), args)
   out <- suppressWarnings(system(cmd, intern = TRUE))
   list(status = if (is.null(attr(out, "status"))) 0 else attr(out, "status"), out = as.character(out))
-}
+})
 show <- function(r) paste(c(grep("Error|error", r$out, value = TRUE), tail(r$out, 8)), collapse = " | ")
 jobs <- function(r) {            # how often each rule ran, without the flag files (testDA_done and the like), which every call touches again
   ran <- sub("^Rule of a job: ", "", grep("^Rule of a job: ", r$out, value = TRUE))
@@ -241,6 +244,31 @@ if (requireNamespace("DAtest", lib.loc = c(test_lib, .libPaths()), quietly = TRU
   expect(setequal(accepted, listed), paste("5: falaphyl.yaml must list the codes that diff accepts; not listed:", paste(setdiff(accepted, listed), collapse = " "),
                                            "; not accepted:", paste(setdiff(listed, accepted), collapse = " ")))
 } else skip("test_da_rules.R part 5 (the codes of DAtest)", "an R library with DAtest", "FALAPHYL_TEST_LIB")
+
+# ---- 5b. A method that cannot be scored on the table ---------------------------------------------------------------------
+# No taxon is in every sample, and erq2 needs one. Its own test of the data has one: "Others", the taxa below DA_minabund. The
+# spike-in step uses the whole table, so erq2 has no score. diff and paired_diff go through, and the ranking names erq2.
+whole <- cells; for (i in 1:16) cells[[i + 1]][match(map[[1]][i], cells[[1]])] <- "0"
+d <- project("gaps", c("mysample: [test]", "DA_tests: [wil, erq2]", "paired_DA_tests: [wil, erq2]")); cells <- whole
+writeLines(sub("DA_minabund: [0]", "DA_minabund: [0.04]", readLines(file.path(d, "run.yaml")), fixed = TRUE), file.path(d, "run.yaml"))
+S <- "test–condition–minAbd0.04minR0minS0"; why <- "needs at least one taxon that every sample has, and the spike-in tables have none"
+r <- run_both("5b: a run with a method that cannot be scored")
+expect(all(file.exists(diff_table(c("wil", "erq2")), paired_table(c("wil", "erq2")))), "5b: the methods' own tests of the data")
+for (x in list(c("diff", ""), c("diffpaired", "paired"))) {
+  ranking <- read.delim(file.path(d, "data", x[1], S, "AUC_FDR_Power.txt"), check.names = FALSE); erq2 <- ranking$test_type == "erq2"
+  expect(sum(erq2) == 1 && ranking$left_out[erq2] == why && is.na(ranking$score[erq2]) && !anyNA(ranking$score[!erq2]) && all(is.na(ranking$left_out[!erq2])) &&
+         sum(!erq2) == (if (x[1] == "diff") 20 else 2), paste("5b: the table of the ranking in", x[1], ":", paste(unique(ranking$left_out), collapse = " | ")))
+  dunn <- readLines(file.path(d, "data", x[1], S, "nonparam_test_for_scores.txt"))
+  expect(tail(dunn, 1) == paste0("  erq2 in ", "Group A!Stage I–II", ": ", why), paste("5b: below Dunn's table in", x[1], ":", tail(dunn, 1)))
+}
+expect(length(list.files(file.path(d, "data/plots"), "^(AUC|FDR|Power|Score).*[.]svg$")) == 8, paste("5b: the plots:", paste(list.files(file.path(d, "data/plots")), collapse = ", ")))
+expect(idle(run_both("5b: a second run")), "5b: a second run must do nothing")
+# README's command to have a method scored again. Without the folder of its scores alone, nothing would be made again while the files made from it are there
+again <- trimws(grep("^ *find data/diff.*erq2", readLines(file.path(root, "README.md"), encoding = "UTF-8"), value = TRUE))
+expect(length(again) == 1 && in_utf8(system(paste("cd", shQuote(d), "&&", again))) == 0 && length(Sys.glob(file.path(d, "data", "diff*", S, "AUC_FDR_Power", "*", "*.tsv"))) == 2, paste("5b: README's command must delete the scores of erq2 only:", again))
+r <- run_both("5b: a run that scores erq2 again")
+expect(grepl("EffSizePowerTest 1", ran(r), fixed = TRUE) && grepl("EffSizePowerTestPaired 1", ran(r), fixed = TRUE), paste("5b: only erq2 is scored again:", ran(r)))
+expect(length(Sys.glob(file.path(d, "data", "diff*", S, "AUC_FDR_Power", "*–erq2", "*.tsv"))) == 2 && length(Sys.glob(file.path(d, "data", "diff*", S, "nonparam_test_for_scores.txt"))) == 2, paste("5b: the files of erq2 after they were deleted:", ran(r)))
 
 # ---- 6. include_biom_and_meta with two samples --------------------------------------------------------------------------
 # Each sample gets its own table (without the samples that its mapping file does not have) and its own mapping file.

@@ -164,6 +164,6 @@ rule paired_diff:
 
 
 
-rule paired_diff_design: # paired_design.txt of every sample, group and filter: the samples paired_diff uses and the methods that will stop, without the DA jobs
+rule paired_diff_design: # paired_design.txt of every sample, group and filter: the samples paired_diff uses and the methods that do not fit, without the DA jobs
    input:
       expand("data/diffpaired/{sample}–{group}–minAbd{minabund}minR{minread}minS{minsample}/paired_design.txt", sample=config["mysample"],group=config["group"],minabund=config["DA_minabund"],minread=config["DA_minread"],minsample=config["DA_minsample"])

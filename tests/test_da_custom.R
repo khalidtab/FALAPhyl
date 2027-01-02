@@ -458,7 +458,7 @@ if (requireNamespace("Tweedieverse", quietly = TRUE)) {
 
 # 10. A custom method that fails in some spike-in runs does not abort the effect-size job: kru runs
 #     alongside it (testDA keeps kru when zzz is among the tests), DAtest drops the failed runs, and the
-#     method's own error is in stderr. Failing in every run stops with the method's name and its error.
+#     method's own error is in stderr. Failing in every run stops run_custom_testDA() with the method's name and its error (the job then leaves the method out: part 15).
 fake_script <- file.path(tmp, "fake_spikein.R")
 writeLines(c(
   'a <- commandArgs(trailingOnly = TRUE)',
@@ -492,7 +492,7 @@ expect(identical(sort(setdiff(1:20, o$Run)), c(4L, 8L, 12L, 16L, 20L)), "flaky: 
 expect(any(grepl("fake method exploded on call 4", r$stderr, fixed = TRUE)), "flaky: the method's own error must be in stderr")
 
 r <- run_fake("broken", file.path(tmp, "fake_broken.tsv"))
-expect(r$status != 0, "a method failing in every run must stop the job")
+expect(r$status != 0, "a method failing in every run must stop run_custom_testDA()")
 expect(any(grepl("fake failed in all 20 spike-in runs", r$stderr, fixed = TRUE)) &&
        any(grepl("fake method exploded on call 1", r$stderr, fixed = TRUE)),
        paste("broken: stop() must name the method and its error, got:", paste(tail(r$stderr, 3), collapse = " ")))
@@ -513,7 +513,7 @@ fake_result <- function(count_table, p, method)
 df_ct <- as.data.frame(ct)
 spikein_cols <- c("Method", "AUC", "FPR", "FDR", "Power", "Run")
 
-# 11a. (M5) output without a pval column: every run is reported with the reason, then the job stops
+# 11a. (M5) output without a pval column: every run is reported with the reason, then run_custom_testDA() stops
 m <- custom_module(nocols = function(count_table, predictor, paired = NULL, covars = NULL)
   data.frame(Feature = rownames(count_table), p = 0.5, Method = "No pval (nocols)"))
 r <- capture_run(m$run_custom_testDA(df_ct, pred, "nocols", effectSize = 4))
@@ -535,7 +535,7 @@ m <- custom_module(krulike = function(count_table, predictor, paired = NULL, cov
   fake_result(count_table, wilcox_p(count_table, predictor), "Kruskal-Wallis (kru)"))
 r <- capture_run(m$run_custom_testDA(df_ct, pred, "krulike", effectSize = 4))
 expect(!is.null(r$error) && grepl("krulike", r$error, fixed = TRUE) && grepl("Kruskal-Wallis (kru)", r$error, fixed = TRUE),
-       paste("a method labelled 'Kruskal-Wallis (kru)' must stop the job, got:",
+       paste("a method labelled 'Kruskal-Wallis (kru)' must stop run_custom_testDA(), got:",
              if (is.null(r$error)) paste(nrow(r$value), "rows") else r$error))
 
 # 11d. (M5) paired: the subject factor reaches the method in every run, and the table is testDA()$table
@@ -732,5 +732,139 @@ for (k in names(tables)) {
 }
 # samples with the very same reads (here one each): the test of the reads has no p-value, and linda() itself stops
 expect(identical(suppressWarnings(.lin_zeros(.da_prep(matrix(1, 1, 4), c("A", "A", "B", "B")))), "pseudo-count"), "14: samples with the same reads need no imputation")
+
+# 15. DAtest's own methods in the spike-in step: run_datest_testDA(). Each method is scored in a job of its own. Alone, a method that
+#     fails in one run stops testDA() ("task 7 failed"), so a companion that always works runs beside it, and its rows are taken out again.
+quiet <- function(expr) { capture.output(r <- capture_run(suppressWarnings(expr))); r }
+unscored <- function(expr) quiet(tryCatch({ expr; NULL }, error = identity))$value   # the error itself, with its class
+with_da <- function(name, f, expr) {   # another function in place of DAtest's for the time of expr
+  ns <- asNamespace("DAtest"); old <- get(name, envir = ns); unlockBinding(name, ns); assign(name, f, envir = ns)
+  on.exit({ assign(name, old, envir = ns); lockBinding(name, ns) })
+  force(expr)
+}
+# 15a. the table of a method that works is testDA()'s own, also when it draws random numbers (sam, per, adx) or gives two rows a run (adx)
+for (x in list(list("ttt", NULL), list("msf", NULL), list("sam", NULL), list("adx", NULL), list("per", NULL), list("ds2x", NULL), list("erq2", NULL), list("lli", subj), list("sam", subj))) {
+  set.seed(15); want <- quiet(testDA(df_ct, predictor = pred, paired = x[[2]], tests = c("kru", x[[1]]), effectSize = 4, R = 3, cores = 1))$value
+  set.seed(15); got <- quiet(run_datest_testDA(df_ct, pred, x[[1]], 4, paired = x[[2]], R = 3))
+  what <- paste0("15a: ", x[[1]], if (!is.null(x[[2]])) " with pairs")
+  expect(is.null(got$error) && identical(colnames(got$value$table), spikein_cols) && nrow(got$value$table) == (if (x[[1]] == "adx") 6 else 3) &&
+         isTRUE(all.equal(as.data.frame(want$table), got$value$table, check.attributes = FALSE)), paste(what, "must give testDA()'s own table:", got$error))
+  expect(isTRUE(all.equal(want$results, got$value$results)) && !any(grepl("WARNING", got$messages)), paste(what, "must give testDA()'s own results, without a WARNING"))
+}
+#      With the effect size 1 nothing is spiked, so the score is minus the FDR. testDA() gives only the first method of each run a power (0), and
+#      without a power there is no score: here every method has the power 0, also sam and adx (the companion is the first then) and the added ones
+for (code in c("wil", "sam", "adx", "lin")) {
+  set.seed(15); got <- quiet(if (code == "lin") run_custom_testDA(df_ct, pred, code, 1, R = 3) else run_datest_testDA(df_ct, pred, code, 1, R = 3))$value
+  if (code == "lin") expect(nrow(got) == 3 && all(got$Power == 0), paste("15a: lin with the effect size 1: the power is", paste(got$Power, collapse = ", "))) else {
+    set.seed(15); want <- as.data.frame(quiet(testDA(df_ct, predictor = pred, tests = code, effectSize = 1, R = 3, cores = 1))$value$table)
+    expect(isTRUE(all.equal(want[-5], got$table[-5], check.attributes = FALSE)) && all(got$table$Power == 0) && all(want$Power[!duplicated(want$Run)] == 0),
+           paste("15a:", code, "with the effect size 1: the power is", paste(got$table$Power, collapse = ", "), "and testDA()'s", paste(want$Power, collapse = ", ")))
+  }
+}
+#      samr's own sort, which SAMseq (sam) uses, never ends when several numbers are the same in single precision, as these twelve. In a run of sam it
+#      is a matter of chance, so the job of one method could keep the whole ranking waiting. R's rank() takes its place, and gives the same ranks
+ranks_of <- function() get("rankcol", envir = asNamespace("samr"))
+ranks_child <- file.path(tmp, "ranks.R")   # in a process of its own: here run_datest_testDA() has put the new function in place already
+writeLines(c(sprintf("source(%s)", deparse(file.path(scripts, "da_custom_methods.R"))), "f <- function() get(\"rankcol\", envir = asNamespace(\"samr\"))", "set.seed(1); x <- matrix(rpois(4000, 50) + runif(4000), 40)",
+  "old <- f()(x); da_repair_sam(); cat(\"SAME\", identical(old, f()(x)), identical(f()(x[1, , drop = FALSE]), matrix(1L, 1, 100)), \"\\n\")"), ranks_child)
+r <- run_script(ranks_child, character()); expect(r$status == 0 && "SAME TRUE TRUE " %in% r$stdout, paste("15a: the ranks of samr's sort and of R:", paste(c(r$stdout, tail(r$stderr, 2)), collapse = " | ")))
+expect(identical(ranks_of()(cbind(1 + 1:12 * 1e-9, 12:1)), cbind(1:12, 12:1)), "15a: numbers that are the same in single precision must get their ranks")
+e <- tryCatch(ranks_of()(cbind(c(1, NaN))), error = identity)   # the numbers of a sample whose sequencing depth samr estimates as 0
+expect(inherits(e, "error") && grepl("sequencing depth", conditionMessage(e), fixed = TRUE), "15a: numbers that are missing must stop sam, as in samr")
+for (f in c("DA_test.R", "DApair_test.R")) expect(any(grepl("da_repair_sam()", readLines(file.path(scripts, f)), fixed = TRUE)), paste("15a:", f, "must put R's rank() in the place of samr's sort too"))
+# 15b. ds2x, ere2 and erq2 need a taxon that every sample has. Their own errors do not say so ("offsets must be finite values")
+gaps <- df_ct; for (i in seq_len(nrow(gaps))) gaps[i, 1 + i %% ncol(gaps)] <- 0
+for (code in c("ds2x", "ere2", "erq2")) {
+  e <- unscored(run_datest_testDA(gaps, pred, code, 4, R = 2))
+  expect(inherits(e, "da_unscored") && identical(conditionMessage(e), paste(code, "needs at least one taxon that every sample has, and the spike-in tables have none")), paste("15b:", conditionMessage(e)))
+}
+r <- quiet(run_datest_testDA(gaps, pred, "erq2", 4, R = 2))
+expect(sum(grepl("WARNING: erq2 failed in spike-in run [12] \\(offsets must be finite values\\); DAtest drops this run[.]", r$messages)) == 2, paste("15b: each run that failed must be in the log, with the method's own error:", paste(r$messages, collapse = " | ")))
+#      That reason only when it is the reason: with taxa in every sample, another error is given as it is
+e <- with_da("DA.erq2", function(...) stop("an odd failure"), unscored(run_datest_testDA(df_ct, pred, "erq2", 4, R = 2)))
+expect(any(rowSums(df_ct == 0) == 0) && inherits(e, "da_unscored") && identical(conditionMessage(e), "erq2 failed in all 2 spike-in runs; first error: an odd failure"), paste("15b: another error of erq2:", conditionMessage(e)))
+# 15c. a method that fails in some runs is scored on the others, as DAtest itself does when several methods run together
+set.seed(15); whole <- quiet(run_datest_testDA(df_ct, pred, "wil", 4, R = 5))$value$table
+calls <- 0; real_wil <- DAtest::DA.wil
+set.seed(15); r <- with_da("DA.wil", function(...) { calls <<- calls + 1; if (calls %in% c(2, 5)) stop("odd failure ", calls); real_wil(...) }, quiet(run_datest_testDA(df_ct, pred, "wil", 4, R = 5)))
+expect(is.null(r$error) && calls == 5 && isTRUE(all.equal(r$value$table, whole[c(1, 3, 4), ], check.attributes = FALSE)), paste("15c: the runs that worked must be scored as ever:", r$error))
+for (text in c("odd failure", "cannot allocate vector of size 2.0 Gb")) {   # a fault of the computer stops the job, also in a single run
+  calls <- 0
+  e <- with_da("DA.wil", function(...) { calls <<- calls + 1; if (calls == 2) stop(text); real_wil(...) }, unscored(run_datest_testDA(df_ct, pred, "wil", 4, R = 3)))
+  expect(identical(is.null(e), text == "odd failure") && !inherits(e, "da_unscored"), paste("15c:", text, "in one run"))
+}
+expect(any(grepl("WARNING: wil failed in spike-in run 2 (odd failure 2); DAtest drops this run.", r$messages, fixed = TRUE)) && any(grepl("WARNING: wil failed in 2 of 5 spike-in runs; the table has 3 runs.", r$messages, fixed = TRUE)),
+       paste("15c: the log must say which runs failed:", paste(r$messages, collapse = " | ")))
+#      a run that gives neither a table nor an error is missing too, and the log says so
+calls <- 0; r <- with_da("DA.wil", function(...) { calls <<- calls + 1; if (calls == 2) NULL else real_wil(...) }, quiet(run_datest_testDA(df_ct, pred, "wil", 4, R = 3)))
+expect(is.null(r$error) && nrow(r$value$table) == 2 && any(grepl("WARNING: wil failed in 1 of 3 spike-in runs; the table has 2 runs.", r$messages, fixed = TRUE)),
+       paste("15c: a run without a result:", r$error, paste(r$messages, collapse = " | ")))
+# 15d. a method that fails in every run is left out of the ranking, with its first error. When the computer is the reason (memory, disk, a
+#      missing package), the job stops instead, so that Snakemake tries it again. The same for the methods that FALAPhyl adds
+broken <- function(text) function(...) stop(text)
+by_added <- function(text) { m <- custom_module(odd = broken(text)); unscored(m$run_custom_testDA(df_ct, pred, "odd", effectSize = 4, R = 3)) }
+by_datest <- function(text) with_da("DA.wil", broken(text), unscored(run_datest_testDA(df_ct, pred, "wil", 4, R = 3)))
+for (x in list(list(by_datest, "wil"), list(by_added, "odd"))) {
+  e <- x[[1]]("an odd failure")
+  expect(inherits(e, "da_unscored") && identical(conditionMessage(e), paste(x[[2]], "failed in all 3 spike-in runs; first error: an odd failure")), paste("15d:", conditionMessage(e)))
+  for (text in c("cannot allocate vector of size 2.0 Gb", "std::bad_alloc", "write failed: No space left on device", "cannot open the connection", "cannot fork, possible reason: Cannot allocate memory", "there is no package called 'glmmTMB'")) {
+    e <- x[[1]](text)
+    expect(inherits(e, "error") && !inherits(e, "da_unscored") && grepl(text, conditionMessage(e), fixed = TRUE), paste("15d: a fault of the computer must stop the job:", text))
+  }
+}
+#      R and the packages have more words for such faults. An error of the method itself is none of them
+faults <- c("vector memory limit of 16.0 Gb reached, see mem.maxVSize()", "'R_Calloc' could not allocate memory (8000000000 of 8 bytes)", "'R_Realloc' could not re-allocate memory (8000000000 bytes)",
+            "arma::memory::acquire(): out of memory", "Memory allocation fail in function 'MakeADFunObject'", "C stack usage  7971092 is too close to the limit", "error writing to connection",
+            "limma package required", "limma and statmod packages required", "glmmTMB ZICP failed: glmmTMB is not installed", "namespace 'rlang' 1.0.0 is being loaded, but >= 1.1.0 is required",
+            "lazy-load database '/opt/conda/lib/R/library/limma/R/limma.rdb' is corrupt", "unable to load shared object '/opt/conda/lib/R/library/limma/libs/limma.so'")
+own <- c("offsets must be finite values", "every gene contains at least one zero, cannot compute log geometric means", "system is computationally singular", "contrasts can be applied only to factors with 2 or more levels",
+         "evaluation nested too deeply: infinite recursion / options(expressions=)?", "NA/NaN/Inf in foreign function call (arg 1)", "needs at least one taxon that every sample has, and the spike-in tables have none")
+expect(all(.machine_fault(faults)), paste("15d: not seen as a fault of the computer:", paste(faults[!.machine_fault(faults)], collapse = " | ")))
+expect(!any(.machine_fault(own)), paste("15d: taken for a fault of the computer:", paste(own[.machine_fault(own)], collapse = " | ")))
+#      also when only a later run has it, and when the message of the error is not one line of text
+later <- function() { n <- 0; function(...) { n <<- n + 1; stop(if (n == 3) "cannot allocate vector of size 2.0 Gb" else "an odd failure") } }
+parts <- function(text) function(...) stop(structure(class = c("odd", "error", "condition"), list(message = text, call = NULL)))
+for (e in list(with_da("DA.wil", later(), unscored(run_datest_testDA(df_ct, pred, "wil", 4, R = 3))), { m <- custom_module(odd = later()); unscored(m$run_custom_testDA(df_ct, pred, "odd", effectSize = 4, R = 3)) },
+               with_da("DA.wil", parts(c("the fit failed:", "cannot allocate vector of size 2.0 Gb")), unscored(run_datest_testDA(df_ct, pred, "wil", 4, R = 3)))))
+  expect(inherits(e, "error") && !inherits(e, "da_unscored") && grepl("cannot allocate", conditionMessage(e), fixed = TRUE), paste("15d: a fault of the computer behind another message:", conditionMessage(e)))
+for (x in list(list(c("the fit", "failed"), "the fit failed"), list("caf\xe9 failed", "caf? failed"), list(character(), "no error message (see the log above)"))) {
+  e <- with_da("DA.wil", parts(x[[1]]), unscored(run_datest_testDA(df_ct, pred, "wil", 4, R = 2)))
+  expect(inherits(e, "da_unscored") && identical(conditionMessage(e), paste("wil failed in all 2 spike-in runs; first error:", x[[2]])), paste("15d: an error whose message is not one line of text:", conditionMessage(e)))
+}
+# 15e. znb and zpo fit the zeros of a table, and DAtest leaves them out without any. Codes that DAtest leaves out whatever the table are a mistake in the list
+full <- df_ct + 1
+for (code in c("znb", "zpo")) {
+  e <- unscored(run_datest_testDA(full, pred, code, 4, R = 2))
+  expect(inherits(e, "da_unscored") && identical(conditionMessage(e), paste(code, "needs a table with zeros, and this one has none")), paste("15e:", conditionMessage(e)))
+}
+e <- unscored(run_datest_testDA(df_ct, pred, "kru", 4, R = 2))
+expect(inherits(e, "error") && !inherits(e, "da_unscored") && grepl("No tests to run", conditionMessage(e), fixed = TRUE), paste("15e: kru with two groups:", conditionMessage(e)))
+for (x in list(c("abc", "abc was replaced by abc2"), c("nosuch", "'nosuch' is not a method code"), c("anova", "'anova' is not a method code"), c("zzz", "'zzz' is not a method code"))) {   # DAtest has functions DA.anova and DA.zzz
+  e <- unscored(run_datest_testDA(df_ct, pred, x[1], 4))
+  expect(inherits(e, "error") && !inherits(e, "da_unscored") && grepl(x[2], conditionMessage(e), fixed = TRUE), paste("15e: a code that does not exist:", conditionMessage(e)))
+}
+e <- unscored(run_datest_testDA(df_ct, pred, "msf", 4, paired = subj, R = 2))   # msf has no paired version: with pairs, its score would not be one of paired data
+expect(inherits(e, "error") && grepl("No tests to run", conditionMessage(e), fixed = TRUE), paste("15e: msf with pairs:", if (is.null(e)) "a table of scores" else conditionMessage(e)))
+# 15f. DA_effectsize.R: the job of a method that is left out ends without an error, and its file has one row without numbers and the reason
+write.table(data.frame(SampleID = colnames(gaps), t(gaps), check.names = FALSE), file.path(tmp, "gaps.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+spike <- function(code, out) run_script(file.path(scripts, "DA_effectsize.R"), replace(da_args(code, out, c("-e", "4", "-p", shQuote(paste0(tmp, "/")))), 2, shQuote(file.path(tmp, "gaps.tsv"))))
+out <- file.path(tmp, "erq2_es.tsv"); r <- spike("erq2", out); o <- if (file.exists(out)) read.delim(out, check.names = FALSE) else data.frame()
+expect(r$status == 0 && identical(colnames(o), c(spikein_cols, "left_out")) && nrow(o) == 1 && o$Method == "erq2" && all(is.na(o[spikein_cols[-1]])) && o$left_out == "needs at least one taxon that every sample has, and the spike-in tables have none",
+       paste("15f: the file of erq2:", paste(names(o), unlist(o), collapse = ", "), paste(tail(r$stderr, 3), collapse = " | ")))
+expect("NOTE: erq2 is left out of the ranking: needs at least one taxon that every sample has, and the spike-in tables have none." %in% r$stderr, paste("15f: the log of erq2:", paste(tail(r$stderr, 3), collapse = " | ")))
+out <- file.path(tmp, "wil_es.tsv"); r <- spike("wil", out); o <- if (file.exists(out)) read.delim(out, check.names = FALSE) else data.frame()
+expect(r$status == 0 && identical(colnames(o), spikein_cols) && nrow(o) == 20, paste("15f: wil on the same table:", paste(tail(r$stderr, 3), collapse = " | ")))
+#      a method that FALAPhyl adds is left out in the same way: here abc2, whose covariate leaves one sample in a group
+rare <- map; rare$dose <- ifelse(pred == "B" | cumsum(pred == "A") == 1, seq_len(nrow(map)), NA); rare_file <- file.path(tmp, "rare.txt")
+write.table(rare, rare_file, quote = FALSE, sep = "\t", row.names = FALSE, na = "NA"); out <- file.path(tmp, "abc2_es.tsv")
+r <- run_script(file.path(scripts, "DA_effectsize.R"), da_args("abc2", out, c("-e", "4", "-p", shQuote(paste0(tmp, "/")), paste0("--abc2=", shQuote('{"covariates": "dose", "pseudo_sens": false}')), paste0("--abc2_mapping=", shQuote(rare_file)))), first_libs = abc2_lib)
+o <- if (file.exists(out)) read.delim(out, check.names = FALSE) else data.frame()
+expect(r$status == 0 && nrow(o) == 1 && identical(colnames(o), c(spikein_cols, "left_out")) && grepl("^after leaving out samples with missing covariates, .* abc2 needs at least 2 in each group", o$left_out),
+       paste("15f: the file of abc2:", paste(names(o), unlist(o), collapse = ", "), paste(tail(r$stderr, 3), collapse = " | ")))
+#      a reason of several lines with tabs and double quotes stays one cell of the table, or the plots of all methods would stop
+out <- file.path(tmp, "lines_es.tsv"); call <- file.path(tmp, "lines.R")
+writeLines(c(sprintf("source(%s)", deparse(file.path(scripts, "da_custom_methods.R"))), sprintf("da_scored(\"odd\", %s, stop_unscored(\"odd: the \\\"first\\\" line\\n  the second\\tline.\"))", deparse(out)), "stop(\"not left out\")"), call)
+r <- run_script(call, character()); o <- if (file.exists(out)) readLines(out) else ""
+expect(r$status == 0 && length(o) == 2 && identical(o[2], "odd\tNA\tNA\tNA\tNA\tNA\tthe 'first' line the second line"), paste("15f: a reason of several lines:", paste(o, collapse = " / "), paste(tail(r$stderr, 3), collapse = " | ")))
 
 unlink(tmp, recursive = TRUE)

@@ -24,6 +24,8 @@ Methods that FALAPhyl adds:
 - adxs: ALDEx2 with a scale model, which allows for a difference in microbial load that the reads cannot show
 - CPLM: compound Poisson model of Tweedieverse. ZICP, ZSCP and ZACP: its versions for tables with many zeros (zero-inflated, zero-squeezed and zero-adjusted)
 
+A method that cannot be scored in a comparison is left out of its ranking. The plots (AUC, FDR, Power and Score) and the table of Dunn's test name it, with the reason.
+
 In most tables, pval.adj is the p-value after the correction for the number of taxa, and ordering names the group with more of the taxon: B>A means more in B.
 
 In paired_diff, the spike-in shuffles the group labels within subjects (subjectID), and each method tests the real data with the subject taken into account in the way the method allows: a paired test (wil is then the signed-rank test, and ttt the paired t-test), a random effect, a block, a fixed term or a permutation stratum. paired_design.txt lists the samples each comparison uses. In the paired tables of ttt, wil, per, ltt, ltt2, ttr and sam, log2FC is the log2 of the mean ratio of the pairs. A few pairs with a large ratio pull it up, so log2FC and ordering lean towards the second group of the comparison: compare the relative abundances of the two groups before you report a direction.

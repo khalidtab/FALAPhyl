@@ -178,6 +178,14 @@ expect(identical(paired_problems("foo", d0), paste0("'foo' is not a method code 
   "tta, ttc, ttr, ttt, vli, wil, zic, zig")), "1k: unknown code")
 # 1l. the job check stops with that text, or prints the WARNING lines
 expect(identical(err_of(paired_check_job("msf", d0)), stop_text("msf")), "1l: paired_check_job stops with the stop message")
+#     In the scoring job, a code that DAtest does not rank with pairs, or on so few subjects, is no error: the ranking goes on without it.
+#     A code that does not exist, and a comparison without pairs, are errors there too
+why_out <- function(code, d) tryCatch({ paired_check_job(code, d, scoring = TRUE); "scored" }, error = function(e) if (inherits(e, "da_unscored")) conditionMessage(e) else paste("stopped:", conditionMessage(e)))
+for (x in c(lapply(names(.paired_refused), list, d0), lapply(.paired_mixed, list, d3)))
+  expect(identical(why_out(x[[1]], x[[2]]), paste(paired_problems(x[[1]], x[[2]]), collapse = "; ")), paste("1l: the scoring job of", x[[1]], ":", why_out(x[[1]], x[[2]])))
+for (x in list(list("abc", d0), list("foo", d0), list("ttt", d8), list("lli", d8)))
+  expect(identical(why_out(x[[1]], x[[2]]), paste("stopped:", paired_stop_message(x[[1]], x[[2]], paired_problems(x[[1]], x[[2]])))), paste("1l: the scoring job of", x[[1]], ":", why_out(x[[1]], x[[2]])))
+expect(identical(why_out("ttt", d3), "scored") && identical(why_out("lli", d0), "scored"), "1l: a method that can be ranked")
 w <- character(); withCallingHandlers(paired_check_job("CPLM", d3), message = function(m) { w <<- c(w, conditionMessage(m)); invokeRestart("muffleMessage") })
 expect(identical(w, paste0("WARNING: ", paired_notes("CPLM", d3), ".\n")), "1l: paired_check_job prints the WARNING")
 # 1m. helpers: byte order in every locale, --runs, the package check
@@ -228,6 +236,7 @@ expect(identical(err_of(paired_check_table(tab(2, TRUE), "ttt", 2)), paste("ttt"
        "1o: a flat formula code stops")
 expect(identical(msgs_of(paired_check_table(transform(tab(2, TRUE), Method = "LIMMA (lli)"), "lli", 2)),
                  c(paste("WARNING: lli", flat_text, "Check the log for its errors."), "lli: 2 of 2 spike-in runs scored.")), "1o: a flat other code warns")
+expect(identical(msgs_of(paired_check_table(tab(2, TRUE), "ttt", 2, 1)), "ttt: 2 of 2 spike-in runs scored."), "1o: with the effect size 1 nothing is spiked, and a flat table is a good one")
 expect(identical(err_of(paired_check_table(tab(2)[, -6], "ttt", 2)), "The spike-in table of ttt has no rows or lacks Run."), "1o: a column missing")
 res <- list(results = list(list(ttt = data.frame(pval = c(1, 1))), list(ttt = data.frame(pval = c(0.2, NA)))))
 expect(identical(err_of(paired_check_results(res, "ttt")), paste0("Paired ttt gave no p-value in 1 of 2 spike-in runs (every feature had p = 1): ",
@@ -316,12 +325,10 @@ expect(identical(h$error, paste0("FALAPhyl's repair of DAtest's paired t-tests a
   "t.test(x ~ predictor, paired = TRUE, ...). The repair must be checked against this DAtest before paired_diff can run.")) &&
   !any(h$tagged), paste("2h:", h$error))
 # 2i. the job scripts run DAtest with cores = 1 (PSOCK workers would not have the repair)
-src <- readLines(file.path(scripts, "DApair_effectsize.R"))
-calls <- grep("testDA(", src, fixed = TRUE, value = TRUE)
-calls <- calls[!grepl("run_custom_testDA", calls, fixed = TRUE)]
-expect(length(calls) == 1 && grepl("cores = 1", calls, fixed = TRUE), "2i: DApair_effectsize.R must call testDA once, with cores = 1")
-expect(any(grepl("cores = 1, effectSize = effectSize, R = R)", readLines(file.path(scripts, "da_custom_methods.R")), fixed = TRUE)),
-       "2i: run_custom_testDA must pass cores = 1 and R")
+calls <- grep("testDA(", readLines(file.path(scripts, "DApair_effectsize.R")), fixed = TRUE, value = TRUE)
+expect(length(calls) == 2 && all(grepl("run_(custom|datest)_testDA\\(.*R = runs", calls)), paste("2i: DApair_effectsize.R must score with run_custom_testDA and run_datest_testDA:", paste(calls, collapse = " | ")))
+expect(sum(grepl("cores = 1, effectSize = effectSize, R = R)", readLines(file.path(scripts, "da_custom_methods.R")), fixed = TRUE)) == 2,
+       "2i: run_custom_testDA and run_datest_testDA must pass cores = 1 and R")
 
 # ---- 3. The scripts ----
 design_run <- function(v, tests = "ttt,lli,msf,wil,CPLM,foo", subject = "subject_ID") {
@@ -333,46 +340,59 @@ design_run <- function(v, tests = "ttt,lli,msf,wil,CPLM,foo", subject = "subject
 }
 job_args <- function(v, code, out, extra = character()) c("-i", shQuote(cmp_file(v, ".tsv")), "-m", shQuote(cmp_file(v, ".txt")),
   "-c", "condition", "-s", "0", "-r", "0", "-a", "0", "-t", code, "-o", shQuote(out), extra)
-real_run <- function(v, code) {
+real_run <- function(v, code, extra = character()) {
   out <- file.path(tmp, paste0(v, "_", code, "_real.tsv"))
-  r <- run_script(file.path(scripts, "DApair_test.R"), job_args(v, code, out, c("-u", "subject_ID")))
+  r <- run_script(file.path(scripts, "DApair_test.R"), job_args(v, code, out, c("-u", "subject_ID", extra)))
   r$table <- if (file.exists(out)) read.delim(out, check.names = FALSE) else NULL
   r
 }
-spike_run <- function(v, code, runs = "2") {
+spike_run <- function(v, code, runs = "2", extra = character()) {
   out <- file.path(tmp, paste0(v, "_", code, "_es.tsv"))
   r <- run_script(file.path(scripts, "DApair_effectsize.R"), job_args(v, code, out,
-                  c("-u", "subject_ID", "-e", "4", "-p", shQuote(paste0(tmp, "/")), "--runs", runs)))
+                  c("-u", "subject_ID", "-e", "4", "-p", shQuote(paste0(tmp, "/")), "--runs", runs, extra)))
   r$table <- if (file.exists(out)) read.delim(out, check.names = FALSE) else NULL
   r
 }
+goes_on <- paste("With --keep-going, the ranking goes on without the methods that are left out of it, and its plots name them. Their own tests of your data",
+                 "stop, with this reason and what to do in their logs, so paired_diff ends with an error.")
+not_yet <- "paired_diff does not start before the codes marked 'Remove from paired_DA_tests' are out of that list."
 # 3a. the design record of a group with one paired comparison and two between-subject ones
 r <- design_run("threeway")
 expect(r$status == 0, paste("3a: DApair_design.R failed:", fail_text(r)))
 expect(identical(r$record, c(
   "paired_diff design for condition (subject column subject_ID)",
   "Methods (paired_DA_tests): ttt, lli, msf, wil, CPLM, foo",
-  "Will stop in every comparison: msf, because DAtest has no paired version of msf (metagenomeSeq fitFeatureModel); zig fits the subject as random effect.",
-  paste0("Will stop in every comparison: foo, because ", paired_problems("foo", NULL), "."),
+  "Left out of the ranking in every comparison: msf, because DAtest has no paired version of msf (metagenomeSeq fitFeatureModel); zig fits the subject as random effect.",
+  paste0("Remove from paired_DA_tests: foo, because ", paired_problems("foo", NULL), "."),
   "",
   design_line(40, 40, 20, 20),
   "",
   "Not analysed: A!C. 0 of its 40 subjects have samples in both A and C, so there is no within-subject difference to test (diff compares these groups between subjects).",
   "Not analysed: B!C. 0 of its 40 subjects have samples in both B and C, so there is no within-subject difference to test (diff compares these groups between subjects).",
   "",
-  "The jobs marked 'Will stop' end with this reason and what to do in their logs; the other methods run, but the plots and the Dunn test of condition need every listed method, so they wait until paired_DA_tests is fixed.")),
+  goes_on, not_yet)),
   paste("3a: record:", paste(r$record, collapse = "\n")))
 expect(all(r$record[nzchar(r$record)] %in% r$stderr), "3a: the record must also be printed")
 expect(identical(sort(list.files(file.path(tmp, "threeway"))), c("A!B.tsv", "A!B.txt")), "3a: A!C and B!C must be removed")
-# 3b. fewer than 5 subjects: lli will stop, wil and CPLM get a WARNING
+# 3b. fewer than 5 subjects: lli is left out of the ranking, wil and CPLM get a WARNING
 r <- design_run("four", "ttt,lli,wil,CPLM")
 expect(r$status == 0 && identical(r$record[3:9], c(
   "", design_line(8, 8, 4, 4), few_four,
-  paste0("  Will stop: lli, because ", paired_problems("lli", d3), "."),
+  paste0("  Left out of the ranking: lli, because ", paired_problems("lli", d3), "."),
   paste0("  WARNING for wil: ", paired_notes("wil", d3), "."),
-  paste0("  WARNING for CPLM: ", paired_notes("CPLM", d3), "."), "")), paste("3b: record:", paste(r$record, collapse = "\n")))
+  paste0("  WARNING for CPLM: ", paired_notes("CPLM", d3), "."), "")) && identical(tail(r$record, 1), goes_on), paste("3b: record:", paste(r$record, collapse = "\n")))
 r <- design_run("complete", "ttt,lli")
-expect(r$status == 0 && identical(tail(r$record, 1), "Every listed method can run on every analysed comparison."), "3b: last line with nothing marked")
+expect(r$status == 0 && identical(tail(r$record, 1), "Every listed method fits the design of every analysed comparison."), "3b: last line with nothing marked")
+#     the codes with which paired_diff does not start (check_da_codes() in rules/DAtest_pair.smk has the same ones), and a list in which no method fits
+r <- design_run("complete", "ttt,kru,lrm,abc")
+expect(r$status == 0 && identical(r$record[c(3:5, length(r$record))], c(paste0("Remove from paired_DA_tests: ", c("kru", "lrm", "abc"), ", because ",
+       vapply(c("kru", "lrm", "abc"), paired_problems, "", d = NULL), "."), not_yet)) && !any(grepl("ranking goes on|Left out of the ranking", r$record)), paste("3b: kru, lrm and abc:", paste(r$record, collapse = "\n")))
+at_start <- sub(".*paired_DA_tests\", \\(", "", grep('check_da_codes("paired_diff"', readLines(file.path(root, "workflow", "rules", "DAtest_pair.smk")), fixed = TRUE, value = TRUE))
+at_start <- regmatches(at_start, gregexpr("[a-z0-9]+", at_start))[[1]]
+expect(setequal(at_start, c(names(.removed_codes), .paired_no_start)), paste("3b: the codes that stop paired_diff at its start:", paste(at_start, collapse = ", ")))
+r <- design_run("four", "lli,neb,msf")
+expect(r$status == 0 && identical(tail(r$record, 1), paste("None of the listed methods can be ranked, so there will be no ranking and no plots, and their own tests of your data stop.",
+       "List a method that fits in paired_DA_tests, for example wil.")) && !goes_on %in% r$record, paste("3b: no method fits:", paste(r$record, collapse = "\n")))
 # 3c. samples with no group value: the comparison is not analysed, and its files are removed
 r <- design_run("blank")
 expect(r$status == 0 && "Not analysed: A!. 2 of its samples have no value in condition (S21, S22), so it is not a comparison of two groups." %in% r$record &&
@@ -388,7 +408,7 @@ expect(r$status == 0 && identical(r$record, c(
   not_paired("A!C", "A", "C", 20), no_subject(20, "S21, S22, S23, S24, S25, S26, S27, S28, ... (12 more)"),
   not_paired("B!C", "B", "C", 20), no_subject(20, "S21, S22, S23, S24, S25, S26, S27, S28, ... (12 more)"),
   not_paired("C!D", "C", "D", 0), no_subject(40, "S01, S02, S03, S04, S05, S06, S07, S08, ... (32 more)"),
-  "", "Every listed method can run on every analysed comparison.")) &&
+  "", "Every listed method fits the design of every analysed comparison.")) &&
   identical(sort(list.files(file.path(tmp, "noidCD"))), c("A!B.tsv", "A!B.txt")),
   paste("3c: levels with no subject:", fail_text(r), "| record:", paste(r$record, collapse = "\n")))
 # 3d. no comparison left: stop, and remove nothing
@@ -468,18 +488,43 @@ hand <- apply(rel[1:10, ], 1, function(f) t.test(f[A], f[B], paired = TRUE)$p.va
 expect(r$status == 0 && identical(as.character(dm$subject[A]), as.character(dm$subject[B])) &&
        max(abs(r$table$pval[match(names(hand), r$table$Feature)] - hand)) < 1e-12 && all(format(dm) %in% r$stderr),
        paste("3h: DApair_test.R on incomplete pairs:", fail_text(r)))
-# 3i. a method that cannot run stops before DAtest loads, with the same text in both scripts
-a <- real_run("four", "lli"); b <- spike_run("four", "lli")
-block <- function(r) r$stderr[seq(which(startsWith(r$stderr, "Error: paired_diff cannot use lli for condition A!B:")), length(r$stderr))]
-stop_lines <- strsplit(paired_stop_message("lli", d3, paired_problems("lli", d3)), "\n")[[1]]
-expect(a$status != 0 && b$status != 0 && identical(block(a), block(b)) && all(stop_lines[-1] %in% block(a)) &&
-       !any(grepl("The paired variable", c(b$stdout, b$stderr), fixed = TRUE)), paste("3i:", fail_text(a), fail_text(b)))
+# 3i. a method that DAtest does not rank on this design: its own test of the data stops before DAtest loads and says what to do. Its scoring
+#     job ends without an error, before DAtest loads too, with one row without numbers and the reason: the ranking leaves the method out
+left_out <- function(r, code, why) r$status == 0 && identical(names(r$table), c("Method", "AUC", "FPR", "FDR", "Power", "Run", "left_out")) && nrow(r$table) == 1 &&
+  r$table$Method == code && all(is.na(r$table[2:6])) && identical(r$table$left_out, why)
+for (x in list(list("four", "lli", d3), list("complete", "msf", d0))) {
+  a <- real_run(x[[1]], x[[2]]); b <- spike_run(x[[1]], x[[2]]); why <- paired_problems(x[[2]], x[[3]])
+  stop_lines <- strsplit(paired_stop_message(x[[2]], x[[3]], why), "\n")[[1]]
+  expect(a$status != 0 && is.null(a$table) && paste("Error:", stop_lines[1]) %in% a$stderr && all(stop_lines[-1] %in% a$stderr), paste("3i: the test of the data with", x[[2]], ":", fail_text(a)))
+  expect(left_out(b, x[[2]], why) && paste0("NOTE: ", x[[2]], " is left out of the ranking: ", why, ".") %in% b$stderr && !any(grepl("The paired variable", c(b$stdout, b$stderr), fixed = TRUE)),
+         paste("3i: the scoring job of", x[[2]], ":", paste(unlist(b$table), collapse = ", "), fail_text(b)))
+}
+#     a code that does not exist stops both
+a <- real_run("complete", "foo"); b <- spike_run("complete", "foo")
+expect(a$status != 0 && b$status != 0 && is.null(b$table) && any(grepl("'foo' is not a method code that paired_diff knows", b$stderr, fixed = TRUE)), paste("3i: foo:", fail_text(b)))
+#     no taxon is in every sample, which erq2 needs (test_da_custom.R, part 15): its scoring job finds out in the spike-in runs
+cg <- cnt; for (i in seq_len(ncol(cg))) cg[1 + i %% nrow(cg), i] <- 0
+write_cmp("gaps", cg, map); b <- spike_run("gaps", "erq2")
+expect(left_out(b, "erq2", "needs at least one taxon that every sample has, and the spike-in tables have none"), paste("3i: erq2 without a taxon in every sample:", fail_text(b)))
+#     abc2 with a covariate that differs between the samples that are summed into one, or that leaves one sample in a group: these are
+#     not mistakes in the list either. Its own test of the data stops with the same words
+covariate <- function(name) { f <- file.path(tmp, "covariates.txt"); m <- utils::read.delim(cmp_file("repeated", ".txt"), check.names = FALSE, colClasses = "character")
+  m$depth <- seq_len(nrow(m)); who <- as.integer(factor(m$subject_ID)); m$rare <- ifelse(m$condition == "B" | who == who[m$condition == "A"][1], who, NA); utils::write.table(m, f, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
+  c(paste0("--abc2=", shQuote(paste0('{"covariates": "', name, '", "pseudo_sens": false}'))), paste0("--abc2_mapping=", shQuote(f))) }
+for (x in list(c("depth", "^abc2's covariate depth differs between .*, the samples that paired_diff sums into one sample .* \\(config key abc2: covariates\\)$"),
+               c("rare", "^after leaving out samples with missing covariates, A!B has .* of A; abc2 needs at least 2 in each group \\(config key abc2: covariates\\)\\.?$"))) {
+  a <- real_run("repeated", "abc2", covariate(x[1])); b <- spike_run("repeated", "abc2", extra = covariate(x[1])); why <- if (is.null(b$table)) "" else b$table$left_out
+  expect(left_out(b, "abc2", why) && grepl(x[2], why) && !endsWith(why, ".") && a$status != 0 && is.null(a$table) && any(grepl(why, a$stderr, fixed = TRUE)), paste("3i: abc2 with the covariate", x[1], ":", why, "|", fail_text(b), "|", fail_text(a)))
+}
 # 3j. DApair_effectsize.R: the paired ttt spike-in as DAtest 2.8.0 on R 4.1.3 (5 runs, effect size 4)
 r <- spike_run("complete", "ttt", "5")
 want <- ref_es[ref_es$code == "ttt", ]
 expect(r$status == 0 && nrow(r$table) == 5 && identical(r$table$Method, want$Method) &&
        max(abs(as.matrix(r$table[, c("AUC", "FPR", "FDR", "Power")]) - as.matrix(want[, c("AUC", "FPR", "FDR", "Power")]))) < 1e-12 &&
        all(c("The paired variable has 20 levels", "ttt: 5 of 5 spike-in runs scored.") %in% c(r$stdout, r$stderr)), paste("3j:", fail_text(r)))
+#     with the effect size 1 nothing is spiked. Four pairs cannot give wil a p-value below 0.125, so it finds nothing in any run, which is right
+r <- spike_run("four", "wil", extra = c("-e", "1"))
+expect(r$status == 0 && nrow(r$table) == 2 && all(r$table$AUC == 0.5) && all(r$table[c("FPR", "FDR", "Power")] == 0), paste("3j: wil with the effect size 1:", paste(unlist(r$table), collapse = ", "), fail_text(r)))
 # 3k. the spike-in on incomplete pairs uses the 16 subjects with samples in both groups, and prints the same design lines
 r <- spike_run("missing", "ttt", "1")
 expect(r$status == 0 && all(c("The paired variable has 16 levels", "ttt: 1 of 1 spike-in runs scored.", format(dm)) %in% c(r$stdout, r$stderr)),

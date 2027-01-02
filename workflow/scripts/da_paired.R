@@ -50,6 +50,9 @@
   spe  = "spe correlates abundance with a numeric variable, and paired_diff compares two groups",
   pea  = "pea correlates abundance with a numeric variable, and paired_diff compares two groups"
 )
+# Those with which paired_diff does not start, as with .removed_codes and with a code that does not exist (check_da_codes() in
+# rules/DAtest_pair.smk). With the other refused codes it runs, and its ranking leaves them out:
+.paired_no_start <- c("kru", "lrm", "llm", "llm2")
 # Refused codes that still work in DA_tests (diff compares two groups without pairing):
 .paired_unpaired_ok <- c("adx", "bay", "ere", "ere2", "msf", "qpo", "znb", "zpo")
 # The R package each built-in code needs (checked in the job scripts, where DAtest's environment is in use):
@@ -267,9 +270,13 @@ paired_stop_message <- function(code, d, problems) {
          paste(problems, collapse = ".\n  - "), ".\nWhat to do: ", todo, ".")
 }
 
-# In the job scripts, after the design lines: stop with the reason, or print the WARNING lines.
-paired_check_job <- function(code, d) {
-  msg <- paired_stop_message(code, d, paired_problems(code, d))
+# In the job scripts, after the design lines: stop with the reason, or print the WARNING lines. In the spike-in step (scoring),
+# DAtest leaves a method out that it does not run with pairs or on so few subjects, and ranks the others: there, such a method
+# cannot be scored (stop_unscored()), which is no error. An unknown code, or too few pairs for any method, is one.
+paired_check_job <- function(code, d, scoring = FALSE) {
+  problems <- paired_problems(code, d)
+  if (scoring && length(problems) && (code %in% names(.paired_refused) || code %in% .paired_mixed && d$n_paired >= 2)) stop_unscored(paste(problems, collapse = "; "))
+  msg <- paired_stop_message(code, d, problems)
   if (!is.null(msg)) stop(msg, call. = FALSE)
   for (note in paired_notes(code, d)) message("WARNING: ", note, ".")
   invisible(TRUE)
@@ -410,7 +417,7 @@ paired_check_results <- function(res, code) {
   invisible(TRUE)
 }
 
-paired_check_table <- function(tab, code, runs) {
+paired_check_table <- function(tab, code, runs, effect_size = NA) {
   tab <- as.data.frame(tab)
   need <- c("Method", "AUC", "FPR", "FDR", "Power", "Run")
   if (!all(need %in% colnames(tab)) || nrow(tab) == 0)
@@ -420,7 +427,7 @@ paired_check_table <- function(tab, code, runs) {
   if (length(unique(tab$Method)) > 1) message("WARNING: ", code, " has more than one Method label (",
                                              paste(unique(tab$Method), collapse = "; "), "); the plots show each label as a method.")
   flat <- tab$AUC == 0.5 & tab$Power == 0 & tab$FPR == 0 & tab$FDR == 0
-  if (isTRUE(all(flat))) {
+  if (isTRUE(all(flat)) && !isTRUE(effect_size == 1)) {   # with the effect size 1 nothing is spiked, and a method that finds nothing is right
     msg <- paste0(code, " gave the same p-value for every feature in all ", nrow(tab), " spike-in runs (AUC 0.5, Power 0, ",
                   "FPR 0, FDR 0): it tested nothing, and its score of 0 would rank above methods that work.")
     if (code %in% .paired_formula_codes) stop(msg, " The paired t-test repair did not reach DAtest's tests (they must run ",

@@ -4,7 +4,7 @@ set.seed(1234)
 
 suppressWarnings(suppressMessages(library("optparse")))
 
-# FALAPhyl custom DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP) and the paired-design rules
+# The spike-in step, FALAPhyl's own DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP) and the paired-design rules
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 scripts_dir = if (length(here)) dirname(normalizePath(here)) else "workflow/scripts"
 source(file.path(scripts_dir, "da_custom_methods.R"))
@@ -38,10 +38,11 @@ mymethod = opt$thetest
 runs = paired_runs(opt$runs)
 effectSize = as.numeric(opt$effectsize)
 
-# Paired design (subjects with samples in both groups of this comparison) and the method's verdict, before DAtest loads
+# Paired design (subjects with samples in both groups of this comparison) and the method's verdict, before DAtest loads. A method
+# that cannot be scored on this design or table gets a file that says why, and the ranking goes on without it (da_scored())
 d = paired_read_design(opt$input, opt$mapping, opt$category, opt$subjectID)
 message(paste(format(d), collapse = "\n"))
-paired_check_job(mymethod, d)
+da_scored(mymethod, opt$output, paired_check_job(mymethod, d, scoring = TRUE))
 if (!mymethod %in% names(falaphyl_custom_methods)) paired_check_packages(mymethod)
 
 suppressWarnings(suppressMessages(library("DAtest")))
@@ -64,19 +65,19 @@ subject = d$subject
 if (mymethod %in% .paired_formula_codes) paired_repair_ttests()
 
 set.seed(1234)   # the spike-ins do not depend on how many random numbers loading the packages used
-if (mymethod %in% names(falaphyl_custom_methods)) {
+tab = da_scored(mymethod, opt$output, if (mymethod %in% names(falaphyl_custom_methods)) {
   if (mymethod %in% c("abc2", "abc2r")) for (f in c("model_utils.R", "ancombc2_formula.R")) source(file.path(scripts_dir, f))   # abc2's covariates
   a = abc2_job(mymethod, opt$abc2, opt$abc2_mapping, df, vec, split(d$samples[d$keep], d$unit), opt$category, d$comparison, subject)
-  tab = run_custom_testDA(a$df, a$vec, mymethod, effectSize, paired = a$subject, R = runs, covars = a$covars, options = a$options)
+  run_custom_testDA(a$df, a$vec, mymethod, effectSize, paired = a$subject, R = runs, covars = a$covars, options = a$options)
 } else {
   final = tryCatch(
-    testDA(df, predictor = vec, paired = subject, tests = c("kru", mymethod), effectSize = effectSize, R = runs, cores = 1),
+    run_datest_testDA(df, vec, mymethod, effectSize, paired = subject, R = runs),
     error = function(e) {
       if (grepl("No tests to run", conditionMessage(e), fixed = TRUE)) stop(paired_no_tests_message(mymethod), call. = FALSE)
       stop(e)
     })
   paired_check_results(final, mymethod)
-  tab = final$table
-}
-tab = paired_check_table(tab, mymethod, runs)
+  final$table
+})
+tab = paired_check_table(tab, mymethod, runs, effectSize)
 write_tsv(as.data.frame(tab), opt$output)

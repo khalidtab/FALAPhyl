@@ -195,8 +195,10 @@ betapart_permutations: # How many permutations to create?
 # them); DAtest re-adjusts the added methods' raw p-values with BH, so abc2's
 # sensitivity filter (passed_ss) and the methods' own q-values apply in the
 # per-comparison diff tables, not in this spike-in evaluation.
-# If an added method fails in a spike-in run, that run is dropped (WARNING in the
-# log); if it fails in every run, the job stops with the method's own error.
+# If a method fails in a spike-in run, that run is dropped (WARNING in the log).
+# If it fails in every run, the ranking goes on without it, and the plots name it
+# with the reason. erq2, ere2 and ds2x need at least one taxon that every sample
+# has.
 #
 # DAtest's codes kru, lrm, llm and llm2 are not in this list: its spike-in cannot
 # rank them when two groups are compared, and every comparison here has two.

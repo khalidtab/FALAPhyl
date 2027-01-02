@@ -63,6 +63,7 @@ if ( as.numeric(opt$minsample)==0 && as.numeric(opt$minread)==0 && as.numeric(op
 }
 
 if (mymethod %in% .paired_formula_codes) paired_repair_ttests()
+if (mymethod == "sam") da_repair_sam()
 
 set.seed(1234)
 if (mymethod %in% names(falaphyl_custom_methods)) {

@@ -1,7 +1,8 @@
-# Differential-abundance methods that FALAPhyl runs inside DAtest (as DAtest "zzz" methods).
+# Differential-abundance methods that FALAPhyl runs inside DAtest (as DAtest "zzz" methods), and the spike-in step that scores
+# these and DAtest's own methods.
 #
 # Sourced by DA_test.R, DA_effectsize.R, DApair_test.R, DApair_effectsize.R, DApaired_test.R
-# and testDA_subject.R. Built-in DAtest codes do not use this file. DApair_design.R sources it too, in the
+# and testDA_subject.R, and by DA_plot.R and DA_dunn.R. DApair_design.R sources it too, in the
 # checkpoint makeBiomForEffectSizePaired, which runs on R 3.6.3 (the phyloseq_vegan_tidyverse environment):
 # this file must parse there, so no native pipe, backslash lambda or raw string (see da_paired.R's header;
 # tests/test_da_paired.R part 4a checks it).
@@ -14,6 +15,7 @@
 #
 # run_custom_DA(df, vec, code, paired, covars, options)              -> the per-feature table for one method
 # run_custom_testDA(df, vec, code, effectSize, paired, R, covars, options) -> AUC/FPR/FDR/Power per spike-in run (R runs)
+# run_datest_testDA(df, vec, code, effectSize, paired, R)           -> the same for one of DAtest's own methods, as testDA()'s list
 # covars: DAtest's covariates (abc2 and abc2r use them); options: abc2_options() (abc2 and abc2r only).
 #
 # Method packages are loaded only when their method runs, so built-in-only runs do not need them.
@@ -59,10 +61,66 @@ da_adx_sign <- function(res, vec) {
   res
 }
 
+# SAMseq (sam) ranks the samples of each taxon with a sort of its own, which compares partly in single precision. It never ends when
+# some of the numbers are the same in single precision only (samr 3.0.1), and the job would run forever. R's rank() gives the same ranks.
+da_repair_sam <- function() {
+  if (!requireNamespace("samr", quietly = TRUE) || !exists("rankcol", envir = asNamespace("samr"), inherits = FALSE)) return(invisible(FALSE))
+  ns <- asNamespace("samr")
+  unlockBinding("rankcol", ns)
+  assign("rankcol", function(x) {
+    if (!all(is.finite(x))) stop("SAMseq estimates a sequencing depth of 0 for a sample of this table, so it cannot rank the samples", call. = FALSE)
+    matrix(as.integer(apply(x, 2, rank, ties.method = "first")), nrow(x), ncol(x))
+  }, envir = ns)
+  lockBinding("rankcol", ns)
+  invisible(TRUE)
+}
+
 # Stop on DA codes that FALAPhyl no longer supports.
 check_da_method <- function(code) {
   if (code %in% names(.removed_codes)) stop(.removed_codes[[code]], call. = FALSE)
   invisible(TRUE)
+}
+
+# ---- Methods that cannot be scored ---------------------------------------------------------------------------------------
+# DAtest ranks the methods that work on a table and leaves out the others. FALAPhyl scores each method in a job of its own, so
+# the job of a method that cannot be scored ends without an error, and its file has one row without numbers and the reason in
+# the column left_out. DA_plot.R and DA_dunn.R leave the method out of the ranking and name it.
+
+# The error of a method that cannot be scored on this table or design. A fault of the computer or of the installation says
+# nothing about the method: it stays an ordinary error, so that Snakemake tries the job again (--retries).
+.machine_fault <- function(msg) grepl(paste0("cannot allocate|could not (re-)?allocate|allocation fail|bad_alloc|out of memory|memory exhausted|memory limit of|stack usage|cannot fork|",
+                                             "no space left|disk quota|input/output error|cannot open|writing to connection|",
+                                             "there is no package called|packages? required|is not installed|is being loaded, but|unable to load shared object|lazy-load database"), msg, ignore.case = TRUE)
+stop_unscored <- function(...) {
+  msg <- paste0(...)
+  stop(structure(class = c(if (!.machine_fault(msg)) "da_unscored", "error", "condition"), list(message = msg, call = NULL)))
+}
+
+# The message of an error as one line of text, whatever the package made of it
+.error_text <- function(e) {
+  msg <- trimws(gsub("[[:space:]]+", " ", paste(iconv(as.character(conditionMessage(e)), sub = "?"), collapse = " ")))
+  if (nzchar(msg)) msg else "no error message (see the log above)"
+}
+
+# The value of expr. When the method cannot be scored (stop_unscored()), its file is written and the job ends here.
+da_scored <- function(code, output, expr) tryCatch(expr, da_unscored = function(e) {
+  reason <- gsub("\"", "'", trimws(gsub("[[:space:]]+", " ", conditionMessage(e))), fixed = TRUE)   # one line, and no double quotes in the table
+  reason <- sub(paste0("^", code, ":? "), "", sub("\\.$", "", reason))   # the method's name stands before the reason
+  message("NOTE: ", code, " is left out of the ranking: ", reason, ".")
+  tab <- data.frame(Method = code, AUC = NA, FPR = NA, FDR = NA, Power = NA, Run = NA, left_out = reason, stringsAsFactors = FALSE)
+  utils::write.table(tab, output, sep = "\t", quote = FALSE, row.names = FALSE)
+  quit(save = "no", status = 0)
+})
+
+# The methods that the table of the ranking (AUC_FDR_Power.txt) has with a reason in left_out, as lines of text: the method, the
+# comparisons and the reason. NULL when there is none.
+da_left_out_lines <- function(tab) {
+  if (!"left_out" %in% colnames(tab)) return(NULL)
+  tab <- unique(as.data.frame(tab)[!is.na(tab$left_out), c("test_type", "comparison", "left_out")])
+  if (!nrow(tab)) return(NULL)
+  key <- paste(tab$test_type, tab$left_out, sep = "\n")
+  c("Left out of the ranking, because they could not be scored:",
+    vapply(unique(key), function(k) paste0("  ", tab$test_type[key == k][1], " in ", paste(tab$comparison[key == k], collapse = ", "), ": ", tab$left_out[key == k][1]), "", USE.NAMES = FALSE))
 }
 
 # Shared input preparation. Feature and sample names are replaced by safe ids (F1.., S1..) so that
@@ -217,9 +275,9 @@ abc2_covariates <- function(formula, mapping_file, units, group_col, comparison)
     multi <- which(lengths(vals) > 1)
     if (length(multi)) {
       j <- multi[1]
-      stop("abc2's covariate ", v, " differs between ", paste(units[[j]], collapse = ", "), ", the samples that paired_diff sums into one sample ",
-           "(values ", paste(vals[[j]], collapse = ", "), "). abc2 cannot give the summed sample one value: use covariates that are constant ",
-           "within each subject and group, or remove the extra samples (", where, ").", call. = FALSE)
+      stop_unscored("abc2's covariate ", v, " differs between ", paste(units[[j]], collapse = ", "), ", the samples that paired_diff sums into one sample ",
+                    "(values ", paste(vals[[j]], collapse = ", "), "). abc2 cannot give the summed sample one value: use covariates that are constant ",
+                    "within each subject and group, or remove the extra samples (", where, ").")
     }
     um[[v]] <- vapply(vals, function(z) if (is.na(z[1])) NA_character_ else as.character(z[1]), "")
     if (is.numeric(map[[v]])) um[[v]] <- as.numeric(um[[v]])
@@ -742,8 +800,8 @@ abc2_job <- function(code, json, mapping_file, df, vec, units, group_col, compar
     small <- table(out$vec)
     small <- small[small < 2]
     if (length(small) || nlevels(out$vec) < 2)
-      stop("abc2: after leaving out samples with missing covariates, ", comparison, " has ", if (length(small)) paste(small, "sample(s) of", names(small), collapse = " and ") else "one group",
-           "; abc2 needs at least 2 in each group (config key abc2: covariates).", call. = FALSE)
+      stop_unscored("abc2: after leaving out samples with missing covariates, ", comparison, " has ", if (length(small)) paste(small, "sample(s) of", names(small), collapse = " and ") else "one group",
+                    "; abc2 needs at least 2 in each group (config key abc2: covariates).")
   }
   out$covars <- cv$covars
   out$options$cov_labels <- cv$labels          # cov1_ = age, ...: for ANCOM-BC2's messages
@@ -1334,9 +1392,7 @@ run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options =
 # to every zzz method.
 #
 # kru runs alongside the custom method. testDA() skips its pruneTests() step when "zzz" is among the
-# tests, so kru stays even for a two-level predictor (every pairwise comparison FALAPhyl makes). The
-# built-in codes are not like this: for them DA_effectsize.R and DApair_effectsize.R call
-# testDA(tests = c("kru", code)), and pruneTests() drops kru for a two-level predictor, so they run alone.
+# tests, so kru stays even for a two-level predictor (every pairwise comparison FALAPhyl makes).
 # DAtest turns an error in one run of one test into a NULL result and drops it, but a run with no
 # surviving test at all makes testDA itself abort ("task N failed - non-numeric argument to binary
 # operator"). With kru present, a run where the custom method failed simply has no row for it. The kru
@@ -1347,7 +1403,7 @@ run_custom_DA <- function(df, vec, code, paired = NULL, covars = NULL, options =
 # in this R process, where the wrapper's `<<-` updates land: the failure reports, and `labels`, the
 # method's own Method labels, which decide the rows that are kept. Under a parallel backend those
 # updates would happen in the workers: failures would go unreported, `labels` would stay empty, and
-# every row would be dropped (the job would then stop with "failed in all 0 spike-in runs").
+# every row would be dropped (the method would then be left out with "failed in all 0 spike-in runs").
 run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL, R = 20, covars = NULL, options = NULL) {
   check_da_method(code)
   if (!code %in% names(falaphyl_custom_methods)) stop("Unknown custom DA method: ", code, call. = FALSE)
@@ -1365,8 +1421,7 @@ run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL, R = 20, 
       labels <<- union(labels, as.character(r$Method[1]))
       r
     }, error = function(e) {
-      msg <- conditionMessage(e)
-      if (!nzchar(trimws(msg))) msg <- "no error message (see the log above)"
+      msg <- .error_text(e)
       errors <<- c(errors, msg)
       # leading newline: DAtest's progress bar leaves the cursor mid-line
       message("\nWARNING: ", code, " failed in spike-in run ", calls, " (", msg, "); DAtest drops this run.")
@@ -1384,13 +1439,77 @@ run_custom_testDA <- function(df, vec, code, effectSize, paired = NULL, R = 20, 
   tab <- as.data.frame(res$table)
   tab <- tab[tab$Method %in% labels, , drop = FALSE]
   if (nrow(tab) == 0) {
-    stop(code, " failed in all ", calls, " spike-in runs; first error: ",
-         if (length(errors)) errors[1] else "unknown (no error was caught)", call. = FALSE)
+    fault <- errors[.machine_fault(errors)]   # in any of the runs: the job is tried again
+    stop_unscored(code, " failed in all ", calls, " spike-in runs; ", if (!length(fault)) "first ", "error: ", c(fault, errors, "unknown (no error was caught)")[1])
   }
+  if (effectSize == 1) tab$Power <- 0   # see run_datest_testDA()
   if (length(errors)) {
     message("WARNING: ", code, " failed in ", length(errors), " of ", calls,
             " spike-in runs; the table has ", nrow(tab), " runs.")
   }
   rownames(tab) <- NULL
   tab
+}
+
+# Spike-in evaluation of one of DAtest's own methods: the list that testDA() gives, its table and results with this method only.
+# The numbers are those of testDA(df, vec, paired, tests = code, effectSize, R, cores = 1). Three things differ:
+#  - testDA() stops when a run has no method that works ("task 7 failed"), so a method that runs alone may not fail in a single
+#    run. A companion runs beside it, which gives every taxon p = 1 and draws no random numbers; its rows are taken out again.
+#  - DAtest does not show the errors of its methods. A copy of testDA() finds the method in an environment of its own, where a
+#    wrapper sends each error to the log. testDA() then drops the run, as it does for every method.
+#  - With the effect size 1 nothing is spiked, so there is nothing to find. testDA() gives the first method of a run the power 0 and
+#    the others none, which takes away their scores. Here every method has the power 0.
+# cores = 1 is required, as in run_custom_testDA().
+# erq2, ere2 and ds2x normalize the samples with the taxa that every sample has. Without such a taxon they stop ("offsets must be
+# finite values", "every gene contains at least one zero").
+.needs_full_taxon <- c("ds2x", "ere2", "erq2")
+run_datest_testDA <- function(df, vec, code, effectSize, paired = NULL, R = 20) {
+  check_da_method(code)
+  ns <- asNamespace("DAtest")
+  fun <- paste0("DA.", code)
+  # DAtest's own list of its methods. mva has to be asked for, and DA.anova, DA.zzz and the like are no methods
+  if (!code %in% c(eval(formals(DAtest::testDA)$tests), "mva")) stop("'", code, "' is not a method code of DAtest.", call. = FALSE)
+  # testDA() leaves out the codes that do not suit the design, the table or the installed packages, but not with a companion
+  suits <- function(zeros) length(get("pruneTests", envir = ns)(code, vec, paired, NULL, TRUE, FALSE, zeros)) > 0
+  m <- as.matrix(df)
+  if (!suits(any(m[rowSums(m) > 0, ] == 0))) {
+    if (suits(TRUE)) stop_unscored(code, " needs a table with zeros, and this one has none")
+    stop("No tests to run! DAtest does not score ", code, " on this comparison, or its R package is not installed.", call. = FALSE)
+  }
+  if (code == "sam") da_repair_sam()
+  calls <- 0
+  errors <- character()
+  gaps <- logical()   # for each run that failed: TRUE when its table has no taxon that every sample has
+  env <- new.env(parent = ns)
+  env[[fun]] <- function(...) {
+    calls <<- calls + 1
+    tryCatch(get(fun, envir = ns)(...), error = function(e) {
+      msg <- .error_text(e)
+      errors <<- c(errors, msg)
+      gaps <<- c(gaps, !any(rowSums(..1 == 0) == 0))
+      message("\nWARNING: ", code, " failed in spike-in run ", calls, " (", msg, "); DAtest drops this run.")
+      stop(e)
+    })
+  }
+  companion <- "companion of the method"
+  always <- function(count_table, predictor, paired = NULL, covars = NULL) data.frame(Feature = rownames(count_table), pval = 1, Method = companion, stringsAsFactors = FALSE)
+  spike <- DAtest::testDA
+  environment(spike) <- env
+  res <- spike(df, predictor = vec, paired = paired, tests = c(code, "zzz"), args = list(zzz = list(FUN = always)),
+               cores = 1, effectSize = effectSize, R = R)
+  fault <- errors[.machine_fault(errors)]
+  if (length(fault)) stop(code, " failed in ", length(errors), " of ", calls, " spike-in runs: ", fault[1], call. = FALSE)
+  tab <- as.data.frame(res$table)
+  tab <- tab[tab$Method != companion, , drop = FALSE]
+  if (!nrow(tab)) {
+    if (code %in% .needs_full_taxon && length(gaps) && all(gaps)) stop_unscored(code, " needs at least one taxon that every sample has, and the spike-in tables have none")
+    stop_unscored(code, " failed in all ", calls, " spike-in runs; first error: ", if (length(errors)) errors[1] else "unknown (no error was caught)")
+  }
+  if (effectSize == 1) tab$Power <- 0
+  worked <- length(unique(tab$Run))
+  if (worked < calls) message("WARNING: ", code, " failed in ", calls - worked, " of ", calls, " spike-in runs; the table has ", worked, " runs.")
+  rownames(tab) <- NULL
+  res$table <- tab
+  res$results <- lapply(res$results, function(r) r[names(r) != "zzz"])
+  res
 }

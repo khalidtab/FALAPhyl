@@ -2,12 +2,13 @@
 
 # paired_diff, design check. Run by the checkpoint makeBiomForEffectSizePaired after pairwise_biom.R has written the
 # comparisons ({A}!{B}.tsv and .txt) of one group, before any DA job. It
-#   - writes the paired design of each comparison, and the jobs that will stop (with why), to --output, and prints it;
+#   - writes the paired design of each comparison, the methods that its ranking leaves out and the codes with which paired_diff
+#     does not start (with why), to --output, and prints it;
 #   - removes from --dir the comparisons it does not analyse ("Not analysed"): those with fewer than 2 subjects with
 #     samples in both groups, and those with samples that have no group value (pairwise_biom.R makes "A!" of them);
 #   - stops when --tests has no code, when the subject column is unusable (not given, not in the mapping file, or with no
 #     value for any sample), or no comparison of the group is left.
-# It does not stop for a method that cannot run on a comparison: that job stops on its own, and the others run.
+# It does not stop for a method that cannot run on a comparison: the ranking goes on without it, and the others run.
 
 suppressWarnings(suppressMessages(library("optparse")))
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
@@ -39,13 +40,16 @@ refused = codes[vapply(codes, function(code) code %in% c(names(.removed_codes), 
                                               !code %in% paired_codes(), logical(1))]
 lines = c(paste0("paired_diff design for ", opt$category, " (subject column ", opt$subjectID, ")"),
           paste0("Methods (paired_DA_tests): ", paste(codes, collapse = ", ")))
-for (code in refused) lines = c(lines, paste0("Will stop in every comparison: ", code, ", because ", paired_problems(code, NULL)[1], "."))
+no_start = setdiff(refused, setdiff(names(.paired_refused), .paired_no_start))
+for (code in refused) lines = c(lines, paste0(if (code %in% no_start) "Remove from paired_DA_tests: " else "Left out of the ranking in every comparison: ",
+                                              code, ", because ", paired_problems(code, NULL)[1], "."))
 lines = c(lines, "")
+ranked = FALSE
 for (d in designs[analysable]) {
   lines = c(lines, format(d))
   for (code in setdiff(codes, refused)) {
     problems = paired_problems(code, d)
-    if (length(problems)) lines = c(lines, paste0("  Will stop: ", code, ", because ", paste(problems, collapse = "; "), "."))
+    if (length(problems)) lines = c(lines, paste0("  Left out of the ranking: ", code, ", because ", paste(problems, collapse = "; "), ".")) else ranked = TRUE
     for (note in paired_notes(code, d)) lines = c(lines, paste0("  WARNING for ", code, ": ", note, "."))
   }
   lines = c(lines, "")
@@ -88,11 +92,14 @@ if (!any(analysable)) {
        ", for example with --config 'group=[\"<column>\"]' naming only such columns; diff compares ", opt$category,
        " between subjects.", call. = FALSE)
 }
-stopping = any(grepl("Will stop", lines, fixed = TRUE))
-lines = c(lines, if (stopping) paste0("The jobs marked 'Will stop' end with this reason and what to do in their logs; the other ",
-                                      "methods run, but the plots and the Dunn test of ", opt$category, " need every listed ",
-                                      "method, so they wait until paired_DA_tests is fixed.") else
-                                        "Every listed method can run on every analysed comparison.")
+left = any(grepl("^ *Left out of the ranking", lines))
+lines = c(lines,
+          if (left && ranked) paste("With --keep-going, the ranking goes on without the methods that are left out of it, and its plots name them. Their own tests of your data",
+                                    "stop, with this reason and what to do in their logs, so paired_diff ends with an error."),
+          if (left && !ranked) paste("None of the listed methods can be ranked, so there will be no ranking and no plots, and their own tests of your data stop.",
+                                     "List a method that fits in paired_DA_tests, for example wil."),
+          if (length(no_start)) "paired_diff does not start before the codes marked 'Remove from paired_DA_tests' are out of that list.",
+          if (!left && !length(no_start)) "Every listed method fits the design of every analysed comparison.")
 writeLines(lines, opt$output)
 message(paste(lines, collapse = "\n"))
 for (cmp in skipped) invisible(file.remove(file.path(opt$dir, paste0(cmp, c(".tsv", ".txt")))))

@@ -173,6 +173,7 @@ if (mymethod == "lia"){
   final=DA.qua(df, predictor = vec)
   
 } else if (mymethod == "sam") {
+  da_repair_sam()
   final=DA.sam(df, predictor = vec) 
   
 } else if (mymethod == "ttt") {

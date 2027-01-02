@@ -18,6 +18,9 @@ option_list = list(
   make_option(c("-c", "--comparisons"), type="character", default=NULL, help="The comparisons to read, <levelA>!<levelB>, separated by / (which no file name can have). Without it, every comparison is read", metavar="Comparisons")
 );
 
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "da_custom_methods.R"))   # da_left_out_lines()
+
 opt_parser = OptionParser(option_list=option_list);
 opt = parse_args(opt_parser);
 
@@ -158,12 +161,42 @@ theTestFiles = lapply(typesOfTests, theTestTables) %>%
   bind_rows() %>%
   mutate(score = (AUC - 0.5) * Power - FDR)
 
+# A method that could not be scored has one row without numbers and the reason in the column left_out (da_scored() in
+# da_custom_methods.R). The comparison is ranked without it, also when only one effect size has no score: the means of the methods are
+# compared over the same effect sizes. left_out then gives the reason in each of its rows, and the log and the plots name the method.
+ranked = theTestFiles
+panels = comparisons                         # the comparisons with a method that is ranked
+everywhere = unique(theTestFiles$Method)     # the methods that are ranked in all of them: they get the mean over the comparisons
+leftOutNote = NULL
+if ("left_out" %in% names(theTestFiles)) {
+  theTestFiles = theTestFiles[c(setdiff(names(theTestFiles), "left_out"), "left_out")]
+  why = theTestFiles$left_out
+  one = paste(theTestFiles$test_type, theTestFiles$comparison, sep = "\n")   # one method in one comparison
+  for (k in unique(one[!is.na(why)])) {
+    rows = which(one == k & !is.na(why))
+    rows = rows[order(theTestFiles$effect_size[rows])]
+    sizes = split(theTestFiles$effect_size[rows], factor(why[rows], unique(why[rows])))
+    theTestFiles$left_out[one == k] = if (length(sizes) == 1 && length(rows) == sum(one == k)) names(sizes) else
+      paste0("at effect size", ifelse(lengths(sizes) > 1, "s ", " "), vapply(sizes, paste, "", collapse = ", "), ": ", names(sizes), collapse = "; ")
+  }
+  leftOutNote = da_left_out_lines(theTestFiles)
+  message(paste(c("", paste("NOTE:", leftOutNote[1]), leftOutNote[-1]), collapse = "\n"))
+  ranked = theTestFiles[is.na(theTestFiles$left_out), names(theTestFiles) != "left_out"]
+  if (nrow(ranked) == 0) stop(if (all(is.na(theTestFiles$score))) "No method could be scored" else "No method has a score at every effect size",
+                              ", so there is nothing to rank. The lines above give the reasons.", call. = FALSE)
+  panels = unique(ranked$comparison)
+  partly = ranked$test_type %in% theTestFiles$test_type[!is.na(theTestFiles$left_out) & theTestFiles$comparison %in% panels]
+  everywhere = unique(ranked$Method[!partly])
+  leftOutNote = c("", strwrap(leftOutNote, width = 115, exdent = 4),
+                  if (any(partly)) "Only the methods that are ranked in every panel have a black triangle.")
+}
+
 
 ###### Functions ######
 plotAUC = function(){
 
 # Ensure effect size is factor for legend/transparency
-theTestFiles <- theTestFiles %>%
+theTestFiles <- ranked %>%
   mutate(effect_size_factor = as.factor(effect_size))
 
 # Create numeric Method for x-axis manipulation
@@ -176,6 +209,7 @@ theTestFiles <- theTestFiles %>%
 
 # Global means per method, to be nudged right
 global_meansAUC <- theTestFiles %>%
+  filter(Method %in% everywhere) %>%
   group_by(Method, Method_numeric) %>%
   summarise(GlobalMean = mean(AUC, na.rm = TRUE), .groups = "drop") %>%
   mutate(Method_nudged = Method_numeric + 0.4)
@@ -222,13 +256,13 @@ AUC <- ggplot(theTestFiles, aes(x = Method_numeric, y = AUC)) +
     x = "Method",
     y = "AUC",
     alpha = "Effect Size",
-    caption = paste(
+    caption = paste(c(
       "• Black dots: individual AUCs (transparency = effect size)",
       "• Blue circles: per-effect-size means (transparency = effect size)",
       "• Black triangles: global mean across comparisons (nudged)",
       "• Dashed red line = AUC = 0.5 = random performance, means spiked features are randomly spread with non-spiked.",
       "Therefore, we want an AUC as high as possible. That is, spiked features should have low p-values (ie they have been identified)",
-      sep = "\n"
+      leftOutNote), collapse = "\n"
     )
   ) +
   
@@ -244,7 +278,7 @@ return(AUC)
 plotPower = function(){
   #### POWER ####
   # Ensure effect size is factor for alpha/transparency
-  theTestFiles <- theTestFiles %>%
+  theTestFiles <- ranked %>%
     mutate(effect_size_factor = as.factor(effect_size))
   
   # Create numeric mapping for Method
@@ -257,6 +291,7 @@ plotPower = function(){
   
   # Global mean Power per method
   global_meansPower <- theTestFiles %>%
+    filter(Method %in% everywhere) %>%
     group_by(Method, Method_numeric) %>%
     summarise(GlobalMean = mean(Power, na.rm = TRUE), .groups = "drop") %>%
     mutate(Method_nudged = Method_numeric + 0.4)
@@ -300,13 +335,13 @@ plotPower = function(){
       x = "Method",
       y = "Power",
       alpha = "Effect Size",
-      caption = paste(
+      caption = paste(c(
         "• Black dots: individual Power values (transparency = effect size)",
         "• Green circles: per-effect-size means (jittered + nudged)",
         "• Black triangles: global mean across all comparisons (nudged)",
         "• Power is the proportion of spiked features that are significant after multiple p-value corrections.",
         "The higher the power, the better.",
-        sep = "\n"
+        leftOutNote), collapse = "\n"
       )
     ) +
     
@@ -323,7 +358,7 @@ plotPower = function(){
 plotFDR = function(){
   #### FDR ####
   # Ensure effect size is a factor for alpha/transparency
-  theTestFiles <- theTestFiles %>%
+  theTestFiles <- ranked %>%
     mutate(effect_size_factor = as.factor(effect_size))
   
   # Numeric x-axis for method
@@ -335,6 +370,7 @@ plotFDR = function(){
   
   # Global FDR means per method
   global_meansFDR <- theTestFiles %>%
+    filter(Method %in% everywhere) %>%
     group_by(Method, Method_numeric) %>%
     summarise(GlobalMean = mean(FDR, na.rm = TRUE), .groups = "drop") %>%
     mutate(Method_nudged = Method_numeric + 0.4)
@@ -378,13 +414,13 @@ plotFDR = function(){
       x = "Method",
       y = "False Discovery Rate (FDR)",
       alpha = "Effect Size",
-      caption = paste(
+      caption = paste(c(
         "• Black dots: individual FDR values (transparency = effect size)",
         "• Maroon circles: per-effect-size means (jittered + nudged)",
         "• Black triangles: global mean across comparisons (nudged)",
         "• FDR is the proportion of significant features that were NOT spiked (after multiple comparison adjustment) and therefore shouldn't be significant",
         "• Lower is better — high FDR indicates false positives",
-        sep = "\n"
+        leftOutNote), collapse = "\n"
       )
     ) +
     
@@ -401,7 +437,7 @@ plotFDR = function(){
 plotScore = function(){
   #### SCORE ####
   # Ensure effect size is a factor for alpha/transparency
-  theTestFiles <- theTestFiles %>%
+  theTestFiles <- ranked %>%
     mutate(effect_size_factor = as.factor(effect_size))
   
   # Numeric mapping for Method axis
@@ -413,6 +449,7 @@ plotScore = function(){
   
   # Global mean scores per method
   global_meansScore <- theTestFiles %>%
+    filter(Method %in% everywhere) %>%
     group_by(Method, Method_numeric) %>%
     summarise(GlobalMean = mean(score, na.rm = TRUE), .groups = "drop") %>%
     mutate(Method_nudged = Method_numeric + 0.4)
@@ -457,13 +494,13 @@ plotScore = function(){
       y = "Score",
       title = "Score",
       alpha = "Effect Size",
-      caption = paste(
+      caption = paste(c(
         "• Black dots: individual scores (transparency = effect size)",
         "• Orange circles: per-effect-size mean scores (jittered + nudged)",
         "• Black triangles: global mean score across comparisons (nudged)",
         "• Score = (AUC - 0.5) * Power - FDR",
         "• The higher the Score, the better the method is estimated to be",
-        sep = "\n"
+        leftOutNote), collapse = "\n"
       )
     ) +
     
@@ -490,18 +527,19 @@ gc()
 
 write_tsv(theTestFiles,opt$output)
 
-svg(opt$auc, width = 10, height = (10*length(comparisons)))
+svgHeight = 10*length(panels) + 0.15*length(leftOutNote)   # each line below the plots on the methods that are left out adds to it
+svg(opt$auc, width = 10, height = svgHeight)
 AUC
 dev.off()
 
-svg(opt$power,width = 10, height = (10*length(comparisons)))
+svg(opt$power,width = 10, height = svgHeight)
 Power
 dev.off()
 
-svg(opt$fdr,width = 10, height = (10*length(comparisons)))
+svg(opt$fdr,width = 10, height = svgHeight)
 FDR
 dev.off()
 
-svg(opt$score ,width = 10, height = (10*length(comparisons)))
+svg(opt$score ,width = 10, height = svgHeight)
 Score
 dev.off()

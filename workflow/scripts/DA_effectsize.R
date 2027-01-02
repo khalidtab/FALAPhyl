@@ -6,7 +6,7 @@ library("DAtest")
 library("tidyverse")
 suppressWarnings(suppressMessages(library("optparse")))	
 
-# FALAPhyl custom DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP)
+# The spike-in step, and FALAPhyl's own DA methods (abc2, abc2r, lin, ma3a, ma3p, zic, adxs, CPLM, ZICP, ZSCP, ZACP)
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
 source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "da_custom_methods.R"))
 
@@ -66,175 +66,12 @@ check_da_method(mymethod)
 
 effectSize = as.numeric(opt$effectsize)
 
-if (mymethod == "adx") {
-  final=testDA(df, predictor = vec,tests=c("kru","adx"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "aov") {
-  final=testDA(df, predictor = vec,tests=c("kru","aov"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "lao") {
-  final=testDA(df, predictor = vec,tests=c("kru","lao"), effectSize = effectSize, cores = 1)
-  
-  
-}  else if (mymethod == "lao2") {
-  final=testDA(df, predictor = vec,tests=c("kru","lao2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "bay") {
-  final=testDA(df, predictor = vec,tests=c("kru","bay"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "pea") {
-  final=testDA(df, predictor = vec,tests=c("kru","pea"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "spe") {
-  final=testDA(df, predictor = vec,tests=c("kru","spe"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ds2x") {
-  final=testDA(df, predictor = vec,tests=c("kru","ds2x"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ds2") {
-  final=testDA(df, predictor = vec,tests=c("kru","ds2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ere") {
-  final=testDA(df, predictor = vec,tests=c("kru","ere"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ere2") {
-  final=testDA(df, predictor = vec,tests=c("kru","ere2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "erq") {
-  final=testDA(df, predictor = vec,tests=c("kru","erq"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "erq2") {
-  final=testDA(df, predictor = vec,tests=c("kru","erq2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "fri") {
-  final=testDA(df, predictor = vec,tests=c("kru","fri"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "neb") {
-  final=testDA(df, predictor = vec,tests=c("kru","neb"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "poi") {
-  final=testDA(df, predictor = vec,tests=c("kru","poi"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "qpo") {
-  final=testDA(df, predictor = vec,tests=c("kru","qpo"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "znb") {
-  final=testDA(df, predictor = vec,tests=c("kru","znb"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "zpo") {
-  final=testDA(df, predictor = vec,tests=c("kru","zpo"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "lim") {
-  final=testDA(df, predictor = vec,tests=c("kru","lim"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "lli") {
-  final=testDA(df, predictor = vec,tests=c("kru","lli"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "lli2") {
-  final=testDA(df, predictor = vec,tests=c("kru","lli2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "vli") {
-  final=testDA(df, predictor = vec,tests=c("kru","vli"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "lrm") {
-  final=testDA(df, predictor = vec,tests=c("kru","lrm"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "llm") {
-  final=testDA(df, predictor = vec,tests=c("kru","llm"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "llm2") {
-  final=testDA(df, predictor = vec,tests=c("kru","llm2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "msf") {
-  final=testDA(df, predictor = vec,tests=c("kru","msf"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "zig") {
-  final=testDA(df, predictor = vec,tests=c("kru","zig"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "mva") {
-  final=testDA(df, predictor = vec,tests=c("kru","mva"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "per") {
-  final=testDA(df, predictor = vec,tests=c("kru","per"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "qua") {
-  final=testDA(df, predictor = vec,tests=c("kru","qua"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "sam") {
-  final=testDA(df, predictor = vec,tests=c("kru","sam"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ttt") {
-  final=testDA(df, predictor = vec,tests=c("kru","ttt"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ltt") {
-  final=testDA(df, predictor = vec,tests=c("kru","ltt"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ltt2") {
-  final=testDA(df, predictor = vec,tests=c("kru","ltt2"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "ttr") {
-  final=testDA(df, predictor = vec,tests=c("kru","ttr"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "wil") {
-  final=testDA(df, predictor = vec,tests=c("kru","wil"), effectSize = effectSize, cores = 1)
-  
-  
-}  else if (mymethod == "ttc") {
-  final=testDA(df, predictor = vec,tests=c("kru","ttc"), effectSize = effectSize, cores = 1)
-  
-  
-}  else if (mymethod == "lic") {
-  final=testDA(df, predictor = vec,tests=c("kru","lic"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "tta") {
-  final=testDA(df, predictor = vec,tests=c("kru","tta"), effectSize = effectSize, cores = 1)
-  
-  
-} else if (mymethod == "lia") {
-  final=testDA(df, predictor = vec,tests=c("kru","lia"), effectSize = effectSize, cores = 1)
-  
-} else if (mymethod %in% names(falaphyl_custom_methods)) {
+# A method that cannot be scored on this table gets a file that says why, and the ranking goes on without it (da_scored())
+tab = da_scored(mymethod, opt$output, if (mymethod %in% names(falaphyl_custom_methods)) {
   if (mymethod %in% c("abc2", "abc2r")) for (f in c("model_utils.R", "ancombc2_formula.R"))   # abc2's covariates
     source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", f))
   a = abc2_job(mymethod, opt$abc2, opt$abc2_mapping, df, vec, as.list(colnames(df)), category, sub("\\.tsv$", "", basename(opt$input)))
-  final = NULL
-  final$table = run_custom_testDA(a$df, a$vec, mymethod, effectSize, covars = a$covars, options = a$options)
-}
+  run_custom_testDA(a$df, a$vec, mymethod, effectSize, covars = a$covars, options = a$options)
+} else run_datest_testDA(df, vec, mymethod, effectSize)$table)
 
-write_tsv(as.data.frame(final$table),opt$output)
+write_tsv(as.data.frame(tab),opt$output)
