@@ -113,6 +113,15 @@ model_matrix <- function(rhs, map) {
   stats::model.matrix(stats::update(tt, ~ .), stats::model.frame(tt, map))
 }
 and_list <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1), collapse = ", "), "and", tail(x, 1))   # "a, b and c"
+# Names of taxa for a picture: the last two named ranks of a lineage ("g__Treponema; s__denticola"), unique. Other names stay as they are
+short_names <- function(x) {
+  lab <- vapply(strsplit(x, ";", fixed = TRUE), function(r) {
+    r <- trimws(r); r <- r[nzchar(r) & !grepl("^[A-Za-z0-9_]*__$", r)]
+    paste(tail(r, 2), collapse = "; ")
+  }, character(1))
+  lab[!nzchar(lab)] <- x[!nzchar(lab)]
+  make.unique(lab, sep = " #")
+}
 # The NOTE on columns that repeat others, which the fits leave out
 aliased_columns_note <- function(x) {
   many <- length(x) > 1

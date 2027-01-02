@@ -218,7 +218,9 @@ expect("# arm (dose) = 02 (case, n = 20) vs 01 (control, n = 20)" %in% r$header,
 expect("# 1 left out: not in the mapping file (61)" %in% r$header, paste("a sample without a line in the mapping file must be reported:", paste(r$header, collapse = " | ")))
 expect(identical(r$perf, perf), "the performance must be the same with other names")
 expect(identical(r$feat$feature, odd[match(feat$feature, rownames(counts))]) && identical(r$feat[2:8], feat[2:8]), "the features file must have the names of the table and the same weights")
-expect(in_plot(r, odd[g(3)]) && in_plot(r, odd[g(4)]) && in_plot(r, odd[g(9)]), "the interpretation plot must show the names of the table")
+last2 <- function(x) sub("^.*; ([^;]+; [^;]+)$", "\\1", x)   # the whole lineage runs over the last panel and off the page, so that no genus or species can be read
+expect(all(last2(odd[g(3)]) != odd[g(3)], in_plot(r, last2(odd[g(3)])), in_plot(r, last2(odd[g(4)])), in_plot(r, last2(odd[g(9)]))), "the interpretation plot must show the names of the table, by their last two ranks")
+expect(!in_plot(r, odd[g(3)]), "the interpretation plot must not show the whole lineage")
 expect(in_plot(r, "probing depth") && !in_plot(r, "condition color"), "the interpretation plot must leave out the colour columns, and only these")
 # ...feature names that look like numbers are names, too: 0001 is not 1, and 1.1 and 1.10 are two features
 writeLines(c("#OTU ID\t1\t2", "0001\t5\t0", "1.1\t3\t4", "1.10\t2\t1"), out("num.tsv"))

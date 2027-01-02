@@ -781,14 +781,6 @@ for (tm in unique(c(main_label, labs[vterms]))) for (m in c("abundance", "preval
 }
 
 # ---- coefficient plot of the main-effect features with q < 0.25 --------------------------------
-short_names = function(x) {  # last two named ranks of a taxonomy string, unique
-  lab = vapply(strsplit(x, ";", fixed=TRUE), function(r) {
-    r = trimws(r); r = r[nzchar(r) & !grepl("^[A-Za-z0-9_]*__$", r)]
-    paste(tail(r, 2), collapse = "; ")
-  }, character(1))
-  lab[!nzchar(lab)] = x[!nzchar(lab)]
-  make.unique(lab, sep = " #")
-}
 untested = unique(contrast[res$name %in% gone & res$term == main_label]); no_test = all(is.na(out$qval[out$term == main_label]))
 model_txt = c(sprintf("feature ~ %s%s", Pv$rhs, if (small_groups) sprintf("; prevalence: %s as %s", groups_txt, if (length(rgroup) > 1) "fixed effects" else "a fixed effect") else ""),
               n_line(sum(ok), sum(!ok), miss, empty, ids = FALSE), if (any(out$term != main_label)) "interaction rows: see the table",

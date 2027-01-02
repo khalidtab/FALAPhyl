@@ -201,16 +201,20 @@ plot_evaluation = function(sc, file, width, height) {
 }
 
 # The interpretation plot cannot be drawn when too few features are used by most models (SIAMCAT stops); then the
-# file says why instead, and the log gets a warning. `names`: the names of the feature table, by plain name.
+# file says why instead, and the log gets a warning. `names`: the names of the feature table, by plain name. The plot has their
+# last two ranks: a whole lineage runs over the last panel and off the page before the genus.
 plot_interpretation = function(sc, file, width, height, method, names = NULL) {
   draw = model.interpretation.plot
   # SIAMCAT labels the rows of the heatmap with the row names of this matrix. Only its plot function gets the names of the
   # table: the weights are found by the names that the models know.
-  if (!is.null(names)) environment(draw) = list2env(list(get.norm_feat.matrix = function(siamcat) {
-    feat = get.norm_feat.matrix(siamcat)
-    rownames(feat) = names[rownames(feat)]
-    feat
-  }), parent = environment(draw))
+  if (!is.null(names)) {
+    labels = setNames(short_names(names), names(names))
+    environment(draw) = list2env(list(get.norm_feat.matrix = function(siamcat) {
+      feat = get.norm_feat.matrix(siamcat)
+      rownames(feat) = labels[rownames(feat)]
+      feat
+    }), parent = environment(draw))
+  }
   open_svg(file, width, height)
   problem = tryCatch({
     withCallingHandlers(
