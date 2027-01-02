@@ -93,7 +93,8 @@ p1 = plot(betadisper_test,hull=FALSE,label=FALSE,col=as.character(arrangedColors
      pch=rep(1,length(arrangedColors)), # type of point
      xlab=paste0("PCoA1 - variance explained: ",ProportionsExplainedPCoA1,"%"),
      ylab=paste0("PCoA2 - variance explained: ",ProportionsExplainedPCoA2,"%"),
-     main=paste("PCoA with lines connecting to the spatial median\n and beta-dispersion standard-deviation ellipses"))
+     main=paste("PCoA with lines connecting to the spatial median\n and beta-dispersion standard-deviation ellipses"),
+     sub="") # vegan would write method = "" here: the table of distances does not say which one it has
 legend("topright", legend = myboxplot$names, border="black", fill = as.character(arrangedColors),cex=0.5)
 dev.off()
 

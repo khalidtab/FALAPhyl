@@ -344,6 +344,9 @@ run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("status
 fills <- function(f) { x <- gsub(" ", "", unlist(regmatches(l <- lines_of(f), gregexpr('fill="rgb\\([^)]*\\)"', l))))
   x <- lapply(regmatches(x, gregexpr("[0-9.]+", x)), function(v) round(as.numeric(v) * 2.55)); unique(Filter(function(h) h %in% paint, vapply(x, function(v) sprintf("#%02X%02X%02X", v[1], v[2], v[3]), ""))) }
 expect(identical(fills(path("disper_box.svg")), paint[match(sort(unique(status)), unique(status))]), paste("6b: the boxes of the dispersion have the colors", paste(fills(path("disper_box.svg")), collapse = ", "), "in the order", paste(sort(unique(status)), collapse = ", ")))
+# ... and the lowest line of text in the map is the title of its axis, not a leftover of vegan (method = "")
+low <- as.numeric(sub('.* y="([0-9.]+)".*', "\\1", grep("<use ", lines_of(path("disper_pcoa.svg")), value = TRUE, fixed = TRUE)))
+expect(sum(low == max(low)) > 20, paste("6b: the lowest line of text in the map of the dispersion has", sum(low == max(low)), "letters; the title of the axis has more than 20"))
 # breakdown's density picture takes the groups from the names of files, where perio_treated comes before perio. The curves of perio lie left of
 # those of perio_treated, and those left of the curves of zero
 dir.create(path("density")); three <- c("perio", "perio_treated", "zero"); write_map(cbind(map[1], condition = rep(three, each = 8), condition_color = rep(paint, each = 8)), "density")
