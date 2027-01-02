@@ -445,4 +445,11 @@ r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", 
 l <- if (file.exists(at("zipi.svg"))) readLines(at("zipi.svg")) else character()
 expect(r$status == 0 && sum(grepl("<circle", l)) == 4 && sum(grepl(">hub<", l)) == 1 && any(grepl("Within module connectivity (Zi)", l, fixed = TRUE)),
        paste("8: the Zi-Pi plot has", sum(grepl("<circle", l)), "dots for 4 features and", sum(grepl(">hub<", l)), "labels of the hub:", paste(tail(r$stderr, 2), collapse = " | ")))
+# ... the labels are the last two ranks of a lineage: with whole lineages nothing of the plot can be read. Two features with the same two ranks keep two names
+ranks <- c("k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__One; g__Hub; s__one", "k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Two; g__Hub; s__one", "k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Three; g__Three; s__", "k__Bacteria")
+write.table(data.frame(Id = ranks, Pi = c(0.7, 0.1, 0.65, 0.2), Zi = c(2.8, 2.6, 0, -0.4), Community = c(1, 1, 2, 2)), at("ranks.tsv"), sep = "\t", row.names = FALSE)
+drawn <- lapply(1:2, function(k) { r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", at("ranks.tsv"), "-o", at("ranks.svg"), "-t", "0.6", "-c", "0.8", "-p", "0.05")); if (r$status) tail(r$stderr, 2) else readLines(at("ranks.svg")) })
+words <- sub("^.*<text[^>]*>(.*)</text>.*$", "\\1", grep("<text", drawn[[1]], value = TRUE))
+expect(all(c("g__Hub; s__one", "g__Hub; s__one #1", "f__Three; g__Three") %in% words) && !any(grepl("k__Bacteria", words)), paste("8: the labels of the Zi-Pi plot:", paste(words, collapse = " | ")))
+expect(identical(drawn[[1]], drawn[[2]]), "8: the Zi-Pi plot must be the same each time it is drawn")
 unlink(netw, recursive = TRUE)
