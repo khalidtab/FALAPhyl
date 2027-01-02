@@ -262,7 +262,8 @@ save_svg(opt$upset, function() {
     draw(UpSet(m, set_order=lv, comb_order=order(-comb_size(m)),
                top_annotation=upset_top_annotation(m, add_numbers=TRUE, numbers_rot=0),
                right_annotation=upset_right_annotation(m, add_numbers=TRUE)),
-         column_title=sprintf("Core taxa at %s level shared between the levels of %s (%s)", level, group, core_rule))
+         column_title=sprintf("Core taxa at %s level shared between the levels of %s (%s)", level, group, core_rule),
+         padding=unit(c(5.5, 17.5, 5.5, 5.5), "points"))  # 12 more on the left: the title of the bars lost its first letter
   }
 })
 cat("Done\n")

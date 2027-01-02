@@ -80,6 +80,11 @@ for (lv in c("A", "B", "C")) {
 expect(svg_ok(r$out$upset), "UpSet svg not written")
 up <- paste(readLines(r$out$upset, warn = FALSE), collapse = "\n")
 expect(all(vapply(c(">A<", ">B<", ">C<"), grepl, logical(1), x = up, fixed = TRUE)), "UpSet svg must label the sets A, B and C")
+# ... and there is room for the title left of the bars. The letters of the image (DejaVu Sans) are about 15 % wider than those of most computers:
+# "Intersection size" lost its first letter there
+l <- grep(">Intersection<", readLines(r$out$upset, warn = FALSE), value = TRUE, fixed = TRUE)
+num <- function(k) as.numeric(sub(paste0(".* ", k, "='([-0-9.]+)(px)?'.*"), "\\1", l))
+expect(length(l) == 1 && num("x") - 1.2 * num("textLength") >= 0, paste("UpSet: the title left of the bars ends at", num("x"), "points from the border and is", num("textLength"), "points long"))
 
 # 5. feature level: feature IDs are kept as they are
 r <- run_comp(level = "feature", tag = "feature")
