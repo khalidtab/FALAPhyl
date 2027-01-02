@@ -562,9 +562,9 @@ for (m in c("rda", "dbrda")) {
 
 # 6b. the arrows end within the cloud of points, also when all arrows of a color point to the same side (age and its square; one variable alone in
 #     cca): the longest reaches 80% of the way to the farthest point on its side, and none goes further
-picture <- function(file) {   # the points, and the tips of the arrows of each color, measured from the place where the arrows begin
+picture <- function(file, n) {   # the points of the n samples (the circles after them are the legend's), and the tips of the arrows of each color, measured from the place where the arrows begin
   l <- readLines(file, warn = FALSE); num <- function(x, name) as.numeric(sub(paste0(".* ", name, "='([-0-9.]+)'.*"), "\\1", x))
-  lines <- l[grepl("<line ", l) & grepl("stroke: #(B22222|595959)", l)]; x0 <- num(lines, "x1"); y0 <- num(lines, "y1"); dots <- l[grepl("<circle ", l) & grepl("cx='", l)]
+  lines <- l[grepl("<line ", l) & grepl("stroke: #(B22222|595959)", l)]; x0 <- num(lines, "x1"); y0 <- num(lines, "y1"); dots <- l[grepl("<circle ", l) & grepl("cx='", l)][seq_len(n)]
   tips <- data.frame(color = ifelse(grepl("#B22222", lines), "red", "grey"), x = num(lines, "x2") - x0, y = num(lines, "y2") - y0)
   dots <- data.frame(x = num(dots, "cx") - x0[1], y = num(dots, "cy") - y0[1]); dots <- dots[abs(dots$x) > 0 | abs(dots$y) > 0, ]
   list(one_origin = diff(range(x0)) < 0.1 && diff(range(y0)) < 0.1, tips = tips, dots = dots)
@@ -575,11 +575,26 @@ for (k in list(c("dbrda", "age + I(age^2)"), c("rda", "age + I(age^2)"), c("cca"
   r <- run_script(co, c("-t", k[1], "-i", shQuote(if (k[1] == "dbrda") dist_file else tsv), "-m", shQuote(map), paste0("--formula=", shQuote(k[2])), "-p", "19", "-n", "main",
                         "-o", shQuote(file.path(tmp, "arrows.txt")), "-s", shQuote(svg)))
   expect(r$status == 0 && file.exists(svg), paste(what, paste(tail(r$stderr, 3), collapse = " "))); if (!file.exists(svg)) next
-  p <- picture(svg)
+  p <- picture(svg, as.integer(sub("^# n = ([0-9]+).*", "\\1", readLines(file.path(tmp, "arrows.txt"), n = 1)))); expect(nrow(p$dots) > 50, paste(what, "the picture has", nrow(p$dots), "points"))
   for (color in unique(p$tips$color)) {
     far <- reach(p$tips[p$tips$color == color, ], p$dots)
     expect(p$one_origin && abs(far - 0.8) < 0.02, paste0(what, " the longest ", color, " arrow reaches ", round(far, 2), " of the way to the farthest point on its side, instead of 0.8"))
   }
+}
+
+# ... the gray arrows have the shortest name that no other taxon of the table has: its last rank, where an empty one (s__) is none, and those before it where two taxa share it (s__denticola)
+i <- seq_len(nrow(counts)); f <- paste0("f__F", i); g <- paste0("g__G", (i + 1) %/% 2); s <- rep(c("s__", "s__", "s__one"), length.out = length(i)); two <- g[s == "s__"][duplicated(g[s == "s__"])]
+ranks <- counts; rownames(ranks) <- paste("k__Bacteria", f, g, s, sep = "; "); short <- ifelse(s == "s__one", paste0(g, "; s__one"), ifelse(g %in% two, paste0(f, "; ", g), g))
+write.table(cbind(`#OTU ID` = rownames(ranks), ranks), file.path(tmp, "ranks.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+for (m in c("rda", "cca")) {
+  r <- run_script(co, c("-t", m, "-i", shQuote(file.path(tmp, "ranks.tsv")), "-m", shQuote(map), "-f", "condition", "-p", "19", "-n", "main", "-o", shQuote(file.path(tmp, "ranks.txt")), "-s", shQuote(svg)))
+  words <- sub("^.*<text[^>]*>(.*)</text>.*$", "\\1", grep("<text .*#595959", readLines(svg, warn = FALSE), value = TRUE))
+  expect(r$status == 0 && length(words) == 10 && !anyDuplicated(words) && all(words %in% short), paste0("6b: ", m, ": the names of the gray arrows: ", paste(words, collapse = ", "), paste(tail(r$stderr, 2), collapse = " ")))
+}
+# ... and dbrda also draws the samples when Condition() leaves no column for the other terms, as rda and cca do; the text file says so
+for (m in c("dbrda", "rda")) {
+  unlink(svg); r <- run_script(co, c("-t", m, "-i", shQuote(if (m == "dbrda") dist_file else tsv), "-m", shQuote(map), "-f", shQuote("smoking + Condition(subject_ID)"), "-p", "19", "-n", "main", "-o", shQuote(file.path(tmp, "nothing_left.txt")), "-s", shQuote(svg)))
+  expect(r$status == 0 && file.exists(svg) && sum(grepl("<circle ", readLines(svg, warn = FALSE))) > 50 && any(grepl("NOTE: .*smoking.* no column left", readLines(file.path(tmp, "nothing_left.txt")))), paste0("6b: ", m, " with nothing left to test: ", paste(tail(r$stderr, 3), collapse = " ")))
 }
 
 # 7. samples without reads are left out of both scripts, and the header names them: the output is that of the same input

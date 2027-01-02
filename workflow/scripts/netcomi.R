@@ -45,7 +45,7 @@ min_samples = opt$min_samples   # fewest samples with counts a level needs for a
 
 # ---- mapping: the column, its levels and the subjects ------------------------------
 here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
-source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))   # mapping_utf8()
+source(file.path(if (length(here)) dirname(normalizePath(here)) else ".", "model_utils.R"))   # mapping_utf8(), trimmed_names()
 map = read.delim(opt$mapping, check.names=FALSE, colClasses="character", na.strings=c("NA", ""))
 not_utf8 = if (!all(validUTF8(c(colnames(map), unlist(map))))) " The file is not in UTF-8. Save it as UTF-8 in a text editor."   # one from Excel for Mac gets wrong letters below
 map = mapping_utf8(map, opt$mapping)
@@ -59,7 +59,7 @@ level_name = function(l) paste(group, "=", l)
 subject_col = opt$subject
 subject = NULL   # subject ID of each sample (names: sample IDs); NULL without a subject column
 if (nzchar(subject_col)) {
-  if (subject_col %in% colnames(map)) subject = setNames(map[[subject_col]], map[[1]])
+  if (subject_col %in% colnames(map)) subject = setNames(trimmed_names(map[[subject_col]]), map[[1]])   # "p7" and "p7 " are one subject
   else if (opt$permutations > 0 && !is.null(not_utf8) && grepl("[^ -~]", subject_col, perl=TRUE))   # it can be there, with wrong letters: the tests would not be paired
     stop("Column '", subject_col, "' (config key subjectID) is not in the mapping file.", not_utf8, call.=FALSE)
   else if (compare) message("Column '", subject_col, "' (config key subjectID) is not in the mapping file: the permutation tests cannot be paired.")

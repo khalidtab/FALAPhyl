@@ -8,6 +8,8 @@ suppressWarnings(suppressMessages(require(tidyverse)))
 suppressWarnings(suppressMessages(require(vegan)))	
 suppressWarnings(suppressMessages(library(dplyr)))
 suppressWarnings(suppressMessages(library(phyloseq)))
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))   # check_groups()
 
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Biom file", metavar="Features input file formatted as biom"),
@@ -59,6 +61,8 @@ mapping = read.delim(mappingFile)
 mapping[,1] = read.delim(mappingFile, colClasses="character")[,1]
 mapping = mapping[grepl("^[^#]", trimws(mapping[,1])),]   # rows without a sample ID (the empty cells that Excel can leave under a table) are no samples either
 rownames(mapping) = paste0("ID",mapping[,1])
+mapping = mapping[rownames(mapping) %in% sample_names(biom),]   # a group without samples in the table would stop the loop below
+check_groups(mapping[[condition]], sub("^ID","",rownames(mapping)), condition)
 mapping = sample_data(mapping)
 condNum = which(colnames(mapping)==condition)
 condName = mapping[,condNum][[1]] %>% unique(.) %>% as.character(.)

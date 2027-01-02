@@ -55,10 +55,12 @@ working_map = cbind(as.character(map[,1]),
                     as.character(map[,catNum]),
                     as.character(map[,colNum])) %>% as.data.frame(.)
 colnames(working_map) = c("SampleID","condition","color")
+check_groups(working_map$condition, working_map$SampleID, category)
 
 
 
 if (mytest == "betadisper"){
+myColors = group_colors(working_map$condition, working_map$color, working_map$SampleID, c(category, paste0(category,color)))
 print("Beta-dispersion calculation starting…")
 betadisper_test = vegan::betadisper(dis, working_map$condition, bias.adjust = TRUE) #Bias.adjust for small sample sizes is TRUE
 print("Beta-dispersion permutation testing starting…")
@@ -66,7 +68,7 @@ betadisper_perm = betadisper_test %>% permutest(.,permutations=999,pairwise=TRUE
 print("Beta-dispersion Tukey HSD starting…")
 pergroup        = betadisper_test %>% TukeyHSD(.,which="group",conf.level = 0.95)
 
-arrangedColors = group_colors(working_map$condition, working_map$color)[levels(betadisper_test$group)] # The colors in the order in which betadisper() has the groups
+arrangedColors = myColors[levels(betadisper_test$group)] # The colors in the order in which betadisper() has the groups
 
 
 

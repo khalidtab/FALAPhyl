@@ -21,7 +21,7 @@ if (is.null(opt$input)){
 }
 
 zipiTable = opt$input 
-zipiTable = suppressMessages(read.csv(zipiTable, skip=0, header=T, sep="\t"))
+zipiTable = suppressMessages(read.csv(zipiTable, skip=0, header=T, sep="\t", colClasses=c(Id="character"))) # the names as they are, also 1.10 and 0012
 
 threshold = opt$threshold 
 pvalue = opt$pvalue 
@@ -30,17 +30,8 @@ core = as.numeric(core)
 
 output = opt$output
 
-#Create table that will have labels only on interesting points. They are the last two ranks of the names: whole lineages would cover the plot
-zipiTableLabels = cbind(zipiTable,short_names(as.character(zipiTable$Id)))
-colnames(zipiTableLabels) = c("Id","Pi","Zi","Community","Label")
-
-PiLabels = filter(zipiTableLabels,Pi>=0.62)
-ZiLabels = filter(zipiTableLabels,Zi>=2.5)
-labeledPoints = unique(rbind(PiLabels,ZiLabels)) # a network hub is in both
-unlabeledPoints = subset(zipiTableLabels, !(Id %in% labeledPoints$Id))
-unlabeledPoints$Label = ""
-
-zipiTableLabels = rbind(unlabeledPoints,labeledPoints)
+# Labels only for the points at or beyond one of the two lines. They are the last two ranks of the names: whole lineages would cover the plot
+zipiTable$Label = ifelse((zipiTable$Pi >= 0.62 | zipiTable$Zi >= 2.5) %in% TRUE, short_names(zipiTable$Id), "")
 
 #Draw scatterplot
 # Write the labels of each quadrant
@@ -52,13 +43,14 @@ annotations <- data.frame(
   hjustvar = c(0,0,1,1) ,
   vjustvar = c(0,1,0,1)) #<- adjust
 
-set.seed(1) # the jitter and the places of the labels are the same each time
-zipiPlot =  ggplot(zipiTableLabels, aes(x = Pi, y = Zi, label = Label)) +
-  geom_point(color = "dark blue", position = "jitter") + geom_hline(yintercept = 2.5, color = "dark green", size = 1) + 
+set.seed(1) # the places of the labels are the same each time
+zipiPlot =  ggplot(zipiTable, aes(x = Pi, y = Zi, label = Label)) +
+  geom_point(color = "dark blue", alpha = 0.5) + geom_hline(yintercept = 2.5, color = "dark green", size = 1) + 
   geom_vline(xintercept = 0.62, color = "orange", size = 1) + 
   labs(x = "Among modules connectivity (Pi)", y = "Within module connectivity (Zi)") +
   geom_text(data=annotations,aes(x=xpos,y=ypos,hjust=hjustvar,vjust=vjustvar,label=annotateText)) +
-  geom_label_repel(max.overlaps = 50, size = 2.8, label.padding = 0.15, force = 2, max.time = Inf, max.iter = 20000) +
+  geom_label_repel(max.overlaps = 50, # in a crowded plot, some labels are left out; the table of nodes has all names
+                   size = 2.8, label.padding = 0.15, force = 2, max.time = Inf, max.iter = 20000) +
   labs(title = paste0("ZiPi plot. # of nodes = ", length(zipiTable$Id),", Core = " ,(core*100),"%, Threshold = ",threshold, ", p-value < ",pvalue)) +
   theme(plot.title = element_text(hjust = 0.5))
 

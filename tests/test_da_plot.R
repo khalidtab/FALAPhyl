@@ -397,6 +397,7 @@ for (k in c("a", "p", "f", "s")) {
   expect(drawn(f, noteN) && max(n) <= 115, paste0("N: ", basename(f), ": letters in the lines on the methods that are left out: ", paste(n, collapse = ", "), "; expected ", paste(nchar(noteN), collapse = ", ")))
 }
 expect(triangles(file.path(tmp, "outA", "AUC.svg")) == 2 * 6 && tall(file.path(tmp, "outA", "AUC.svg")) == 2 * 720 && length(note_letters(file.path(tmp, "outA", "AUC.svg"))) == 5 && !file.exists(file.path(tmp, "outA", "left_out")), "N: with every method scored, each has its triangle and nothing is added below the plots")
+for (k in c("AUC", "Power", "FDR", "Score")) expect(max(note_letters(file.path(tmp, "outA", paste0(k, ".svg")))) <= 128, paste0("N: ", k, ": a line of the explanation below the plot is too long for the page: ", paste(note_letters(file.path(tmp, "outA", paste0(k, ".svg"))), collapse = ", ")))
 # Dunn's test: the ranked methods of each comparison, a line for the comparison without any, and the same names and reasons below the table
 d <- run_script(dunn_script, c("-i", shQuote(r$paths[["o"]]), "-o", shQuote(dunn_out)))
 dunn <- if (d$status == 0) readLines(dunn_out, warn = FALSE) else character()

@@ -90,10 +90,16 @@ plan <- function(values) {
   r$plan <- sort(sub("^Job [0-9]+: ", "", grep("^(\\[| *(jobid|reason): )", r$out, ignore.case = TRUE, invert = TRUE, value = TRUE)))
   r
 }
+# A block (distances: {bray, jaccard}) has the names as its keys. They count as a list does
+two <- lapply(c("{bray, jaccard}", "[bray, jaccard]"), function(x) plan(replace(paste0("[", single, "]"), names(single) == "distances", x)))
+expect(two[[1]]$status == 0 && identical(two[[1]]$plan, two[[2]]$plan), paste("2: a block of distances must plan the same jobs as a list:", paste(tail(two[[1]]$out, 4), collapse = " | ")))
 listed <- plan(paste0("[", single, "]")); plain <- plan(single)
 expect(listed$status == 0 && any(grepl("scripts/constrained_ordination.R", listed$plan, fixed = TRUE)),
        paste("2: the dry run with lists failed:", paste(tail(listed$out, 5), collapse = " | ")))
 expect(plain$status == 0, paste("2: the dry run with single values failed:", paste(tail(plain$out, 5), collapse = " | ")))
+# No distance at all, as when every line under `distances` has a # in front: the targets that need none are planned as with one
+f <- file.path(d, "none.yaml"); writeLines(paste0(names(single), ": ", replace(single, names(single) == "distances", "")), f)
+for (x in c("alpha network composition", "diff")) { r <- run_smk(d, paste("-s workflow/snakefile", x, "--configfile", shQuote(f))); expect(r$status == 0 && any(grepl("^alpha_div|^da_|^DA|^diff", r$out)), paste0("2: ", x, " without any distance: ", paste(tail(r$out, 4), collapse = " | "))) }
 expect(identical(plain$plan, listed$plan), paste("2: single values must plan the same jobs as one-item lists; only with them:",
                                                  paste(utils::head(setdiff(plain$plan, listed$plan), 4), collapse = " | ")))
 # A key without a value is not taken for an empty list: alpha then stops, as before, and does not end with nothing done
@@ -162,27 +168,46 @@ for (x in list(c("min_prevalence: 0.2", "False"), c("covariates: [], formula: ''
   r <- run_smk(d, "-s params.smk --list --configfile subject.yaml")
   expect(paste("clinical:", x[2]) %in% r$out, paste0("2: clinical with ", x[1], ": ", paste(tail(r$out, 4), collapse = " | ")))
 }
-# The models read subjects as numbers too, so 1.1 and 1.10 were one subject. Only where a model groups by such a column does the param `subjects` make the finished results again
-writeLines(c('include: "workflow/snakefile"', 'has = lambda *rs: all("subjects" in r.params.keys() for r in rs) if len({"subjects" in r.params.keys() for r in rs}) == 1 else "mixed"',
-             'print("subjects:", has(rules.alpha_lmm_), has(rules.adonis2_model, rules.constrained_ordination_), has(rules.clinical_association), has(rules.ancombc2_fit, rules.ancombc2_null, rules.ancombc2_conservative))'), file.path(d, "subjects.smk"))
-plain_models <- c("alpha_models: [{name: a, formula: age}]", "beta_models: [{name: b, formula: age}]", "clinical_association: {variables: [age]}", "ancombc2: [{name: c, fix_formula: age}]")
+# The models read subjects as numbers too, so 1.1 and 1.10 were one subject. A job whose model groups by such a column of such a table has a value in the param `subjects` that Snakemake records, so only
+# its finished results are made again (test_mapping_file.R, part 1e). Each line has the models of these jobs, for one table
+writeLines(c('include: "workflow/snakefile"', "from types import SimpleNamespace as W", "from snakemake.persistence import Persistence, UNREPRESENTABLE",
+             "def marked(name, one, *rules):",
+             "    found = {Persistence._serialize_param_builtin(None, r.params.subjects(W(**one))) is not UNREPRESENTABLE for r in rules}",
+             '    return [name + (" in some rules" if len(found) > 1 else "")] * (True in found)',
+             'for s in list(config["mysample"]):',
+             '    print("subjects in %s:" % s, *[x for m in ALPHA_MODELS for x in marked(m, dict(sample=s, model=m), rules.alpha_lmm_)], *[x for m in BETA_MODELS for x in marked(m, dict(sample=s, model=m), rules.adonis2_model, rules.constrained_ordination_)],',
+             '          *marked("clinical", dict(sample=s, variable="age"), rules.clinical_association), *[x for m in ANCOMBC2 for x in marked(m, dict(sample=s, analysis=m), rules.ancombc2_fit, rules.ancombc2_null, rules.ancombc2_conservative)])'), file.path(d, "subjects.smk"))
+plain_models <- c("alpha_models: [{name: a, formula: age}]", "beta_models: [{name: b, formula: age}, {name: free, formula: age, blocks: none}]", "clinical_association: {variables: [age]}", "ancombc2: [{name: c, fix_formula: age}]")
 grouped <- c("alpha_models: [{name: a, formula: age}, {name: a2, formula: age, random: subject_ID}]", "beta_models: [{name: b, formula: age}, {name: b2, formula: age, blocks: subject_ID}]",
-             "clinical_association: {variables: [age], random_effect: subject_ID}", "ancombc2: [{name: c, fix_formula: age, rand_formula: (1 | subject_ID)}]")
+             "clinical_association: {variables: [age], random_effect: subject_ID}", "ancombc2: [{name: c, fix_formula: age}, {name: c2, fix_formula: age, rand_formula: (1 | subject_ID)}]")
 in_formula <- c("alpha_models: [{name: a, formula: 'age + (age | batch/subject_ID)'}]", "beta_models: [{name: b, formula: age + strata(subject_ID)}]", "clinical_association: {variables: [age], formula: 'smoking + (1 | `subject_ID`)'}", grouped[4])
 tops <- "^(subjectID|alpha_models|beta_models|beta_blocks|clinical_association|ancombc2):"; others2 <- local({ v <- readLines(file.path(d, "values.yaml")); v[!grepl(tops, v)] })
-for (x in list(list("as they are", "%s", grouped, "False False False False"), list("1.1, 1.2 ...", "1.%d", grouped, "True True True True"), list("1.1, 1.2 ..., in the formulas", "1.%d", in_formula, "True True True True"),
-               list("1.1, 1.2 ..., which no model uses", "1.%d", c(plain_models, "subjectID: batch"), "False False False False"), list("1.1, 1.2 ..., by beta_blocks", "1.%d", c(plain_models, "subjectID: batch", "beta_blocks: subject_ID"), "False True False False"),
-               list("1.1, 1.2 ..., for the WARNING about free permutations", "1.%d", c(plain_models, "subjectID: subject_ID"), "False True False False"),
-               list("s1.1, s1.2 ...", "s1.%d", grouped, "False False False False"), list("p1 and p1 with a space", "p%d", grouped, "True True True True", "p1 "))) {
-  new <- if (x[[2]] == "%s") subjects else sprintf(x[[2]], match(subjects, unique(subjects))); if (length(x) > 4) new[1] <- x[[5]]
-  writeLines(c(as_it_was[1], vapply(seq_along(new), function(i) paste(replace(cells[[i + 1]], at, new[i]), collapse = "\t"), "")), mf)
-  writeLines(c(others2, if (!any(grepl("^subjectID", x[[3]]))) "subjectID: batch", x[[3]]), file.path(d, "subject.yaml"))
-  r <- run_smk(d, "-s subjects.smk --list --configfile subject.yaml")
-  expect(paste("subjects:", x[[4]]) %in% r$out, paste0("2: the models with the subjects ", x[[1]], ": ", paste(tail(r$out, 4), collapse = " | ")))
+subjects_in <- function(what, new, models, want, options = "", column = "subject_ID") {   # new: the subjects; want: the models of each table whose results are made again
+  lines <- c(sub("subject_ID", column, as_it_was[1], fixed = TRUE), vapply(seq_along(new), function(i) paste(replace(cells[[i + 1]], at, new[i]), collapse = "\t"), ""))
+  writeLines(enc2utf8(lines), mf, useBytes = TRUE)
+  writeLines(c(others2, if (!any(grepl("^subjectID", models))) "subjectID: batch", models), file.path(d, "subject.yaml"))
+  r <- run_smk(d, paste("-s subjects.smk --list --configfile subject.yaml", options))
+  expect(identical(grep("^subjects in ", r$out, value = TRUE), trimws(paste0("subjects in ", names(want), ": ", want))), paste0("2: the models with the subjects ", what, ": ", paste(tail(r$out, 4), collapse = " | ")))
 }
+called <- function(pattern, first = NULL) { new <- sprintf(pattern, match(subjects, unique(subjects))); if (length(first)) new[1] <- first; new }
+all4 <- c(test = "a2 b2 clinical c2"); none <- c(test = "")
+subjects_in("as they are", subjects, grouped, none)
+subjects_in("1.1, 1.2 ...", called("1.%d"), grouped, all4)
+subjects_in("1.1, 1.2 ..., in the formulas", called("1.%d"), in_formula, c(test = "a b clinical c2"))
+subjects_in("1.1, 1.2 ..., which no model uses", called("1.%d"), c(plain_models, "subjectID: batch"), none)
+subjects_in("1.1, 1.2 ..., by beta_blocks", called("1.%d"), c(plain_models, "subjectID: batch", "beta_blocks: subject_ID"), c(test = "b"))
+subjects_in("1.1, 1.2 ..., for the WARNING about free permutations", called("1.%d"), c(plain_models, "subjectID: subject_ID"), c(test = "b"))
+subjects_in("1.1, 1.2 ..., with the column in another spelling", called("1.%d"), c(plain_models[c(1, 3, 4)], "beta_models: [{name: b, formula: age, blocks: subject-ID}, {name: b2, formula: age, blocks: batch}]"), c(test = "b"), column = "subject.ID")
+subjects_in("s1.1, s1.2 ...", called("s1.%d"), grouped, none)
+for (x in c("p1 ", "p1\u00a0", "NA ")) subjects_in(paste0("p1, p2 ... and '", x, "'"), called("p%d", x), grouped, all4)   # the older versions took each of these for a subject of its own
+for (x in c("1 ", " ")) subjects_in(paste0("1, 2 ... and '", x, "'"), called("%d", x), grouped, none)   # R reads the number 1 and an empty cell, before and now
+# only the tables with such subjects, also when mysample is a block
+invisible(file.copy(mf, file.path(d, "data", "second.txt"), overwrite = TRUE)); writeLines(as_it_was, file.path(d, "data", "second.txt"))
+subjects_in("1.1, 1.2 ... in one of two tables", called("1.%d"), grouped, c(all4, second = ""), "--config 'mysample=[test, second]'")
+subjects_in("1.1, 1.2 ..., with mysample as a block", called("1.%d"), grouped, all4, "--config 'mysample={test}'")
 # a table that FALAPhyl itself makes (test_decontam) has no mapping file yet when the first run is planned: that of the original counts, so that the next run does not make the results again
-r <- run_smk(d, "-s subjects.smk --list --configfile subject.yaml --config mysample=test_decontam")
-expect("subjects: True True True True" %in% r$out, paste("2: the subjects of a table that is not there yet:", paste(tail(r$out, 4), collapse = " | ")))
+subjects_in("1.1, 1.2 ..., in a table that is not there yet", called("1.%d"), grouped, c(test_decontam = all4[[1]]), "--config mysample=test_decontam")
+invisible(file.remove(file.path(d, "data", "second.txt")))
 writeLines(as_it_was, mf)
 # A config without the key is like one with an empty key: the other targets run
 f <- file.path(d, "data", "falaphyl.yaml"); writeLines(enc2utf8(ship[-(grep("^subjectID:", ship) + 0:1)]), f, useBytes = TRUE); writeLines(others, file.path(d, "others.yaml"))

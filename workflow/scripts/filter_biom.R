@@ -32,6 +32,8 @@ if (nrow(myTSV) < features || (length(broken) && all(is.na(myTSV[broken[1],-1]))
        if (length(broken)) paste0("The name of this feature begins with a double quote but does not end with one: \"", sub("[\t\n].*", "", myTSV[broken[1],1], useBytes = TRUE), ". Correct it in the biom file.")
        else "Look for a double quote in the names of the samples and features, and take it out in the biom file.", call. = FALSE)
 
+if (anyNA(myTSV[,1])) stop("A feature of the table has no name, or is called NA. Give it a name in the biom file, such as Unassigned.", call. = FALSE)
+
 row.names(myTSV) = myTSV[,1]
 myTSV[,1] = NULL
 

@@ -8,8 +8,8 @@ model_vars <- function(rhs) all.vars(stats::as.formula(paste("~", rhs)))
 # it gets the name `id` (NULL: the file's own). Rows below the header whose first cell begins with # (comments, QIIME 2's
 # #q2:types row) and other columns without a name (left behind by a spreadsheet) are not read. Every other column gets its
 # type from its values, as read.delim() gives it; the columns named in `text` stay text (levels such as 01 or T). Those in
-# `groups` hold names, such as subjects: where the types would make one subject of two (1.1 and 1.10 are the same number), or
-# a space beside a name two of one, they have the names as text, without the spaces around them.
+# `groups` hold names, such as subjects: where their type would give other groups than the names (1.1 and 1.10 are the same
+# number, and "p7" and "p7 " two texts), they have the names instead. rules/mapping_file.py finds the same (subjects_changed()).
 read_mapping <- function(file, id = "SampleID", text = character(), groups = character()) {
   map <- read.delim(file, check.names = FALSE, colClasses = "character", na.strings = c("NA", ""))
   map <- mapping_utf8(map, file)
@@ -19,10 +19,17 @@ read_mapping <- function(file, id = "SampleID", text = character(), groups = cha
   named <- colnames(map) %in% groups | make.names(colnames(map)) %in% make.names(setdiff(groups, c(colnames(map), "")))   # blocks can have R's spelling of a name
   for (v in seq_along(map)[-1]) if (!colnames(map)[v] %in% text) {
     x <- utils::type.convert(map[[v]], as.is = TRUE, na.strings = character())
-    name <- trimws(map[[v]])
-    map[[v]] <- if (named[v] && !same_groups(name, as.character(x))) replace(name, !nzchar(name), NA) else x
+    name <- if (named[v]) replace(trimmed_names(map[[v]]), is.na(x), NA)   # NaN in a column of numbers is a missing one
+    map[[v]] <- if (named[v] && !(same_groups(name, as.character(x)) && identical(is.na(name), is.na(x)))) name else x
   }
   map
+}
+# Names, such as those of subjects, without the spaces around them, also the ones that do not break a line (text from Word or
+# a web page has these); nothing and NA are no name
+trimmed_names <- function(x) {
+  Encoding(x) <- "UTF-8"   # without this mark, \h finds a space in the bytes of an accented letter when R runs in the C locale
+  x <- trimws(x, whitespace = "[\\h\\v]"); Encoding(x) <- "unknown"
+  replace(x, x %in% c("", "NA"), NA)
 }
 # The columns of a mapping file (all of them text) and their names in UTF-8, with a NOTE when the file is not in UTF-8
 mapping_utf8 <- function(map, file) {
@@ -113,12 +120,17 @@ model_matrix <- function(rhs, map) {
   stats::model.matrix(stats::update(tt, ~ .), stats::model.frame(tt, map))
 }
 and_list <- function(x) if (length(x) < 2) paste(x) else paste(paste(head(x, -1), collapse = ", "), "and", tail(x, 1))   # "a, b and c"
-# Names of taxa for a picture: the last two named ranks of a lineage ("g__Treponema; s__denticola"), unique. Other names stay as they are
-short_names <- function(x) {
-  lab <- vapply(strsplit(x, ";", fixed = TRUE), function(r) {
-    r <- trimws(r); r <- r[nzchar(r) & !grepl("^[A-Za-z0-9_]*__$", r)]
-    paste(tail(r, 2), collapse = "; ")
-  }, character(1))
+# Names of taxa for a picture: the last `least` ranks of a lineage that have a name ("g__Treponema; s__denticola"), and as many more as tell it from
+# the others in x ("f__A; g__uncultured; s__bacterium"). Lineages that are the same in all ranks get numbers. Other names stay as they are
+short_names <- function(x, least = 2) {
+  ranks <- lapply(strsplit(x, ";(?!\\w+=)|[|](?=[a-z]+__)", perl = TRUE), function(r) { r <- trimws(r); r[nzchar(r) & !grepl("^[A-Za-z0-9_]*__$", r)] })   # a | only before a rank, and no ; before a size: other names have them too (OTU_3;size=67)
+  n <- rep(least, length(x))
+  repeat {
+    lab <- vapply(seq_along(x), function(i) paste(tail(ranks[[i]], n[i]), collapse = "; "), "")
+    more <- lab %in% lab[duplicated(lab)] & n < lengths(ranks)
+    if (!any(more)) break
+    n[more] <- n[more] + 1
+  }
   lab[!nzchar(lab)] <- x[!nzchar(lab)]
   make.unique(lab, sep = " #")
 }
@@ -1017,14 +1029,14 @@ n_line <- function(n, dropped, miss, empty = character(), ids = TRUE) {
   if (length(out)) sprintf("n = %d (%s)", n, paste(out, collapse = "; ")) else sprintf("n = %d", n)
 }
 # The columns that a model uses only as names of groups, for read_mapping(): `also` (permutation blocks, the column of a
-# random intercept) and the groupings in its formulas: of random effects, strata(x), Error(x) and cluster(x). A column that a
-# formula also uses in another way keeps its type: the visit in visit + (1 | subject_ID/visit) is a number. A formula that is
-# not valid R is left to parse_formula(), which says so.
+# random intercept) and the groupings in its formulas: of random effects, strata(x), Error(x) and cluster(x), also where these
+# put names together, as interaction(x, y) does. A column that a formula also uses in another way keeps its type: the visit in
+# visit + (1 | subject_ID/visit) is a number. A formula that is not valid R is left to parse_formula(), which says so.
 group_columns <- function(formulas, also = character()) {
   groups <- also[nzchar(also)]; own <- character()
   grouping <- function(e)
     if (is.name(e)) groups <<- c(groups, as.character(e)) else
-      if (fml_is_call(e, c("/", ":", "(")) || fml_is_call(e, c("factor", "as.factor")) && length(e) == 2) for (x in as.list(e)[-1]) grouping(x) else own <<- c(own, all.vars(e))
+      if (fml_is_call(e, c("/", ":", "(", "interaction", "paste", "paste0", "as.character")) || fml_is_call(e, c("factor", "as.factor")) && length(e) == 2) for (x in as.list(e)[-1]) grouping(x) else own <<- c(own, all.vars(e))
   for (f in formulas) for (o in tryCatch(fml_split(str2lang(f)), error = function(e) list())) {
     if (fml_is_bar(o$e)) { own <- c(own, all.vars(o$e[[2]][[2]])); grouping(o$e[[2]][[3]]) }
     else if (length(o$e) == 2 && !is.na(fml_special(o$e, c("strata", "Error", "cluster")))) grouping(o$e[[2]])

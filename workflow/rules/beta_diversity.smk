@@ -316,13 +316,14 @@ rule dunns_heatmap_:
               "Data type": "Plot - SVG",
               "Grouping category": "{group}"})
    params:
+      dists=",".join(config["distances"] or []),
       width=config["width"][0],
       height=config["height"][0]
    log:
       "data/logs/Dunn_heatmap_{sample}–{group}.log"
    message: "Beta diversity: Plotting Dunn's Z-score heatmap for variable {wildcards.group} in {wildcards.sample}"
    shell:
-      "Rscript --vanilla ./workflow/scripts/plot_dunns_heatmap.R -i data/distance/PerGroupDistCompare/{wildcards.sample}/ -g {wildcards.group} -o {output} -x {params.width} -y {params.height} > {log} 2>&1 "
+      "Rscript --vanilla ./workflow/scripts/plot_dunns_heatmap.R -i data/distance/PerGroupDistCompare/{wildcards.sample}/ -g {wildcards.group} -d {params.dists} -o {output} -x {params.width} -y {params.height} > {log} 2>&1 "
 
 rule dunn:
    input:

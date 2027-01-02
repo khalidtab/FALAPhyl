@@ -46,6 +46,7 @@ for (column in c(category, color)) if (!column %in% colnames(map))
 
 
 test = merge(alpha_table,map,by.x="Samples",by.y="X.SampleID",sort = TRUE)
+mycolors = group_colors(test[[category]], test[[color]], test$Samples, c(category, color)) # It stops when a sample has no group, or a group no color
 
 colNames = test[which( colnames(test)==category)] %>% as.matrix(.) %>% as.character(.) %>% unique(.) 
 
@@ -84,8 +85,6 @@ for (i in 1:length(mycomparisons1st)){
   mycomparisonsCurated[[i]] = c(mycomparisons1st[i],mycomparisons2nd[i])
 }
 }
-
-mycolors = group_colors(test[[category]], test[[color]])
 
 myplot = ggviolin(test, x=category,y=typeOfAlpha,fill=category,rug=TRUE,color=category,
           alpha=0.5,palette = mycolors,

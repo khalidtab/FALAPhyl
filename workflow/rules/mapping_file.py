@@ -3,8 +3,8 @@
 #   mapping_table(sample)          (header, rows), all of it text; None when the file does not exist
 #   mapping_key(sample, columns)   a short text that changes when the samples, or their values in these columns, change
 #   r_spelling(name)               the name of a column as the scripts with read.csv() know it
-#   mixed_subjects(cells)          do a column's cells hold two subjects that are one number, or one subject with and without a space?
-#   subjects_as_text(...)          the param of the model rules that makes results with such subjects again
+#   subjects_changed(cells)        do the models read these subjects in another way than the older versions did?
+#   subjects_as_text(...)          the param of their rules that makes the results with such subjects again
 #   stray_quotes(sample)           the cells with a double quote that is not around the whole cell; for `mysample`, they stop the run here
 #   note_not_utf8()                a NOTE on every mapping file of `mysample` that is not in UTF-8, here and at the end of a run that stops
 # mapping_key() is for the params of a rule whose script reads the mapping file, so that its results follow an edit of the
@@ -86,12 +86,20 @@ def mapping_key(sample, columns):
         return "unreadable mapping file"
 
 
-def mixed_subjects(cells):
-    """Two answers on the cells of a column of subjects. Versions from before 2 January 2027 read them as numbers, with 15 digits, in most targets: was one subject made of two (1.1 and 1.10)?
-    And do some rows have a space before or behind a name that others have without it, so that the same subject counts as two?"""
-    cells = {cell for cell in cells if cell.strip() not in ("", "NA")}
-    names = {cell.strip() for cell in cells}
-    return all(_RL_NUMBER.match(name) for name in names) and len({"%.15g" % float(name) for name in names}) < len(names), len(names) < len(cells)   # _RL_NUMBER: reference_levels.py
+def subjects_changed(cells):
+    """Do the scripts of the models find other subjects in these cells of a mapping file than the older versions, up to the first one of 2 January 2027? Where all cells were numbers, those versions compared them as
+    numbers: 1.1 and 1.10 were one subject. Otherwise they took every cell as it is: "p7" and "p7 " were two. Now the names count, without the spaces around them (read_mapping() in
+    model_utils.R); nothing, NA, and NaN among numbers are no subject."""
+    cells = [None if cell in ("", "NA") else cell for cell in cells]
+    plain = [cell and cell.strip(" \t\n\v\f\r") or None for cell in cells]   # as R reads a number: a cell with only a space has none
+    missing = [cell and re.fullmatch("(?!NA)[-+]?[Nn][Aa][Nn]", cell) for cell in plain]   # type.convert() takes NaN and nan for numbers, but not NAN
+    numbers = all(cell.isascii() and _RL_NUMBER.match(cell) for cell, nan in zip(plain, missing) if cell and not nan)   # reference_levels.py
+    if numbers:
+        cells = plain = [None if nan else cell for cell, nan in zip(plain, missing)]
+    before = [cell and repr(float(cell)) for cell in plain] if numbers else cells
+    now = [None if (cell or "").strip() in ("", "NA") else cell.strip() for cell in cells]
+    pairs = set(zip(before, now))
+    return any((a is None) != (b is None) for a, b in pairs) or len(pairs) > min(len(set(before)), len(set(now)))
 
 
 def _formula_groupings(formula):
@@ -110,22 +118,27 @@ def _formula_groupings(formula):
     return found
 
 
-def subjects_as_text(columns=(), formulas=()):
-    """A param for the rules of the models (**subjects_as_text(...)), whose scripts read subjects as numbers before 2 January 2027 (read_mapping() in model_utils.R). It is there only when a mapping file
-    of `mysample` has such subjects (mixed_subjects()) in a column that the models group by, one of `columns` or in a grouping of `formulas`: then the finished results are made again, and no other ones.
-    For a table that an earlier job makes (test_decontam), the file of the original table counts too, as its own one may not be there yet."""
-    wanted = {str(name) for name in columns if name} | {name for formula in formulas if formula for name in _formula_groupings(str(formula))}
-    for sample in config_list(config.get("mysample")):
-        for own in _with_originals(sample):
-            try:
-                header, rows = mapping_table(own)
-                spelled = [r_spelling(name) for name in header]
-                for at in {header.index(name) if name in header else spelled.index(name) for name in wanted if name in header or name in spelled}:
-                    if any(mixed_subjects(row[at] for row in rows)):
-                        return {"subjects": "as text"}
-            except Exception:   # the job says what is wrong with the file
-                pass
-    return {}
+class _AsBefore:
+    """A value that Snakemake neither records for a param nor compares, as it is of none of Python's own types (7.32.4: Persistence._params())."""
+    def __repr__(self):   # in the report
+        return "as before"
+
+
+def subjects_as_text(sample, columns=(), formulas=()):
+    """The param `subjects` of a job whose script reads the mapping file with read_mapping(groups = ). When the job groups by a column with other subjects than before (subjects_changed()),
+    one of `columns` or one in a grouping of `formulas`, its finished results are made again, and no other ones. For a table that an earlier job makes (test_decontam), the file of the original
+    table counts too, as its own one may not be there yet."""
+    wanted = {str(name).strip() for name in columns if name} | {name for formula in formulas if formula for name in _formula_groupings(str(formula))}
+    for own in _with_originals(sample):
+        try:
+            header, rows = mapping_table(own)
+            spelled = [r_spelling(name) for name in header]
+            at = {i for name in wanted for i in ([header.index(name)] if name in header else [i for i, other in enumerate(spelled) if other == r_spelling(name)])}   # as read_mapping() finds them
+            if any(subjects_changed([row[i] for row in rows]) for i in at):
+                return "as text"
+        except Exception:   # the job says what is wrong with the file
+            pass
+    return _AsBefore()
 
 
 # A cell in double quotes, with the ones inside it doubled. (?<![^\t\n]) is where a cell begins: after a tab or a line end, or at the start of the text

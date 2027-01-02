@@ -193,6 +193,7 @@ writeLines(c(header, "", body), opt$output)
 # ---- triplot -----------------------------------------------------------------
 if (!is.null(opt$svg)) {
   sc = scores(fit, display = c("sites", "bp", if (method != "dbrda") "species"), scaling = 2, choices = 1:2)
+  if (!is.list(sc)) sc = list(sites = sc)   # dbrda without an arrow: Condition() holds every term
   sites = as.data.frame(sc$sites); xn = colnames(sites)[1]; yn = colnames(sites)[2]
   colnames(sites) = c("A1", "A2")
   o1 = model_terms(rhs)[attr(stats::terms(stats::as.formula(paste("~", rhs))), "order") == 1]   # colour by the first column of a main effect
@@ -218,9 +219,9 @@ if (!is.null(opt$svg)) {
   }
   if (method != "dbrda" && (!is_coords || balance_arrows) && !is.null(sc$species)) {   # PhILR balances of a random tree have no meaning: no arrows
     sp = as.data.frame(sc$species[, 1:2, drop = FALSE]); colnames(sp) = c("A1", "A2")
+    sp$lab = short_names(rownames(sp), 1)   # the last rank, and more where another taxon of the table has the same one: short, as arrows that lie close together have little room
     sp = sp[order(-(sp$A1^2 + sp$A2^2)), , drop = FALSE][seq_len(min(10, nrow(sp))), , drop = FALSE]
-    k = mul(as.matrix(sp)); sp$A1 = sp$A1 * k; sp$A2 = sp$A2 * k
-    sp$lab = sub(".*;\\s*", "", rownames(sp))   # deepest taxonomic rank only
+    k = mul(as.matrix(sp[1:2])); sp$A1 = sp$A1 * k; sp$A2 = sp$A2 * k
     p = p + geom_segment(data = sp, aes(x = 0, y = 0, xend = A1, yend = A2), arrow = arrow(length = unit(0.15, "cm")), colour = "grey35", inherit.aes = FALSE) +
       geom_text(data = sp, aes(A1, A2, label = lab), colour = "grey35", vjust = 1.2, size = 2.5, inherit.aes = FALSE)
   }

@@ -805,7 +805,7 @@ if (nrow(sig) == 0 || vkind == "group") {   # group(): a joint test of the level
   if (nrow(best) > top_n) model_txt = c(model_txt, sprintf("the %d smallest q of %d features", top_n, nrow(best)))
   best = best[seq_len(min(top_n, nrow(best))), , drop=FALSE]
   sig = sig[sig$Feature %in% best$Feature, , drop=FALSE]
-  lab = setNames(short_names(best$Feature), best$Feature); side = max(nchar(lab, "bytes"))
+  lab = unique(out$Feature); lab = setNames(short_names(lab), lab)[best$Feature]; side = max(nchar(lab, "bytes"))   # a name says which taxon of the results it is
   sig$label = factor(lab[sig$Feature], levels = lab[best$Feature[order(best$coef)]])
   sig$panel = paste0(sig$model, ": ", sig$contrast)
   tiers = c("q < 0.1", "0.1 <= q < 0.25")  # ASCII only: under a C locale R writes other glyphs as dots

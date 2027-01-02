@@ -220,6 +220,13 @@ for (v in c("periodontal diagnosis at the first visit", "age at the first visit 
   r <- run_ca(v, name = "long_names", mapping = write_map(long, "long_names.txt"), table = long_tsv); expect(r$status == 0 && !is.null(r$svg), failed(v, r))
 }
 
+# 5b. A name in the plot says which taxon is meant among all of the table, also when the other one with the same genus and species has no association
+two <- sub("g__.*$", "g__uncultured; s__bacterium", genus(c(17, 40))); l <- readLines(tsv); for (i in 1:2) { at <- startsWith(l, paste0(c(genus(17), "feat040")[i], "\t")); expect(sum(at) == 1, "the table must have the two taxa"); l[at] <- sub("^[^\t]*", two[i], l[at]) }
+two_tsv <- file.path(tmp, "two_names_table.tsv"); writeLines(l, two_tsv)
+r <- run_ca("probing_depth", name = "two_names", table = two_tsv); q <- function(f) min(r$tab$qval[r$tab$Feature == f], na.rm = TRUE)
+expect(r$status == 0 && all(two %in% r$tab$Feature) && q(two[1]) < 0.25 && q(two[2]) >= 0.25, failed("two taxa with the same genus and species", r))
+expect(grepl("f__Family17; g__uncultured; s__bacterium", r$svg, fixed = TRUE), "the plot must say which of the two taxa with the same genus and species it shows")
+
 # 6. min_prevalence filters rare features; a threshold no feature can pass stops with the config key
 r <- run_ca("probing_depth", prev = "0.5", name = "prev")
 expect(r$status == 0, failed("min_prevalence 0.5", r))

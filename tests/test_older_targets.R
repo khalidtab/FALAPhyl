@@ -239,17 +239,18 @@ if (!nzchar(smk)) skip("test_older_targets.R part 3", "snakemake", "FALAPHYL_SNA
   old <- Sys.getlocale("LC_CTYPE"); if (nzchar(utf8_locale)) Sys.setlocale("LC_CTYPE", utf8_locale)
   draw <- "data/plots/betapart_pairwise/test–bray–condition/Healthy site–Crohn's (mild)"
   id <- "condition+Healthy site"; made <- paste0("data/betapart/test–bray–condition/", c("ingroupdiff/", "permutations/"), id, c("–ingroupdiff.txt", "–permutations.txt"))
-  for (f in c(paste0(draw, ".tsv"), paste0("data/tsv/test–condition/tsv/", id, ".tsv"))) { dir.create(file.path(d, dirname(f)), recursive = TRUE); invisible(file.create(file.path(d, f))) }
-  out <- suppressWarnings(system(sprintf("cd %s && %s -s workflow/snakefile --configfile data/falaphyl.yaml --cores 1 -n -p %s 2>&1", shQuote(d), shQuote(smk), paste(shQuote(c(paste0(draw, ".svg"), made)), collapse = " ")), intern = TRUE))
+  for (f in c(paste0(draw, ".tsv"), paste0("data/tsv/test–condition/tsv/", id, ".tsv"), paste0("data/distance/PerGroupDistCompare/test/Dunns–", c("PhILR", "bray"), "–condition.txt"))) { dir.create(file.path(d, dirname(f)), recursive = TRUE, showWarnings = FALSE); invisible(file.create(file.path(d, f))) }
+  out <- suppressWarnings(system(sprintf("cd %s && %s -s workflow/snakefile --configfile data/falaphyl.yaml --config 'distances=[PhILR,bray]' --cores 1 -n -p %s 2>&1", shQuote(d), shQuote(smk), paste(shQuote(c(paste0(draw, ".svg"), made, "data/plots/betaDiv_test/Dunns_heatmap–condition.svg")), collapse = " ")), intern = TRUE))
   words <- function(script) {      # the words of the command as the shell takes it apart
     cmd <- sub("^.*Rscript --vanilla", "printf '%s\\\\n'", sub(" 2?> .*$", "", grep(script, out, fixed = TRUE, value = TRUE)))
     if (length(cmd) == 1) suppressWarnings(system(paste("bash -c", shQuote(cmd), "2>/dev/null"), intern = TRUE)) else character()
   }
-  got <- list(words("betapart_pairwise_draw.R"), words("betapart_per_id.R"))
+  got <- list(words("betapart_pairwise_draw.R"), words("betapart_per_id.R"), words("plot_dunns_heatmap.R"))
   Sys.setlocale("LC_CTYPE", old)
   after <- function(w, opt) w[match(opt, w) + 1]
   expect(identical(after(got[[1]], c("-i", "-o")), paste0(draw, c(".tsv", ".svg"))), paste("3: betapart_pairwise_draw: the file names must be in quotes:", paste(tail(out, 25), collapse = " | ")))
   expect(identical(after(got[[2]], c("-i", "-z", "-o")), c(paste0("data/tsv/test–condition/tsv/", id, ".tsv"), made)), paste("3: ingroup_var: the file names must be in quotes:", paste(tail(out, 25), collapse = " | ")))
+  expect(identical(after(got[[3]], "-d"), "PhILR,bray"), paste("3: the heatmap of Dunn's tests takes the distances of the config file:", paste(got[[3]], collapse = " ")))
   expect(sum(grepl(" 2?> 'data/logs/[^']*Healthy site.*(txt|log)' *$", out)) == 2, "3: and so must the names of the logs")
 }
 
@@ -276,6 +277,48 @@ expect(r$status != 0 && has(r$stderr, "Column 'repeat' was not found") && has(r$
 invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("no_color.txt"), "-g", "condition", "-t", "anosim", "-o", path("anosim.txt"))))
 expect(file.exists(path("anosim_pairwise.txt")), "4: ANOSIM without -c needs no column of colors")
 
+# ---- 4b. A group without a color, or a sample without a group: no picture, and the message says what to do in the mapping file ----------
+pictures <- older; pictures$adonis_anosim_betadisper.R <- function(m, g) c("-i", path("differ.tsv"), "-m", m, "-g", g, "-c", "_color", "-t", "betadisper", "-o", path("colors.txt"), "-b", path("disper_box.svg"), "-p", path("disper_pcoa.svg"), size)
+write_map(replace(map, "condition_color", replace(map$condition_color, 9:24, rep(c("", NA, " "), c(6, 2, 8)))), "a_color_only"); write_map(replace(map, "condition_color", replace(map$condition_color, c(3, 20), "")), "two_empty")
+for (k in list(c("empty", ""), c("space", " "), c("missing", "NA"))) write_map(replace(map, c("condition", "condition_color"), list(replace(map$condition, c(3, 20), k[2]), if (k[1] == "space") map$condition_color else replace(map$condition_color, c(3, 20), k[2]))), paste0("no_group_", k[1]))
+write_map(replace(map, "condition_color", replace(map$condition_color, 17:24, paste0(tolower(map$condition_color[9]), "ff"))), "same_color")   # the same color, written in another way
+write_map(replace(map, "condition_color", replace(map$condition_color, 1:5, tolower(map$condition_color[1]))), "two_spellings"); write_map(replace(map, "condition_color", replace(map$condition_color, 1:4, "#E7298A")), "two_colors")
+for (s in names(pictures)) {
+  r <- run(s, pictures[[s]](path("a_color_only.txt"), "condition"), must_work = FALSE)
+  expect(r$status != 0 && has(r$stderr, "The mapping file has no color for these groups (column condition_color): B, C."), paste0("4b: ", s, " with no color for B and C: ", paste(tail(r$stderr, 3), collapse = " | ")))
+  r <- run(s, pictures[[s]](path("two_empty.txt"), "condition")); expect(!has(r$stdout, "color"), paste0("4b: ", s, ": a group has the color of its other samples: ", paste(r$stdout, collapse = " | ")))
+  r <- run(s, pictures[[s]](path("same_color.txt"), "condition")); expect(has(r$stdout, "The groups B, C have the same color"), paste0("4b: ", s, ": the log says that two groups cannot be told apart: ", paste(r$stdout, collapse = " | ")))
+  r <- run(s, pictures[[s]](path("two_spellings.txt"), "condition")); expect(!has(r$stdout, "color"), paste0("4b: ", s, ": a color in two spellings is one color: ", paste(r$stdout, collapse = " | ")))
+  r <- run(s, pictures[[s]](path("two_colors.txt"), "condition")); expect(has(r$stdout, "The mapping file has more than one color for the group A: #1B9E77, #E7298A. The plot has #1B9E77"), paste0("4b: ", s, ": half of the samples of A have another color: ", paste(r$stdout, collapse = " | ")))
+  for (k in c("empty", "space", if (s != "betapart_plot_permutation.R") "missing")) {   # for the density plot, older versions wrote a file of the empty cells. They stopped before that when they were NA
+    nobody <- path("permutations/condition+", c(empty = "", space = " ")[k], "–permutations.txt"); invisible(file.copy(path("permutations/condition+C–permutations.txt"), nobody))
+    r <- run(s, pictures[[s]](path("no_group_", k, ".txt"), "condition"), must_work = FALSE); unlink(nobody)
+    expect(r$status != 0 && has(r$stderr, "Samples without a group (column condition): S03, S20. Delete their rows in the mapping file."), paste0("4b: ", s, " with samples without a group (", k, "): ", paste(tail(r$stderr, 3), collapse = " | ")))
+  }
+}
+
+# A mapping file that Excel saved in Windows-1252, with an accent in the name of a group: these scripts make their results, as before
+coffee <- replace(map, "condition", sub("^A$", "Caf\u00e9", map$condition)); writeLines(iconv(c(paste(names(coffee), collapse = "\t"), do.call(paste, c(unname(coffee), sep = "\t"))), "UTF-8", "latin1"), path("coffee.txt"), useBytes = TRUE)
+invisible(run("alpha_plot.R", pictures$alpha_plot.R(path("coffee.txt"), "condition")))
+for (x in c("adonis", "anosim")) invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("coffee.txt"), "-g", "condition", "-c", "_color", "-t", x, "-o", path("coffee_", x, ".txt"))))
+# ADONIS and ANOSIM stop too: they would take the empty cells for a group of their own, and go on
+for (x in c("adonis", "anosim")) for (k in c("empty", "space", "missing")) {
+  r <- run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("no_group_", k, ".txt"), "-g", "condition", "-c", "_color", "-t", x, "-o", path("stopped.txt")), must_work = FALSE)
+  expect(r$status != 0 && has(r$stderr, "Samples without a group (column condition): S03, S20. Delete their rows in the mapping file.") && !file.exists(path("stopped.txt")), paste0("4b: ", x, " with samples without a group (", k, "): ", paste(tail(r$stderr, 3), collapse = " | ")))
+}
+# breakdown stops in its first two steps, which take the samples of each group and compare each pair of groups. They made tables of a group without a name from the empty cells, and did not say why they
+# stopped at NA. A row of a sample that the table does not have is no reason to stop
+write.table(data.frame(`#OTU ID` = paste0("F", 1:6), matrix(1:6, 6, nrow(map), dimnames = list(NULL, map[[1]])), check.names = FALSE), path("first.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+whole <- as.matrix(read.delim(path("differ.tsv"), row.names = 1, check.names = FALSE)); for (x in c("repl", "norepl")) write.table(whole * c(repl = 0.6, norepl = 0.4)[x], path("differ_", x, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+write_map(rbind(replace(map[1, ], 1:2, c("S97", "C")), map, replace(map[1, ], 1:2, c("S98", "D")), replace(map[1, ], 1:2, c("S99", ""))), "no_group_other")   # the pairs keep the order of the groups in the whole file
+steps <- list(separate_bioms.R = list(c("-i", path("first.tsv"), "-g", "condition"), paste0("condition+", c("A", "B", "C"), ".tsv")),
+              betapart_pairwise_write.R = list(c("-i", path("differ.tsv"), "-r", path("differ_repl.tsv"), "-n", path("differ_norepl.tsv"), "-d", "bray", "-c", "condition"), paste0(c("C–A", "C–B", "A–B"), ".tsv")))
+for (s in names(steps)) for (k in c("empty", "space", "missing", "other")) {
+  d <- path(s, "_", k); dir.create(d); r <- run(s, c(steps[[s]][[1]], "-m", path("no_group_", k, ".txt"), "-o", d), must_work = FALSE); made <- list.files(d)
+  expect(if (k == "other") r$status == 0 && setequal(made, steps[[s]][[2]]) else r$status != 0 && !length(made) && has(r$stderr, "Samples without a group (column condition): S03, S20. Delete their rows in the mapping file."),
+         paste0("4b: ", s, " with samples without a group (", k, "): ", paste(c(made, tail(r$stderr, 3)), collapse = " | ")))
+}
+
 # ---- 5. breakdown: a group that was renamed or taken out of the mapping file leaves its permutations in the folder --------
 gone <- "condition+Gone–permutations.txt"
 invisible(file.copy(path("permutations/condition+C–permutations.txt"), path("permutations/", gone)))
@@ -283,6 +326,10 @@ r <- run("betapart_plot_permutation.R", older$betapart_plot_permutation.R(path("
 l <- lines_of(path("breakdown.svg"))
 expect(has(l, ">C</text>") && !has(l, ">Gone</text>"), "5: the plot shows the groups of the mapping file only")
 expect(has(r$stdout, "Not drawn, because the mapping file has no such group: Gone"), paste("5: the log names the group that is left out:", paste(r$stdout, collapse = " | ")))
+# Groups of the mapping file that are not in the picture, as all their rows begin with # (QIIME 2's #q2:types is one of these), do not come into its legend: ggplot2 3.3.6, which the image has, shows every color that it is given
+write_map(rbind(c("#q2:types", "categorical", "categorical", "categorical"), map, c("#S25", "D", "p9", "#000000"), c("#S26", "D", "p9", "#FFFFFF")), "left_out")
+r <- run("betapart_plot_permutation.R", older$betapart_plot_permutation.R(path("left_out.txt"), "condition"))
+expect(!has(r$stdout, "the group D"), paste("5: the colors of a group that is not drawn do not matter:", paste(r$stdout, collapse = " | ")))
 
 # ---- 6. beta: the Kruskal-Wallis test above the table of Dunn's test -----------------------------------------------------
 # Dunn.R compares the distances as numbers (as text, 9 comes after 11), and the result is in the file
@@ -313,22 +360,23 @@ kruskal("near_differ_two", within = c(9, 10), between = 11, mapping = "one_b")
 kruskal("near_alike_two", within = c(9, 11), between = 10, mapping = "one_b")
 kruskal("near_differ_six", within = c(9, 10), between = 11, mapping = "six")
 # The heatmap reads the table only: without the lines above it, the picture is the same
+heatmap <- function(k) run("plot_dunns_heatmap.R", c("-i", path(k), "-g", "condition", "-d", "near_differ,near_alike", "-o", path(k, ".svg")))
 for (k in c("all", "table")) {
   dir.create(path(k))
   for (name in c("near_differ", "near_alike")) { l <- lines_of(path(name, ".txt")); writeLines(l[k == "all" | cumsum(startsWith(l, "Category.1\t")) > 0], path(k, "/Dunns–", name, "–condition.txt")) }
-  run("plot_dunns_heatmap.R", c("-i", path(k), "-g", "condition", "-o", path(k, ".svg")))
+  heatmap(k)
 }
 expect(has(lines_of(path("all.svg")), ">near_differ</text>") && identical(lines_of(path("all.svg")), lines_of(path("table.svg"))), "6: the lines above the table must not change the heatmap")
 # A double quote in the name of a group: Dunn.R writes the name as it is, so the heatmap must read it so, and draw every comparison
 dir.create(path("quote")); for (f in list.files(path("table"))) writeLines(gsub("B", "B 6\"", readLines(path("table/", f)), fixed = TRUE), path("quote/", f))
-run("plot_dunns_heatmap.R", c("-i", path("quote"), "-g", "condition", "-o", path("quote.svg")))
+heatmap("quote")
 drawn <- function(k) sum(lengths(regmatches(l <- readLines(path(k, ".svg")), gregexpr("<(text|rect) ", l))))
 expect(drawn("quote") == drawn("table"), paste("6: with a double quote in the name of a group, the heatmap must have as many parts as without:", drawn("quote"), "and", drawn("table")))
-# The files of another group column whose name ends like this one (pre_condition) belong to another heatmap
+# The files of another group column whose name ends like this one (pre_condition) belong to another heatmap, and a distance that is no longer in the config file to none
 dir.create(path("two")); invisible(file.copy(list.files(path("table"), full.names = TRUE), path("two")))
 for (f in list.files(path("table"))) writeLines(gsub("[ABC]([+\t]|$)", "Z\\1", readLines(path("table/", f))), path("two/", sub("–condition", "–pre_condition", f)))
-run("plot_dunns_heatmap.R", c("-i", path("two"), "-g", "condition", "-o", path("two.svg")))
-expect(identical(lines_of(path("two.svg")), lines_of(path("table.svg"))), "6: the heatmap of condition must not show the comparisons of pre_condition")
+invisible(file.copy(path("table/Dunns–near_alike–condition.txt"), path("two/Dunns–near–condition.txt"))); heatmap("two")
+expect(identical(lines_of(path("two.svg")), lines_of(path("table.svg"))), "6: the heatmap of condition must not show the comparisons of pre_condition, nor a distance that is not listed")
 
 # ---- 6b. The pictures: each group has its color of the mapping file, whatever its name ------------------------------------
 # dplyr sorts HIV before Healthy (capitals first), ggplot2 the other way round
@@ -376,6 +424,18 @@ pairs_of <- function(name, n) { set.seed(1); d <- path(name); dir.create(d); wri
 expect(grepl("p-value =7.6e-06", pairs_of("some_pairs", 18), fixed = TRUE), "6c: the p-value of 18 pairs")
 expect(grepl("p-value &lt;1e-300", pairs_of("many_pairs", 2200), fixed = TRUE), "6c: a p-value that R gives as 0")
 
+# paired_beta has as many pairs when its 25 subjects have 9 samples in each group, and paired_alpha with 2200 subjects
+m <- data.frame(`#SampleID` = sprintf("S%03d", 1:450), condition = rep(c("A", "B"), each = 225), subject = rep(paste0("p", 1:25), 18), check.names = FALSE); write_map(m, "sites")
+set.seed(3); dis <- matrix(0, 450, 450, dimnames = list(m[[1]], m[[1]])); dis[upper.tri(dis)] <- round(runif(450 * 449 / 2, 0.2, 1), 3); dis <- dis + t(dis)
+for (k in names(part)) write.table(dis * c(total = 1, repl = 0.6, norepl = 0.4)[[k]], path("sites_", k, ".tsv"), sep = "\t", quote = FALSE, col.names = NA)
+m <- data.frame(`#SampleID` = sprintf("S%04d", 1:4400), condition = rep(c("A", "B"), each = 2200), subject = rep(paste0("p", 1:2200), 2), check.names = FALSE); write_map(m, "people")
+write.table(data.frame(Samples = m[[1]], Shannon = c(runif(2200, 1, 2), runif(2200, 3, 4))), path("people_alpha.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+for (x in list(c("betapart_subjectlevel.R", "sites", "2025", "-i", path("sites_total.tsv"), "-r", path("sites_repl.tsv"), "-n", path("sites_norepl.tsv"), "-d", "bray", "-c", "condition"), c("betapart_subjectlevel.R", "sites", "2025", "-i", path("sites_total.tsv"), "-r", path("sites_repl.tsv"), "-n", path("sites_norepl.tsv"), "-d", "jaccard", "-c", "condition"),
+               c("alpha_div_subjectlevel_nonparam.R", "people", "2200", "-i", path("people_alpha.txt"), "-g", "condition"))) {
+  d <- path("many_", x[1]); dir.create(d, showWarnings = FALSE); run(x[1], c(x[-(1:3)], "-m", path(x[2], ".txt"), "-p", "subject", "-o", d)); l <- paste(unlist(lapply(list.files(d, full.names = TRUE), svg_lines, "text")), collapse = " ")
+  expect(grepl(paste0("n = ?", x[3]), l) && grepl("P-value &lt; 1e-300", l, fixed = TRUE) && !grepl("0.00000e+00", l, fixed = TRUE), paste("6c:", x[1], "with", x[3], "pairs:", substr(gsub("<[^>]*>", "", l), 1, 300)))
+}
+
 # ---- 6d. The tables of ADONIS, ANOSIM and the beta dispersion: a heading for every column --------------------------------
 # A spreadsheet put each heading one column too far to the left when the column of the names had none: pairwise_fdr_padj stood above the p-values that are not adjusted
 run("adonis_anosim_betadisper.R", older$adonis_anosim_betadisper.R(path("status.txt"), "status")); invisible(run("adonis_anosim_betadisper.R", c("-i", path("differ.tsv"), "-m", path("status.txt"), "-g", "status", "-t", "anosim", "-o", path("anosim.txt"))))
@@ -421,18 +481,19 @@ unlink(tmp, recursive = TRUE)
 # Zi = (links within the module - their mean) / their standard deviation, each feature counted once; Pi = 1 - sum((links to a module / all links)^2)
 netw <- tempfile("network"); dir.create(netw); at <- function(...) file.path(netw, paste0(...))
 links <- list(c("A", "B", 0.8), c("A", "C", 0.7), c("A", "D", 0.9), c("B", "C", 0.65), c("D", "E", -0.7), c("E", "F", 0.8), c("E", "G", 0.7), c("F", "G", 0.75), c("A", "Others", 0.9), c("E", "Others", 0.95), c("B", "G", 0.3))
+as_written <- function(x) ifelse(grepl("\"", x, fixed = TRUE), paste0("\"", gsub("\"", "\"\"", x, fixed = TRUE), "\""), x)   # write_tsv() in make_core.R puts such a name in quotes, and fastspar leaves it so
 net_tables <- function(ids, name) {   # fastspar's two tables: the correlations, and p-values of 0.001
   m <- matrix(0.01, 8, 8, dimnames = list(c(LETTERS[1:7], "Others"), c(LETTERS[1:7], "Others"))); diag(m) <- 1
   for (l in links) m[l[1], l[2]] <- m[l[2], l[1]] <- as.numeric(l[3])
-  dimnames(m) <- list(c(ids, "Others"), c(ids, "Others")); p <- m; p[] <- 0.001
+  dimnames(m) <- rep(list(as_written(c(ids, "Others"))), 2); p <- m; p[] <- 0.001
   for (x in c("corr", "p")) { write.table(data.frame(`#OTU ID` = rownames(m), get(c(corr = "m", p = "p")[[x]]), check.names = FALSE), at(name, "_", x, ".tsv"), sep = "\t", quote = FALSE, row.names = FALSE) }
   run_script(file.path(root, "workflow", "scripts", "nodes_edges.R"), c("-i", at(name, "_corr.tsv"), "-p", at(name, "_p.tsv"), "-n", at(name, "_nodes.tsv"), "-e", at(name, "_edges.tsv"), "-a", "0.6", "-b", "0.05"))
 }
 s3 <- sd(c(3, 2, 2, 1)); want_zi <- c(c(1, 0, 0, -1) / s3, 0, 0, 0); want_pi <- c(0, 0, 0, 1 - 1/4 - 1/4, 1 - 4/9 - 1/9, 0, 0)
-for (ids in list(LETTERS[1:7], paste0("D_0__Bacteria;D_5__", LETTERS[1:7]), c("4479944", "100000", "3", "1.10", "1.1", "5", "960"))) {
+for (ids in list(LETTERS[1:7], paste0("D_0__Bacteria;D_5__", LETTERS[1:7]), c("4479944", "100000", "3", "1.10", "1.1", "5", "960"), c("0012", "12", "1.10", "1.1", "g__5\" x", "p__\"Bacteroidetes\"", "TRUE"))) {
   r <- net_tables(ids, "net"); what <- paste0("8: features named like ", ids[1], ":")
   expect(r$status == 0, paste(what, paste(tail(r$stderr, 3), collapse = " | "))); if (r$status != 0) next
-  n <- read.delim(at("net_nodes.tsv"), colClasses = c(Id = "character")); e <- read.delim(at("net_edges.tsv"), colClasses = c(Source = "character", Target = "character")); k <- match(ids, n$Id)
+  n <- read.delim(at("net_nodes.tsv"), colClasses = c(Id = "character"), na.strings = character()); e <- read.delim(at("net_edges.tsv"), colClasses = c(Source = "character", Target = "character"), na.strings = character()); k <- match(ids, n$Id)
   expect(setequal(n$Id, ids) && nrow(n) == 7 && !"Others" %in% c(e$Source, e$Target), paste(what, "the nodes:", paste(n$Id, collapse = ", ")))
   expect(nrow(e) == 8 && setequal(paste(pmin(match(e$Source, ids), match(e$Target, ids)), pmax(match(e$Source, ids), match(e$Target, ids))), c("1 2", "1 3", "1 4", "2 3", "4 5", "5 6", "5 7", "6 7")), paste(what, nrow(e), "links, each once"))
   expect(length(unique(n$Community[k[1:4]])) == 1 && length(unique(n$Community[k[5:7]])) == 1 && length(unique(n$Community)) == 2, paste(what, "two modules:", paste(n$Community[k], collapse = " ")))
@@ -448,11 +509,22 @@ r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", 
 l <- if (file.exists(at("zipi.svg"))) readLines(at("zipi.svg")) else character()
 expect(r$status == 0 && sum(grepl("<circle", l)) == 4 && sum(grepl(">hub<", l)) == 1 && any(grepl("Within module connectivity (Zi)", l, fixed = TRUE)),
        paste("8: the Zi-Pi plot has", sum(grepl("<circle", l)), "dots for 4 features and", sum(grepl(">hub<", l)), "labels of the hub:", paste(tail(r$stderr, 2), collapse = " | ")))
-# ... the labels are the last two ranks of a lineage: with whole lineages nothing of the plot can be read. Two features with the same two ranks keep two names
+# ... the labels are the last two ranks of a lineage: with whole lineages nothing of the plot can be read. Two features with the same two ranks have the rank above too
 ranks <- c("k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__One; g__Hub; s__one", "k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Two; g__Hub; s__one", "k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__Three; g__Three; s__", "k__Bacteria")
 write.table(data.frame(Id = ranks, Pi = c(0.7, 0.1, 0.65, 0.2), Zi = c(2.8, 2.6, 0, -0.4), Community = c(1, 1, 2, 2)), at("ranks.tsv"), sep = "\t", row.names = FALSE)
 drawn <- lapply(1:2, function(k) { r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", at("ranks.tsv"), "-o", at("ranks.svg"), "-t", "0.6", "-c", "0.8", "-p", "0.05")); if (r$status) tail(r$stderr, 2) else readLines(at("ranks.svg")) })
 words <- sub("^.*<text[^>]*>(.*)</text>.*$", "\\1", grep("<text", drawn[[1]], value = TRUE))
-expect(all(c("g__Hub; s__one", "g__Hub; s__one #1", "f__Three; g__Three") %in% words) && !any(grepl("k__Bacteria", words)), paste("8: the labels of the Zi-Pi plot:", paste(words, collapse = " | ")))
+expect(all(c("f__One; g__Hub; s__one", "f__Two; g__Hub; s__one", "f__Three; g__Three") %in% words) && !any(grepl("k__Bacteria", words)), paste("8: the labels of the Zi-Pi plot:", paste(words, collapse = " | ")))
 expect(identical(drawn[[1]], drawn[[2]]), "8: the Zi-Pi plot must be the same each time it is drawn")
+# ... every feature can have a label, and every name is as the table has it, also when all of them look like numbers
+for (odd in list(c("0012", "1.10", "1.1", "g__5\" x; s__y", "TRUE"), c("0012", "12", "1.10", "1.1", "7"))) {
+  write.table(data.frame(Id = odd, Pi = c(0.7, 0.66, 0.65, 0.8, 0.9), Zi = 1:5 / 5, Community = 1), at("odd.tsv"), sep = "\t", row.names = FALSE, qmethod = "double")
+  r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", at("odd.tsv"), "-o", at("odd.svg"), "-t", "0.6", "-c", "0.8", "-p", "0.05")); l <- if (r$status) character() else gsub("&quot;", "\"", readLines(at("odd.svg")), fixed = TRUE)
+  expect(sum(grepl("<circle", l)) == 5 && all(vapply(odd, function(x) sum(grepl(paste0(">", x, "</text>"), l, fixed = TRUE)) == 1, NA)), paste("8: five connectors, and a label for each:", paste(c(tail(r$stderr, 2), sub("^.*<text[^>]*>(.*)</text>.*$", "\\1", grep("<text", l, value = TRUE))), collapse = " | ")))
+}
+# ... and every dot is at its place: with few links, many features have the same Pi. Moved apart at random, some of these would lie on the other side of the line for connectors
+write.table(data.frame(Id = paste0("f", 1:13), Pi = c(rep(0.5, 12), 0), Zi = 1:13 / 13, Community = 1), at("few.tsv"), sep = "\t", row.names = FALSE)
+r <- run_script(file.path(root, "workflow", "scripts", "zipi_graph.R"), c("-i", at("few.tsv"), "-o", at("few.svg"), "-t", "0.6", "-c", "0.8", "-p", "0.05")); l <- readLines(at("few.svg"))
+x <- sort(as.numeric(sub(".*<circle cx='([0-9.]+)'.*", "\\1", grep("<circle", l, value = TRUE)))); line <- as.numeric(sub(".*<line x1='([0-9.]+)'.*", "\\1", grep("<line .*#FFA500", l, value = TRUE)))
+expect(length(x) == 13 && length(line) == 1 && max(abs((x[-1] - x[1]) / (line - x[1]) * 0.62 - 0.5)) < 0.01, paste("8: twelve dots at Pi = 0.5; they are at", paste(round((x[-1] - x[1]) / (line - x[1]) * 0.62, 2), collapse = ", ")))
 unlink(netw, recursive = TRUE)

@@ -59,7 +59,7 @@ catNum = which(colnames(NMDS_table) == category)
 colnames(NMDS_table)[catNum] = "Category"
 NMDS_table = NMDS_table %>% dplyr::arrange(Category) # The points of a group are drawn together
 
-myColor = group_colors(NMDS_table$Category, NMDS_table[[color]])
+myColor = group_colors(NMDS_table$Category, NMDS_table[[color]], NMDS_table$SampleID, c(category, color))
 
 
 NMDS_table$NMDS1 = as.numeric(as.character(NMDS_table$NMDS1))

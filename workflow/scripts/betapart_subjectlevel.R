@@ -137,6 +137,7 @@ for (myConds in comboUniq) {
   
   effectSize = rank_biserial(myTable$repl,myTable$noRepl, paired = TRUE) %>% interpret(., rules = "funder2019")
   pvalue = wilcox.test(myTable$repl,myTable$noRepl, paired = TRUE, exact = FALSE) %>% .$p.value
+  pvalue = if (pvalue %in% 0) "P-value < 1e-300" else paste("P-value =", formatC(pvalue, format = "e", digits = 5)) # 0 is a number too small for R, with about 2000 pairs
   
   
   pd = data.frame(replacement = myTable$repl, noreplacement = myTable$noRepl)
@@ -148,14 +149,14 @@ for (myConds in comboUniq) {
   myGraph = ggpubr::ggpaired(pd, cond1 = "balanced variation in abundance", cond2 = "abundance gradients", fill = "condition", palette = "jco", line.size=0.01, 
                              title= (paste(dist_type, "breakdown \n",myCond1,"and",myCond2)),
                              subtitle = paste0("n =",numOfParticipants,
-                             ". Wilcoxon signed rank sum test\nP-value = ", formatC(pvalue, format = "e", digits = 5),
+                             ". Wilcoxon signed rank sum test\n", pvalue,
                              ". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))
                              )} else {
     colnames(pd) = c("Turn-over","Nestedness")
     myGraph = ggpubr::ggpaired(pd, cond1 = "Turn-over", cond2 = "Nestedness", fill = "condition", palette = "jco", line.size=0.01, 
                                title= (paste(dist_type, "breakdown\n",myCond1,"and",myCond2)), 
                                subtitle = paste0("n =",numOfParticipants,
-                               "\nWilcoxon signed rank sum test\nP-value = ",formatC(pvalue, format = "e", digits = 5),
+                               "\nWilcoxon signed rank sum test\n", pvalue,
                                ". Rank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2))
                                )} 
  

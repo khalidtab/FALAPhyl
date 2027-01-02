@@ -85,12 +85,28 @@ expect(identical(g, data.frame(SampleID = paste0("S", 1:4), no = c(1L, 2L, 10L, 
                               space = c("p7", "p7", "p8", "p8"), yes = c("T", "TRUE", "F", NA), age = c(64, 64, 65, 66), stringsAsFactors = FALSE)), paste("3: the names of subjects; got", paste(utils::capture.output(str(g)), collapse = " ")))
 expect(identical(mu$read_mapping(path("names.txt"))[-6], replace(g, 2:8, list(g$no, c(1.1, 1.1, NA, 1.1), c(1L, 1L, 1L, 2L), c(12345678901234568, 12345678901234568, 12345678901234568, 7), g$space, c(TRUE, TRUE, FALSE, NA), g$age))[-6]), "3: without groups, every column has its type")
 expect(identical(mu$read_mapping(path("names.txt"), groups = "site-no")$site.no, g$site.no), "3: blocks can have the name of the column in R's spelling")
+# no subject: an empty cell, a cell with only a space, NA with a space, and NaN among numbers. Numbers stay numbers next to the first two and the last one. Word and web pages also leave spaces that do not break beside a
+# name; an accent stays, in the C locale too
+odd <- list(number = c("1", "", " ", "10"), nan = c("1", "NaN", "1", "2"), missing = c("1", "NA ", "1", "2"), dots = c("1.1", "NA ", "1.10", " "), nan_dots = c("1.1", "NaN", "1.10", "nan"), hard = c("p7", "p7\u00a0", "p8", "\u00a0"), accent = c("Mari\u00e0", "Mari\u00e0 ", "x", "x"))
+writeLines(enc2utf8(c(paste(c("#SampleID", names(odd)), collapse = "\t"), vapply(1:4, function(i) paste(c(paste0("S", i), vapply(odd, `[`, "", i)), collapse = "\t"), ""))), path("odd.txt"), useBytes = TRUE)
+want <- list(number = c(1L, NA, NA, 10L), nan = c(1, NaN, 1, 2), missing = c("1", NA, "1", "2"), dots = c("1.1", NA, "1.10", NA), nan_dots = c("1.1", NA, "1.10", NA), hard = c("p7", "p7", "p8", NA), accent = c("Mari\u00e0", "Mari\u00e0", "x", "x"))
+for (l in unique(c("C", if (nzchar(utf8_locale)) utf8_locale))) {
+  old <- Sys.getlocale("LC_CTYPE"); Sys.setlocale("LC_CTYPE", l); g <- as.list(mu$read_mapping(path("odd.txt"), groups = names(odd)))[-1]; Sys.setlocale("LC_CTYPE", old)
+  for (k in names(odd)) expect(identical(typeof(g[[k]]), typeof(want[[k]])) && identical(is.na(g[[k]]), is.na(want[[k]])) && identical(lapply(as.character(g[[k]]), charToRaw), lapply(as.character(want[[k]]), function(x) charToRaw(enc2utf8(x)))),
+    paste0("3: the subjects '", k, "' in the locale ", l, ": ", paste(encodeString(g[[k]]), collapse = ", ")))
+}
 # the columns that a model uses as names of groups only
 for (k in list(list("condition + (1 | subject_ID)", "subject_ID"), list("age + (age | site/subject_ID) + (0 + visit || clinic)", c("site", "subject_ID", "clinic")), list("visit + (1 | subject_ID/visit)", "subject_ID"),
                list("condition + (1 | factor(subject_ID)) + (1 | cut(age, 3)) + (1 | a:`b c`)", c("subject_ID", "a", "b c")), list("I(smoker | old) + strata(subject_ID) + Error(clinic) + factor(code)", c("subject_ID", "clinic")),
-               list(c("age + subject_ID", "(1 | subject_ID) + (1 | clinic)"), "clinic"), list("", character()), list("condition +", character())))
+               list(c("age + subject_ID", "(1 | subject_ID) + (1 | clinic)"), "clinic"), list("", character()), list("condition +", character()),
+               list("(1 | interaction(subject_ID, arm, sep = '-')) + (1 | paste0('s', clinic)) + strata(as.character(code))", c("subject_ID", "arm", "clinic", "code")), list("(1 | interaction(cut(age, 3), site)) + (1 | factor(code, levels = 1:2))", "site")))
   expect(identical(mu$group_columns(k[[1]]), k[[2]]), paste("3: group_columns() of", paste(k[[1]], collapse = " and "), "gave", paste(mu$group_columns(k[[1]]), collapse = ", ")))
 expect(identical(mu$group_columns("condition + visit", c("subject_ID", "", "visit")), "subject_ID"), "3: group_columns() with permutation blocks")
+# names of taxa for a picture: two ranks, and the fewest more that tell two taxa apart
+for (k in list(list(c("k__B; p__F; g__Treponema; s__denticola", "k__B;p__F;g__Treponema;s__", "ASV_1", "k__B", "s__"), c("g__Treponema; s__denticola", "p__F; g__Treponema", "ASV_1", "k__B", "s__")),
+               list(c("o__1; f__A; g__u; s__u", "o__1; f__B; g__u; s__u", "o__2; f__B; g__u; s__u", "g__x; s__u"), c("f__A; g__u; s__u", "o__1; f__B; g__u; s__u", "o__2; f__B; g__u; s__u", "g__x; s__u")),
+               list(c("k__B|f__A|g__u|s__u", "k__B|f__B|g__u|s__u", "gi|15|x", "gene__1|15|x"), c("f__A; g__u; s__u", "f__B; g__u; s__u", "gi|15|x", "gene__1|15|x")), list(c("OTU_3;size=6762", "OTU_4;size=12;"), c("OTU_3;size=6762", "OTU_4;size=12")), list(c("g__u; s__u", "f__A; g__u; s__u", "g__u; s__u"), c("g__u; s__u", "f__A; g__u; s__u", "g__u; s__u #1"))))
+  expect(identical(mu$short_names(k[[1]]), k[[2]]), paste("3: short_names():", paste(mu$short_names(k[[1]]), collapse = " | ")))
 writeLines("#SampleID\nS1", path("ids_only.txt"))
 expect(identical(mu$read_mapping(path("ids_only.txt")), data.frame(SampleID = "S1", stringsAsFactors = FALSE)), "3: a file with sample IDs only")
 con <- file(path("windows.txt"), "wb"); writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(paste0(messy, "\r\n", collapse = "")), charToRaw("\r\n")), con); close(con)
@@ -180,13 +196,13 @@ both("clinical_association.R", function(k) c("-i", path(k, ".tsv"), "-m", path(k
 
 # 5b. subjects called 1.1 and 1.10 are two subjects: as numbers they would be one. Every result is the one with subjects p1 to p8, in every way to name them
 people <- list(named = paste0("p", 1:8), dots = c("1.1", "1.10", "1.2", "1.20", "1.3", "1.30", "1.4", "1.40"))   # both in the order that R sorts text
-for (k in names(people)) { m <- map0; m$subject_ID <- people[[k]][match(m$subject_ID, unique(m$subject_ID))]; write_map(m, path(k, ".txt")) }
+for (k in names(people)) write_map(replace(map0, "subject_ID", list(people[[k]][match(map0$subject_ID, unique(map0$subject_ID))])), path(k, ".txt"))
 same_people <- function(what, name, args) {
   out <- lapply(names(people), function(k) { run(name, c(args, "-m", path(k, ".txt"), "-o", path(k, "_people.txt"))); lines_of(path(k, "_people.txt")) })
   n <- max(lengths(out)); d <- which(!mapply(identical, out[[1]][seq_len(n)], out[[2]][seq_len(n)]))[1]
   expect(identical(out[[1]], out[[2]]), paste0("5b: subjects 1.1 and 1.10 are two subjects: ", name, ", ", what, "; with p1 to p8: '", out[[1]][d], "', with 1.1 to 1.40: '", out[[2]][d], "'"))
 }
-for (f in c("condition + (1 | subject_ID)", "condition + age + (1 | batch/subject_ID)")) same_people(f, "alpha_lmm.R", c("-i", path("plain_Observed.txt"), "-f", f))
+for (f in c("condition + (1 | subject_ID)", "condition + age + (1 | batch/subject_ID)", "condition + (1 | interaction(subject_ID, batch))")) same_people(f, "alpha_lmm.R", c("-i", path("plain_Observed.txt"), "-f", f))
 same_people("random", "alpha_lmm.R", c("-i", path("plain_Observed.txt"), "-f", "condition", "-r", "subject_ID"))
 for (a in list(c("-k", "subject_ID"), c("-k", "subject_ID", "-K", "beta_blocks"))) same_people(paste(a, collapse = " "), "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", "condition + smoking", "-p", "99", a))
 same_people("strata()", "beta_models.R", c("-i", path("plain_bray.tsv"), "-f", "condition + strata(subject_ID)", "-p", "99", "-K", "unset"))
@@ -262,6 +278,11 @@ says <- function(r, ...) all(vapply(c(...), grepl, TRUE, x = paste(r$said, colla
 got <- function(r) paste0("; got: ", paste(tail(c(r$stdout, r$stderr), 6), collapse = " | "))
 r <- filter_biom("plain", "plain")
 expect(!length(r$said) && identical(lines_of(path("filtered.tsv")), lines_of(path("plain.tsv"))), paste0("8: nothing to say about the plain files", got(r)))
+# a feature without a name, or called NA, which R takes for a missing one: many targets could not find it again
+for (x in c("", "NA")) {
+  writeLines(sub("^feature07\t", paste0(x, "\t"), lines_of(path("plain_full.tsv"))), path("nameless_full.tsv")); r <- filter_biom("nameless", "plain", must_work = FALSE)
+  expect(r$status != 0 && says(r, "A feature of the table has no name, or is called NA. Give it a name in the biom file, such as Unassigned.") && !file.exists(path("filtered.tsv")), paste0("8: a feature called '", x, "' must stop the job", got(r)))
+}
 # a sample with two rows in the mapping file; the rows of samples that the table does not have do not count
 write_map(rbind(map0, map0[3, ]), path("twice.txt")); other <- map0[c(3, 3), ]; other[[1]] <- "S99"; write_map(rbind(map0, other), path("twice_other.txt"))
 r <- filter_biom("plain", "twice", must_work = FALSE)

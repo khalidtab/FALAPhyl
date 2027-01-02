@@ -7,6 +7,9 @@ suppressWarnings(suppressMessages(require(tidyverse)))
 suppressWarnings(suppressMessages(library(optparse)))
 
 
+here = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value=TRUE))
+source(file.path(if (length(here)) dirname(normalizePath(here)) else "workflow/scripts", "group_colors.R"))   # check_groups()
+
 option_list = list(
   make_option(c("-i", "--input"), type="character", default=NULL, help="Distance matrix", metavar="Bray-Curtis or Jaccard Distance matrix that is going to be deconstructed to pairwise distances"),
   make_option(c("-d", "--distance"), type="character", default=NULL, help="Type of distance matrix. Either the string 'bray' or 'jaccard'.", metavar="Distance matrix"),
@@ -61,6 +64,8 @@ map = opt$mapping
 map = suppressMessages(read_tsv(map))
 map[[1]] = suppressMessages(read_tsv(opt$mapping, col_types = cols(.default = "c")))[[1]]
 map = map[!grepl("^#", map[[1]]),] # Without QIIME 2's row of column types
+inTable = map[[1]] %in% dist$v1 # The lower triangle has each sample of the table in v1
+check_groups(map[[cond]][inTable], map[[1]][inTable], cond)
 
 output = opt$output 
 
@@ -70,7 +75,7 @@ distance = merge(dist,repl, all = TRUE) %>% merge(.,noRepl, all = TRUE)
 
 sampleIDs = map[,1]
 myConds = which(colnames(map) == cond) %>% map[,.] %>% as.matrix(.)
-myUniqueConds = myConds %>% unique(.)
+myUniqueConds = myConds[myConds %in% myConds[inTable]] %>% unique(.) # A group without samples in the table would stop the loop below
 
 reducedMap = cbind(sampleIDs,myConds)
 colnames(reducedMap) = cbind("v1","cond1")

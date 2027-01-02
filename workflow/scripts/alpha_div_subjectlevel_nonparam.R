@@ -102,12 +102,13 @@ for (x in 1:numOfComparisons){
   #Otherwise, if there are matches, continue
   
   pvalue = wilcox.test(tablesMerged[,1],tablesMerged[,2], paired = TRUE) %>% .$p.value
+  pvalue = if (pvalue %in% 0) "P-value < 1e-300" else paste("P-value =", formatC(pvalue, format = "e", digits = 5)) # 0 is a number too small for R, with about 2000 pairs
   effectSize = rank_biserial(tablesMerged[,1],tablesMerged[,2], paired = TRUE) %>% interpret(., rules = "funder2019")
   numOfPatients = length(tablesMerged[,1])
   
   myGraph = ggpubr::ggpaired(tablesMerged, cond1 = category1, cond2 = category2, fill = "condition", palette = "jco", line.size=0.01, 
                              title= (paste("Patient-level comparison of",alphaDivType,"\nBetween",category1,"&",category2)), 
-                             subtitle = paste0(paste("n =",numOfPatients,".Wilcoxon signed rank sum test, P-value =",formatC(pvalue, format = "e", digits = 5),
+                             subtitle = paste0(paste("n =",numOfPatients,".Wilcoxon signed rank sum test,",pvalue,
                              "\nRank biserial effect size= ",formatC(effectSize$r_rank_biserial, format = "g", digits = 2)),
                              if (!is.na(ref) && as.character(category2) == ref) paste0(" (> 0: ", category1, " higher; reference ", ref, ")") else ""))
   ggsave(filename=paste0(output,"/",category1,"_",category2,".svg"),plot=myGraph)

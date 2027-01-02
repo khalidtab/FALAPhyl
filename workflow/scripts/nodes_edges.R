@@ -202,7 +202,7 @@ zipiTable = merge(zipiTable,nodesList)
 
 rm(x,y,total,sigma,piTotalTable,myModularity,fraction,featurePiScore,nodesList,commConnections)
 
-write.table(zipiTable, file = nodesOutput,sep = "\t", row.names = FALSE)
-write.table(myTable, file = edgesOutput,sep = "\t", row.names = FALSE)
+write.table(zipiTable, file = nodesOutput,sep = "\t", row.names = FALSE, qmethod = "double") # a quote in a name is doubled, as spreadsheets and zipi_graph.R read it
+write.table(myTable, file = edgesOutput,sep = "\t", row.names = FALSE, qmethod = "double")
 
 

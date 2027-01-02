@@ -8,10 +8,11 @@ mapf   <- file.path(root, "tests", "data", "test.txt")
 script <- file.path(root, "workflow", "scripts", "siamcat.R")
 tmp    <- tempfile("siamcat"); dir.create(tmp)
 
-# The script's functions, loaded without running its command line (main() only runs under Rscript)
+# The script's functions, loaded without running its command line (main() only runs under Rscript), and in the order of the script: a function of the
+# same name in model_utils.R would replace its own
 sc_env <- new.env()
-source(file.path(root, "workflow", "scripts", "model_utils.R"), local = sc_env)
 source(script, local = sc_env)
+source(file.path(root, "workflow", "scripts", "model_utils.R"), local = sc_env)
 map    <- sc_env$read_mapping(mapf)
 counts <- sc_env$read_features(tsv)
 subj   <- setNames(map$subject_ID, map$SampleID)
@@ -210,6 +211,7 @@ oc <- cbind(counts, `61` = 5); dimnames(oc) <- list(odd, 1:61)   # sample 61 is 
 om <- read.delim(mapf, check.names = FALSE, colClasses = "character")
 om$condition <- c(A = "01", B = "02", C = "03")[om$condition]
 om$subject_ID <- paste0("1.", match(om$subject_ID, unique(om$subject_ID)))
+om$subject_ID[c(1, 30)] <- paste0(om$subject_ID[c(1, 30)], c(" ", "\xc2\xa0"))   # a space behind a name does not make another subject, whose samples could be in the training and the test set
 om[[1]] <- 1:60
 names(om)[match(c("condition", "subject_ID"), names(om))] <- c("arm (dose)", "subject ID")
 write_counts(oc, out("odd.tsv")); write.table(om, out("odd.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
@@ -221,6 +223,10 @@ expect(identical(r$feat$feature, odd[match(feat$feature, rownames(counts))]) && 
 last2 <- function(x) sub("^.*; ([^;]+; [^;]+)$", "\\1", x)   # the whole lineage runs over the last panel and off the page, so that no genus or species can be read
 expect(all(last2(odd[g(3)]) != odd[g(3)], in_plot(r, last2(odd[g(3)])), in_plot(r, last2(odd[g(4)])), in_plot(r, last2(odd[g(9)]))), "the interpretation plot must show the names of the table, by their last two ranks")
 expect(!in_plot(r, odd[g(3)]), "the interpretation plot must not show the whole lineage")
+# ...taxa with the same last two ranks have the rank above too, so that the plot says which one is meant: here all taxa are one genus without a name, in families of their own
+alike <- counts; rownames(alike) <- sprintf("k__Bacteria; f__Family%d; g__uncultured; s__bacterium", seq_len(nrow(counts))); write_counts(alike, out("alike.tsv"))
+a <- run_main("alike", out("alike.tsv"), mapf, c("-l", "condition", "--case=B", "--control=A", "-t", "lasso", "-k", "5", "-r", "3", "--block=subject_ID"))
+top <- sub("^k__Bacteria; ", "", a$feat$feature[1:2]); expect(all(grepl("^f__Family[0-9]+; g__uncultured; s__bacterium$", top)) && in_plot(a, top[1]) && in_plot(a, top[2]), paste("the interpretation plot must tell taxa with the same genus and species apart:", paste(top, collapse = ", ")))
 expect(in_plot(r, "probing depth") && !in_plot(r, "condition color"), "the interpretation plot must leave out the colour columns, and only these")
 # ...feature names that look like numbers are names, too: 0001 is not 1, and 1.1 and 1.10 are two features
 writeLines(c("#OTU ID\t1\t2", "0001\t5\t0", "1.1\t3\t4", "1.10\t2\t1"), out("num.tsv"))

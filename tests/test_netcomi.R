@@ -226,8 +226,8 @@ ex <- readLines(txt_x, warn = FALSE)
 expect(has(ex, "exact test with all 35 possible permutations") && has(ex, "1/35"), "the header must announce the exact test")
 expect(has(ex, "no subject ('subject') has more than one sample"), "distinct subjects: the independence check must pass")
 expect(any(grepl("abs.diff. +p-value", ex)) && !has(ex, "not possible"), "the exact test must give p-values")
-#     paired, 4 subjects with one sample in each level: 2^4 = 16 possible permutations, swapped within subjects
-pair_map <- syn_map(rep(c("D", "E"), each = 4), rep(sprintf("s%d", c(3, 1, 4, 2)), 2), "syn_paired.txt")
+#     paired, 4 subjects with one sample in each level: 2^4 = 16 possible permutations, swapped within subjects. A space behind a name does not make another subject
+pair_map <- syn_map(rep(c("D", "E"), each = 4), paste0(rep(sprintf("s%d", c(3, 1, 4, 2)), 2), c("", " ", "", "", "", "", "\xc2\xa0", "")), "syn_paired.txt")
 txt_y <- file.path(tmp, "exact_paired.txt")
 r <- run_nc(nc, c(base(pair_map, syn_tsv), "-a", "D", "-b", "E", "-t", "pearson", "-n", "12", "-k", "3", "-p", "100",
                   "-u", "subject", "-o", shQuote(txt_y), "-s", shQuote(file.path(tmp, "exact_paired.svg"))))

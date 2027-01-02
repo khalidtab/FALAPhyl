@@ -279,6 +279,7 @@ main = function(args) {
 
   counts = read_features(opt$input)
   map = read_mapping(opt$mapping, text = c(label, block))   # as numbers, level 01 would be 1, and subjects 1.1 and 1.10 the same
+  if (nzchar(block) && block %in% names(map)) map[[block]] = trimmed_names(map[[block]])   # "p7" and "p7 " are one subject
   if (nzchar(opt$color)) map = map[, !endsWith(names(map), opt$color) | names(map) %in% c("SampleID", label, block), drop = FALSE]
   first = function(x) paste(c(head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
   absent = setdiff(colnames(counts), map$SampleID)

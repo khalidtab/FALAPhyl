@@ -66,7 +66,7 @@ catNum = which(colnames(PCoA_table) == category)
 colnames(PCoA_table)[catNum] = "Category"
 PCoA_table = PCoA_table %>% dplyr::arrange(Category) # The points of a group are drawn together
 
-myColor = group_colors(PCoA_table$Category, PCoA_table[[color]])
+myColor = group_colors(PCoA_table$Category, PCoA_table[[color]], PCoA_table$SampleID, c(category, color))
 
 PCoA_table$PCoA1 = as.numeric(as.character(PCoA_table$PCoA1))
 PCoA_table$PCoA2 = as.numeric(as.character(PCoA_table$PCoA2))

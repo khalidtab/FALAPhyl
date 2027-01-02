@@ -2,7 +2,7 @@
 # Part 1: mapping_table() and mapping_key(), run by Snakemake as the rule files run them; mapping_table() reads a file as
 # read_mapping() (model_utils.R) does. Part 1b: the older rules (alpha, beta, breakdown, paired_alpha, paired_beta) follow the
 # columns that their scripts read. Part 1c: a double quote that is not around a whole cell stops the run. Part 1d: a file that is
-# not in UTF-8 gets a NOTE. Part 2: real runs.
+# not in UTF-8 gets a NOTE. Part 1e: which results of the models are made again because of their subjects. Part 2: real runs.
 # The filtered table and what is made from it follow the samples of the mapping file, and an edit of a column that they do not
 # use runs nothing. Part 3: so it is in a new container too.
 root <- if (exists("here")) dirname(here) else normalizePath(".")
@@ -292,6 +292,31 @@ r <- own("moved.smk", "moved"); invisible(file.rename(paste0(d, "-new"), d)); at
 elsewhere <- file.path(tmp, "elsewhere"); dir.create(elsewhere)   # Snakemake goes back to the folder where it was started before its last words
 r <- run_smk(elsewhere, sprintf("--directory %s -s %s --configfile %s --cores 1 --config 'mysample=[excel]' -- alpha", shQuote(d), shQuote(file.path(d, "stop.smk")), shQuote(file.path(d, "data", "falaphyl.yaml"))))
 at <- note_at(r); expect(r$status != 0 && length(at) == 2 && at[2] == length(r$out), paste("1d: a run with --directory that stops must end with the NOTE too:", show(r)))
+
+# ---- 1e. The subjects of the models: what read_mapping() reads in another way than the older versions did is made again ----------
+# subjects_changed() tells for which columns. R itself says here what the older versions made of a column: numbers, where type.convert() takes all of it for numbers
+d <- file.path(tmp, "subjects"); dir.create(file.path(d, "data"), recursive = TRUE)
+kinds <- c("1", "1 ", " 1", "1.1", "1.10", "01", "1e1", "10", "p1", "p1 ", "p2", "p1\u00a0", "1\u00a0", "\u0661", "", " ", "NA", "NA ", "NaN", "nan ", "NAN", "-NaN", "Mari\u00e0", "Mari\u00e0 ", "1234567890123456", "1234567890123457")
+set.seed(1); table <- replicate(400, sample(sample(kinds, sample(2:5, 1)), 6, replace = TRUE)); colnames(table) <- paste0("c", 1:400)
+writeLines(enc2utf8(c(paste(c("#SampleID", colnames(table)), collapse = "\t"), paste0("S", 1:6, "\t", apply(table, 1, paste, collapse = "\t")))), file.path(d, "data", "random.txt"), useBytes = TRUE)
+writeLines(c("#SampleID\twho", "S1\tp1", "S2\tp2", "S3\tp1"), file.path(d, "data", "plain.txt")); writeLines(c("#SampleID\twho", "S1\t1.1", "S2\t1.10", "S3\t1.1"), file.path(d, "data", "dots.txt"))
+writeLines(c(sprintf('include: "%s"', file.path(root, "workflow", "rules", c("config_checks.py", "formula_scan.py", "reference_levels.py", "mapping_file.py"))),
+  'print("changed:", *[int(subjects_changed([row[i] for row in mapping_table("random")[1]])) for i in range(1, 401)])',
+  '# the rule of a model, as it was in the older versions (--config older=1) and as it is now',
+  'rule model:', '    input: "data/{sample}.txt"', '    output: "data/{sample}_{model}.result"',
+  '    params: formula="age", **({} if config.get("older") else {"subjects": lambda w: subjects_as_text(w.sample, [{"grouped": "who", "spaced": "who "}.get(w.model)])})',   # the scripts take the name of the column without the spaces around it
+  '    shell: "echo {params.formula} > {output}"'), file.path(d, "Snakefile"))
+results <- "data/plain_grouped.result data/dots_grouped.result data/dots_spaced.result data/dots_free.result"
+r <- run_smk(d, paste("--cores 1", results, "--config older=1")); said <- strsplit(sub("^changed: ", "", grep("^changed: ", r$out, value = TRUE)[1]), " ")[[1]] == "1"
+before <- lapply(seq_len(ncol(table)), function(i) { x <- utils::type.convert(ifelse(table[, i] %in% c("", "NA"), NA, table[, i]), as.is = TRUE, na.strings = character()); if (is.numeric(x)) ifelse(is.na(x), NA, sprintf("%.17g", x)) else x })
+now <- as.list(read_mapping(file.path(d, "data", "random.txt"), groups = colnames(table)))[-1]
+other <- !mapply(function(a, b) same_groups(a, b) && identical(is.na(a), is.na(b)), before, now)
+wrong <- which(said != other)
+expect(r$status == 0 && length(said) == 400 && sum(other) > 50 && sum(!other) > 50 && !length(wrong), paste0("1e: subjects_changed() and read_mapping() must agree; they do not on ", length(wrong), " of 400 columns, such as ", paste(encodeString(table[, c(wrong, 1)[1]], quote = "'"), collapse = " "), ": ", show(r)))
+# A finished result stays, unless its model groups by such a column: Snakemake does not record the param `subjects` of the others
+r <- run_smk(d, paste("--cores 1", results))
+expect(r$status == 0 && identical(sort(grep("^ *output: ", r$out, value = TRUE)), paste0("    output: data/dots_", c("grouped", "spaced"), ".result")) && any(grepl("Params have changed", r$out)), paste("1e: only the models that group by the subjects 1.1 and 1.10 are made again:", show(r)))
+r <- run_smk(d, paste("--cores 1", results)); expect(idle(r), paste("1e: and only once:", show(r)))
 
 # ---- 2. Real runs (local R and biom, no conda) -----------------------------------------------------------------------
 # Two samples: `test` is the fixture, and `big` its table six times, so that data/tsv/big.tsv is over 100 kB: Snakemake

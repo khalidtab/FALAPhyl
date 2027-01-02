@@ -61,6 +61,9 @@ gone = setdiff(myGroups, as.character(mapping[[condition]]))
 if (length(gone)) print(paste("Not drawn, because the mapping file has no such group:", paste(gone, collapse = ", ")))
 myGroups = setdiff(myGroups, gone)
 
+drawn = mapping[as.character(mapping[[condition]]) %in% myGroups,]
+myColors = group_colors(drawn[[condition]], drawn[[paste0(condition,color)]], drawn[[1]], c(condition, paste0(condition,color)))
+
 concatLongTable = NULL
 
 # Let's now filter the files based on the groups
@@ -88,7 +91,7 @@ myPlot =  ggplot2::ggplot(concatLongTable,aes(x=Value,color=Category, linetype=T
      geom_density()+
      theme_minimal()+
      ggtitle(paste0(if (distance == "bray") "Bray-Curtis" else "Jaccard", " Breakdown for ", condition))+
-     scale_color_manual(values = group_colors(mapping[[condition]], mapping[[paste0(condition,color)]]))+
+     scale_color_manual(values = myColors)+
      scale_linetype_manual(values=c("twodash","solid", "dotted"))
 
 

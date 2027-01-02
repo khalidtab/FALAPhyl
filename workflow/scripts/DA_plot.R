@@ -418,7 +418,7 @@ plotFDR = function(){
         "• Black dots: individual FDR values (transparency = effect size)",
         "• Maroon circles: per-effect-size means (jittered + nudged)",
         "• Black triangles: global mean across comparisons (nudged)",
-        "• FDR is the proportion of significant features that were NOT spiked (after multiple comparison adjustment) and therefore shouldn't be significant",
+        "• FDR is the proportion of significant features (after multiple comparison adjustment) that were NOT spiked",
         "• Lower is better — high FDR indicates false positives",
         leftOutNote), collapse = "\n"
       )

@@ -15,7 +15,7 @@
 # Usage:
 #   Rscript --vanilla plot_dunns_heatmap.R \
 #       -i data/distance/PerGroupDistCompare/{sample}/ \
-#       -g {group} -o output.svg -x 12 -y 8
+#       -g {group} -d bray,jaccard -o output.svg -x 12 -y 8
 
 suppressWarnings(suppressMessages(library(optparse)))
 suppressWarnings(suppressMessages(library(tidyverse)))
@@ -26,6 +26,8 @@ option_list <- list(
               help = "Input directory containing Dunn's test result files"),
   make_option(c("-g", "--group"), type = "character", default = NULL,
               help = "Grouping variable name (to match filenames)"),
+  make_option(c("-d", "--distances"), type = "character", default = NULL,
+              help = "The distances to draw, separated by commas: those of the config file"),
   make_option(c("-o", "--output"), type = "character", default = NULL,
               help = "Output SVG file path"),
   make_option(c("-x", "--width"), type = "numeric", default = 12,
@@ -37,18 +39,19 @@ option_list <- list(
 opt_parser <- OptionParser(option_list = option_list)
 opt <- parse_args(opt_parser)
 
-if (is.null(opt$input) || is.null(opt$group) || is.null(opt$output)) {
+if (is.null(opt$input) || is.null(opt$group) || is.null(opt$distances) || is.null(opt$output)) {
   print_help(opt_parser)
-  stop("Required arguments: -i (input dir), -g (group), -o (output file)")
+  stop("Required arguments: -i (input dir), -g (group), -d (distances), -o (output file)")
 }
 
 input_dir <- opt$input
 group_var <- opt$group
 output_file <- opt$output
 
-# Find all Dunn's result files for this group: Dunns–{dist}–{group}.txt, and not those of a column with the same ending (pre_condition)
+# The Dunn's result files of this group and these distances: Dunns–{dist}–{group}.txt. The folder can also have those of a column
+# with the same ending (pre_condition), and of distances that are no longer in the config file
 dunn_files <- list.files(input_dir, pattern = "^Dunns.+\\.txt$", full.names = TRUE)
-dunn_files <- dunn_files[endsWith(dunn_files, paste0("–", group_var, ".txt")) | endsWith(dunn_files, paste0("-", group_var, ".txt"))]
+dunn_files <- dunn_files[basename(dunn_files) %in% paste0("Dunns–", strsplit(opt$distances, ",", fixed = TRUE)[[1]], "–", group_var, ".txt")]
 
 if (length(dunn_files) == 0) {
   stop("No Dunn's test files of the column '", group_var, "' found in ", input_dir)
